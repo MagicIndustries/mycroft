@@ -1,0 +1,122 @@
+/*
+ * Named themes (docs: theming). A theme is an L1 override block —
+ * activate with data-theme on <html>:  <html data-theme="hodor">
+ * L2 (the form layer) inherits automatically; a theme overrides an L2
+ * token only where its forms deliberately diverge (see emagineer's
+ * sunk-control fields). Dark mode composes: class="dark" + data-theme.
+ */
+
+/* ── emagineer — violet identity, Comfortaa ramps, sunk controls ────── */
+:root[data-theme='emagineer'] {
+  --radius: 0.5625rem; /* 9px — the DS control radius */
+  --background: #f3f0fa; /* paper */
+  --foreground: #1d1730; /* ink */
+  --card: #ffffff; /* panel */
+  --card-foreground: #1d1730;
+  --popover: #ffffff;
+  --popover-foreground: #1d1730;
+  --primary: #8b01f2; /* violet */
+  --primary-foreground: #ffffff;
+  --secondary: #f8f6fd; /* panel-2 */
+  --secondary-foreground: #1d1730;
+  --muted: #f8f6fd;
+  --muted-foreground: #5f5878; /* ink-2 */
+  --accent: #efeaf9; /* sunk */
+  --accent-foreground: #1d1730;
+  --destructive: #ff2748; /* bad */
+  --destructive-foreground: #ffffff;
+  --success: #2f9e68; /* good */
+  --success-foreground: #ffffff;
+  --warning: #ff9008;
+  --warning-foreground: #1d1730;
+  --border: #dfe0e2; /* line */
+  --input: #dfe0e2;
+  --ring: #a054ff; /* violet-2 */
+  --font-sans: 'Comfortaa', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Comfortaa', system-ui, sans-serif;
+  /* L2 divergence: controls sit on the sunk surface, as in the hub. */
+  --field-bg: var(--accent);
+}
+
+:root[data-theme='emagineer'].dark {
+  --background: #17122a;
+  --foreground: #efeaf9;
+  --card: #221a3d;
+  --card-foreground: #efeaf9;
+  --popover: #221a3d;
+  --popover-foreground: #efeaf9;
+  --primary: #a054ff;
+  --primary-foreground: #17122a;
+  --secondary: #2a2148;
+  --secondary-foreground: #efeaf9;
+  --muted: #2a2148;
+  --muted-foreground: #928aab; /* ink-3 */
+  --accent: #2f2552;
+  --accent-foreground: #efeaf9;
+  --destructive: #ff2748;
+  --destructive-foreground: #ffffff;
+  --success: #3fbf85;
+  --success-foreground: #17122a;
+  --warning: #ff9008;
+  --warning-foreground: #17122a;
+  --border: #2f2552;
+  --input: #2f2552;
+  --ring: #a054ff;
+}
+
+/* ── hodor — sea-glass teal (#6FC4B0) on graphite grays ─────────────── */
+:root[data-theme='hodor'] {
+  --background: hsl(200 20% 97%);
+  --foreground: hsl(206 18% 16%);
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(206 18% 16%);
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: hsl(206 18% 16%);
+  --primary: #6fc4b0; /* sea glass */
+  --primary-foreground: hsl(170 40% 12%);
+  --secondary: hsl(204 12% 92%);
+  --secondary-foreground: hsl(206 18% 16%);
+  --muted: hsl(204 12% 93%);
+  --muted-foreground: hsl(206 9% 44%);
+  --accent: hsl(166 36% 90%); /* pale glass */
+  --accent-foreground: hsl(170 40% 14%);
+  --destructive: hsl(0 72% 51%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --success: hsl(163 45% 34%);
+  --success-foreground: hsl(0 0% 98%);
+  --warning: hsl(35 90% 42%);
+  --warning-foreground: hsl(0 0% 98%);
+  --border: hsl(204 12% 86%);
+  --input: hsl(204 12% 86%);
+  --ring: #6fc4b0;
+}
+
+:root[data-theme='hodor'].dark {
+  --background: hsl(206 15% 10%); /* graphite */
+  --foreground: hsl(200 12% 92%);
+  --card: hsl(206 14% 13%);
+  --card-foreground: hsl(200 12% 92%);
+  --popover: hsl(206 14% 13%);
+  --popover-foreground: hsl(200 12% 92%);
+  --primary: #6fc4b0;
+  --primary-foreground: hsl(170 42% 10%);
+  --secondary: hsl(206 13% 18%);
+  --secondary-foreground: hsl(200 12% 92%);
+  --muted: hsl(206 13% 18%);
+  --muted-foreground: hsl(204 9% 62%);
+  --accent: hsl(168 28% 19%); /* deep glass */
+  --accent-foreground: hsl(166 40% 82%);
+  --destructive: hsl(0 62% 45%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --success: hsl(163 45% 45%);
+  --success-foreground: hsl(206 15% 10%);
+  --warning: hsl(35 90% 55%);
+  --warning-foreground: hsl(206 15% 10%);
+  --border: hsl(206 13% 21%);
+  --input: hsl(206 13% 21%);
+  --ring: #6fc4b0;
+}
+
+/* Comfortaa isn't bundled: when using the emagineer theme, load it in the
+   app shell (e.g. a fonts.css @font-face or a <link> in index.html) — the
+   stack falls back to system-ui cleanly until then. */

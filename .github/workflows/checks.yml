@@ -1,0 +1,35 @@
+# The merge gate: a framework-law violation, stale index, failing test, or
+# style drift cannot land on main — the backstop when nobody ran the
+# commands locally. (Auth to GitHub Packages for @hodor/core uses the
+# runner's own GITHUB_TOKEN when the app lives in the same org; otherwise
+# add a read:packages token as NPM_TOKEN.)
+name: checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: '@magicindustries'
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm exec biome check .
+      - run: pnpm exec hodor check
+      - run: pnpm exec hodor sync --check
+      - run: pnpm lint:deps

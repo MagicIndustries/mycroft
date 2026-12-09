@@ -1,0 +1,18 @@
+diff --git a/bin.cjs b/bin.cjs
+--- a/bin.cjs
++++ b/bin.cjs
+@@ -26341,7 +26341,13 @@
+         const columnAutoIncrement = json2.tables[tableKey2].columns[columnName].autoincrement;
+         const columnPk = json2.tables[tableKey2].columns[columnName].primaryKey;
+         const typeSchema = json2.tables[tableKey2].columns[columnName].typeSchema;
+-        const json1ColumnTypeSchema = json1.tables[tableKey2].columns[columnName].typeSchema;
++        // PATCHED (hodor): tableKey2 is built from the NEW table name, but json1 is the
++        // PREVIOUS snapshot, where a renamed table is still keyed by its OLD name. So for
++        // any renamed table that also counts as altered this was undefined, and reading
++        // .columns off it threw — after which drizzle-kit wrote no migration and exited 0.
++        // The value is only read by the enum-change branch below, which a rename does not
++        // take, so optional chaining is the whole fix.
++        const json1ColumnTypeSchema = json1.tables[tableKey2]?.columns?.[columnName]?.typeSchema;
+         const compositePk = json2.tables[tableKey2].compositePrimaryKeys[`${tableName}_${columnName}`];
+         if (typeof column11.name !== "string") {
+           statements.push({

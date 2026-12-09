@@ -1,0 +1,1 @@
+{ "name": "mycroft", "owner": { "name": "Mycroft" }, "plugins": [ { "name": "mycroft-bridge", "source": "./plugins/mycroft-bridge", "description": "Connects a Claude Code session to the Mycroft orchestrator: state events out, tasks and messages in." } ] }

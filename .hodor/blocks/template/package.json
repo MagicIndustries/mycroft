@@ -1,0 +1,48 @@
+{
+  "name": "hodor-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "hodor dev",
+    "dev:client": "pnpm --filter @app/client dev",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/client/tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "lint": "biome check . && hodor check",
+    "lint:deps": "depcruise packages",
+    "db:push": "drizzle-kit push",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "openapi": "tsx packages/server/scripts/generate-openapi.ts",
+    "dev:server": "tsx --env-file-if-exists=.env packages/server/src/main.ts",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.0.0",
+    "@types/node": "^22.10.0",
+    "dependency-cruiser": "^18.1.0",
+    "drizzle-orm": "^0.45.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "@biomejs/biome": "2.5.4",
+    "@magicindustries/hodor-cli": "^3.0.0"
+  },
+  "dependencies": {
+    "tsx": "^4.19.0",
+    "drizzle-kit": "0.31.10"
+  },
+  "packageManager": "pnpm@10.22.0",
+  "pnpm": {
+    "overrides": {
+      "@types/node": "^22.10.0",
+      "@types/react": "18.3.31",
+      "@types/react-dom": "18.3.7"
+    },
+    "patchedDependencies": {
+      "drizzle-kit@0.31.10": "patches/drizzle-kit@0.31.10.patch"
+    }
+  }
+}

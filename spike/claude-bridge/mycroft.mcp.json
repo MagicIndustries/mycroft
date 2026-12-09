@@ -1,0 +1,1 @@
+{ "mcpServers": { "mycroft": { "command": "/opt/homebrew/opt/node@22/bin/node", "args": ["/Users/toby/dev/projects/mycroft/spike/claude-bridge/mycroft-mcp.mjs"] } } }

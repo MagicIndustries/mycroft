@@ -1,0 +1,19 @@
+import { createServer } from '@hodor/core';
+import { events } from '@app/domain/events.js';
+import { consumers } from '@app/domain/consumers.gen.js';
+import { sockets } from './sockets.js';
+import { config } from '../hodor.config.js';
+
+// APIs are developer-named surfaces: `hodor add api <name>` scaffolds one and
+// wires its import + mount here. HODOR_APIS / HODOR_CONSUMERS narrow what
+// this process runs (one codebase, N topologies).
+const server = await createServer(config, {
+  apis: [],
+  consumers: [...consumers],
+  bus: events,
+  // Live push (websockets spec): sockets.ts declares which AppEvents fan
+  // out to browsers; GET <prefix>/socket mounts on every API prefix.
+  sockets,
+});
+await server.listen({ port: config.server.port, host: config.server.host });
+console.log(`${config.server.name} listening on :${config.server.port}`);

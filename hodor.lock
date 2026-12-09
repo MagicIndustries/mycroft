@@ -1,0 +1,92 @@
+{
+  "models": {},
+  "apis": {
+    "control": {},
+    "node": {}
+  },
+  "blocks": {
+    "template": {
+      "version": "0.41.0",
+      "files": {
+        "package.json": "5251b1e1ff7208593f3048289425f332d9e3be0aa000b1327c6b7e19f32fd857",
+        "vitest.config.ts": "73999444a0a22ef42f0598baae2bbd97f4dd488b2a98392871018710251f4d63",
+        "drizzle.config.ts": "aa659431171ace3c6c1971eec51f7e38ef2d57996d42806dcabb706458467401",
+        "packages/client/package.json": "095d5e284fc2a6ae83413d74cba0506fcc585f2132812535ab2f5a8e0ce1d171",
+        "packages/client/tsconfig.json": "844a05454bfeafa45a0f095302484fe192cebd02130200733405ea6f1ce42855",
+        "packages/client/vite.config.ts": "c8f28007bd78070c919c7efac16807c4f28458c18a959df4061a02894c553c07",
+        "packages/client/index.html": "4fc65e3d74743a2547d92b33a3e6cb9be0bf312539227210d4787d84768ca566",
+        "packages/client/src/main.tsx": "037b5697b2a0768d161772fbc55586834e9e18ebabe21d31bee33d581fce2773",
+        "packages/client/src/App.tsx": "232d6b74e84d39ede4478447408fa2ad2e9c256db981c799ec9a6b39ee6eda76",
+        "packages/client/src/auth.ts": "4eb9731d02bae156575b34a1959ea454310534b309ee85df85f02b8c03cf68c6",
+        "packages/client/src/pages/Home.tsx": "f7ec8e708a1014b280c65288ece20707492add8415ef0fb097040022c0fbccb9",
+        ".dependency-cruiser.cjs": "813d261d4235dd500bf3d48743a815d4ceab5bd2435a5109f955fe7b3302cbb2",
+        "pnpm-workspace.yaml": "7bc6471a55010bb9a528b9228031e29411c86df450e1f08f1f5c1a4b581b53ed",
+        "tsconfig.json": "ebad00c83405333874b9070a8956df7cd93c8d1eca3c695572d6eb80c2dd005b",
+        ".gitignore": "67ffb414b49f831582f787af5106bcc76c8357268190d8eebc5ef2963064acb8",
+        ".env.example": "89ca94e1eb13e1e72d6ce41bf1a1ce7ddfce041764f873828e28f5f21aacfba8",
+        "packages/shared/package.json": "020832b6afbcbfa80390547256cfc9d7e2310899eabf2aef21f4dc5292f18336",
+        "packages/shared/src/index.ts": "ceede95f2dee03b50f27415fe1e08121a4fe9608a08cadd07236b699e3845d7c",
+        "packages/domain/package.json": "7916726f7daabbfa1e6362a98354f79b60f6316c7c8d728fa57c376f30d284e7",
+        "packages/domain/src/dbUrl.ts": "a4dca2f502a7e5d12931de5bf1de25e561e417861097c51f1dcf81f9783d87cc",
+        "packages/domain/src/dbUrl.test.ts": "3c6ce621da5ee4d0266647da24ed3af0a398091dd86bfb6df8752e8cd997f737",
+        "packages/domain/src/db.ts": "8ba59c2be7ec0b96d180c428116913219410672e64b80f7917caf44a73f4d0b0",
+        "packages/domain/src/events.ts": "c3cd670d4fcb28d5674bd6267923c6d67b2b7a230c24eff7115d00add89265a1",
+        "packages/domain/src/providers.ts": "d820ee9a5de2e762fc8d271370ee5401c9981dfac1b63df3264675f794f4dec0",
+        "packages/server/package.json": "4ff9d5ca9cdd55f387180a980ee337811cd61ed4481f2925dfa17d7e509da75a",
+        "packages/server/hodor.config.ts": "03d0b01a9dc5c4aaa08a76903e3d4cff2dbcda4a3e646e852775a10df6c9f6a7",
+        "packages/server/src/main.ts": "5df8150a9b7b4c5b2743cc698ec3d04e267299c9bc0fbb39fba8d46b298427e9",
+        "packages/server/scripts/generate-openapi.ts": "7ec9abf6435b69a1f9123507a61f07c40edaaa0b13d5f40d4abe64810548f4cb",
+        ".npmrc": "03031c4730b2246ae3a0bd1d164ca7b7a5e04e54257a05d6050e489adcafb7a8",
+        "packages/client/src/index.css": "e5235ea49f8aac74110afd4ef32f1e2b5f5b9b6affc48ba865d1fc9433c224bd",
+        "packages/client/src/lib/utils.ts": "a8647b1216f88039c2c93bdb63bffea3fd08290f35ebea31bebf14cf97a4b4b7",
+        "packages/client/src/components/ui/button.tsx": "29826c184e520393c851c1726851cd45a55543296dc17a7bcfd401cb5597b04f",
+        "packages/client/src/components/ui/input.tsx": "41d63385fb0b266555ad997f8db3b7c414638dcca85c6fc0cf4c6c4975b6ad52",
+        "packages/client/src/components/ui/label.tsx": "0fcd66b7e1103fb46f021e31b35fd8bf5e8f6db843545506880c49a1a1edc3a6",
+        "packages/client/src/components/ui/card.tsx": "b974404a731aebe40d29bda8b4aca7b09050bd284b1e7264869ce4a916b6c61d",
+        "packages/client/src/components/ui/table.tsx": "41799601a79d169af6ad13f95e3f5439d3e0f4bc3fa8e7319f30b31d3ae33253",
+        "packages/client/src/components/ui/select.tsx": "b6859cd7e278c4375563e9f3f18b8f732907f7e683225952885a238f6933da48",
+        "packages/domain/src/consumers.gen.ts": "73c91df66ce7b71fddae978b9b65bc524ba27714e2f482bda713727e9450285e",
+        "packages/client/src/tsr.ts": "683bdb7e9ee081b3670099395737f14c5b3b9216f677303cb103e662bb003e8a",
+        "packages/client/src/tsr.gen.ts": "1c7accf31ec2f07275449efe86c81a215f43126a37614b5c0ec40dd189a422a0",
+        "packages/client/src/routes.gen.tsx": "5af5a3c0e4dbaecd718b66532095bb8682529802e5a60ddbaeda5a06680753fd",
+        "packages/domain/src/jobs.ts": "787914c3096cbc3ef688d9c5756a316cea60f522c0aeca0fd66f38d75f6ae862",
+        "packages/domain/src/jobs.gen.ts": "50eb689ab67eb261d2b4bd4a6de8659a41e688d18ba7014a072c9ed47b1dda75",
+        "packages/domain/src/jobs.worker.consumer.ts": "f73ee9f441a58f0fefbc2926c0ab940d481363904b3523b8bd72420aa08532f7",
+        "biome.json": "c3b8bc4067879a59905239c427241b68c2b49d4a71b300c7a4ba069f07e84999",
+        ".githooks/pre-commit": "97ddc3d5eba452d86aba077b93bb5ef37228f43b90a2cba53c4030de38658882",
+        ".github/workflows/checks.yml": "81dd7fad9c05e8b360a610b1ca70455a63e022e3072300b5dcddb9b319b9fce9",
+        "packages/shared/src/capabilities.gen.ts": "d0cae200f409e1f0302f065980e481b01ce1c75e5b28b92dff1c7cd923152856",
+        "packages/shared/src/socketEvents.gen.ts": "10bddb8fee844035babd5196fd47882d721d6cd44e3f8004e0ae96bc6cfe25f2",
+        "packages/client/src/theme.test.ts": "3b333b20cfe3417aff507daf81254524602024b38a665d98741cd4c0000d85f1",
+        "packages/client/src/themes.css": "e1621e660bdd26c53b4987a13b744709afe1ff80afc3842d0516d1107112c57f",
+        "packages/client/src/socket.ts": "53451f86f3fb9e9ff1639b98ea4d39f885a2bfa72d0f8034896e2d5b6094c28a",
+        "packages/server/src/sockets.ts": "f16a0c583565374c055af86c5bb1058529d0a458aa675b54752e8b0f96c27073",
+        "patches/drizzle-kit@0.31.10.patch": "e1c2ec55fb6879c647b5e11a48b6914e2f7b846b1fc61dd0643644b18ebc64ee"
+      }
+    },
+    "constitution": {
+      "version": "0.8.0",
+      "files": {
+        "CONSTITUTION.md": "4f6bf23af340ae65dd87792fa95cbd05a6ed8a1382a63959c61587040e9ff031",
+        "CLAUDE.md": "2ec3da74181a8b59203374ce6d3000c07ff5682a2d49b082d22138f288623035",
+        "AGENTS.md": "d849f9ad591289ab459adf6d9ff0c6c915599ee0321fda09a6c21576bc248e45",
+        ".claude/settings.json": "fccb8056d08f992046fb18bcd136d44b7074129e86f520a8224fefb7f7bedb2f"
+      }
+    },
+    "skills": {
+      "version": "0.10.1",
+      "files": {
+        ".claude/skills/hodor-build-pipeline/SKILL.md": "2238a69c4a439c6bf00303d066e625c06c9c31714014946306913e7721eff41b",
+        ".claude/skills/hodor-add-background-work/SKILL.md": "6ef32128ac3208262635230e775d67be9187c4f882281779e26862dfe5110adc",
+        ".claude/skills/hodor-add-model/SKILL.md": "66bc8bbad7a13cbb097d73357ab712b6e0ab7777c57b17b4937bf1754aa0f4fb",
+        ".claude/skills/hodor-add-provenance/SKILL.md": "361058f5f53745c7df2e08cc6eae4e6af984691686a33c9f1740fc794a8c2278",
+        ".claude/skills/hodor-add-auth/SKILL.md": "8f36f77cc0fb1f2b31bf009cdc0007bccd1d5b5f5ca0855fd3c2b228ff488ac9",
+        ".claude/skills/hodor-upgrade-blocks/SKILL.md": "f4a83b9a4816e5a2a36a16f529436ddb48f70c40b1fb7ab4ad5af1c5df15d91b",
+        ".claude/skills/hodor-regen-stack/SKILL.md": "f43ed850935b64153c0d20672e0848795ed2344d84af6fc8fad0a3869042c246",
+        ".claude/skills/hodor-build-form/SKILL.md": "6c3a610464085c1f0ffe2a4cc11d75e9fbb31b4a5a67d6f0bc73c0ae92a311cb"
+      }
+    }
+  },
+  "dialect": "postgres",
+  "identifiers": "snake"
+}

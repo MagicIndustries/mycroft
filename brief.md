@@ -1,0 +1,121 @@
+Primary Outcomes
+
+- A command interface on multiple devices letting me easily control agents and swarms working on multiple projects and tasks, with readily available context to aid me in running many work streams at once and jumping between the ones that require interaction
+- Detailed advanced telemetry and logging for live analysis and diagnostics as well as system self improvement.
+- A multi node network where a node may be a laptop, desktop, AWS server instance, repurposed smartphone. Each has an appropriate client to connect to the network and orchestrate agents and sub agents to perform appropriate tasks for the platform, working with the primary orchestrator. The primary orchestrator routes tasks and instructions / agent templates etc to a node that has availability and can meet the criteria. The aim is to distribute work and compute in parallel to speed up workstreams where it is appropriate and efficient to do so. Different nodes have different capabilities based on their hardware but also might have different servcies available (blender rendering, morpheus engine, GPUs, Local LLMs
+- etc)
+- A central orchestrator agent (Mycroft) who I work with, who has a templated personality be switched or can grow with history and the user's preferences. I want to use this system as a personal orchestrator in my home projects, where the primary agent I interact with will be called Mycroft. I also want to use it at work where myself, developers, marketers and staff and execs will interact with Klik, the emagineer character, as the primary agent. Klik handles all requests and prompts, and interacts with Sage who is the knowledgebase agent for everything from our brand voice and Klik's comminication style / voice to our product knowledgebase, roadmap, user data, processes and company handbook etc. In the future I want to be able to upgrade the capabilities of the system without necessarily resetting the memory or development of the primary orchestrator agent.
+- Self improvement, from researching improvements to collating often used commands into skills or reusable tools which agents and models can be instructed to use in future so our token use and reliance on llms for simple tasks continues to go down. This includes various self assessments agent templates and long or periodically running agents that review history, run tests and work to identify issues and make improvements.
+- Long running agents that can work off a todo list or a jira backlog, work independently to assemble the right sub-agents etc and execute ready-for-agent tickets, coming back with notifications when things are tested and working, keeping track of other agents working in the same areas and coordinating.
+- Deep 3d visualisation allowing me to view every node and agent and subagent and task in a 3d universe, with detailed themed representations of ongoing work on nodes or agents etc.
+- Have some assisted technology so i can voice control and choose to have messages read out using TTS when I need to go hands free
+- receive notifications from the primary agent / orchestrator when i need to interact, or when things are ready for review or approval etc
+- Multiple ways to quickly see the status of projects, tasks, agents, nodes etc to get an overview of all work or drill down onto what's happening, both in terms of looking over a plan or project roadmap / issues list and seeing the progress through it, and looking at current workloads and tasks, being able to see how long they've been running and estimates for completion.
+- Deep 3d visualisation allowing me to view every node and agent and subagent and task in a 3d universe, with detailed themed representations of ongoing work on nodes or agents etc.
+- Have some assisted technology so i can voice control and choose to have messages read out using TTS when I need to go hands free
+- Token reduction and efficiency improvement  through tools and specialised agents for prompt and history analysis, detecting recurring or similar commands and scripts and turning them into reusable commands that agents are forced to use going forward instead of burning tokens to recreate
+- All commands / tool use via wrappers we control which allow us to use deterministic controls for permission checking and safety.
+- A stable of agents / agent templates with defined skills and settings etc to be used for specific purposes like coding, QA, penetration testing, architecture review, unit testing, adversarial checking of information, etc.
+- The ability to have agents or sub agents on the same or different models performing adversarial and deterministic tests against another agent's work or information, to help improve answers and reduce hallucinations
+
+# Control Surface
+I want to open a familiar interface on my smartphone, tablet, desktop etc, where I can easily run  code or chat session, interacting with my primary agent or choosing to interact directly with claude code or equivalents.
+
+I switch between a lot of running tasks and when I jump into the interface to respond to a notification or switch between agents/tasks/projects I need to be able to quickly regain context of the project, what tasks are happening, longer running maps or epics etc that tasks are a part of, timelines and estimates, summaries of ongoing work or issue etc, and then quickly jump to interacting with a prompt.
+
+I should be able to get detailed visual overviews of running tasks and sessions, telemetry, session history etc and be able to drill down to fine detail whether on a session, task, project etc.
+
+I want screens that help me prioritise what to do next and help me orient myself when I've been doing too much context shifting. Some screen or screens that give me a quick view of sessions or agents awaiting my response, differentiating between those and items that are ready for review or have issues. I want to see what's next in backlogs and long running pipelines
+
+Where there are long running research or experimentation tasks like do deep dives into a topic or running benchmarks and tests against LLMs etc, I want to see overviews of where we're up to and what we know so far with indicators if we're not 100% sure of various things and what the upcoming steps might be if applicable.
+
+I want text to speech and voice control. I need a high quality voice for TTS (preferably free) and it should be interchangeable in the final version.
+
+As much as possible should be available on the smartphone but the primary usage will be on the desktop for heavy work and the 3d visualiser.
+
+## Client Modes
+I want to have a developer/god mode where the focus is on claude code style sessions and  orchestration and telemetry, and another chat mode that is simpler for staff and is aimed at chat directed interfaces to Klik and other tools in The Hub. Staff will use this interface to find company or product or brand data, generate images, spreadsheets, documents, presentations, videos etc using our tools and generators for things like Brickies or MOC builds and whatever else is needed. Thy will also use this interface to ask for analytics and sales data.
+
+## Telemetry
+Extremely detailed session and history logging and live telemetry, like they have in deepseek harness but more.
+Uses:
+- live overviews of what's happening now, on what nodes, agent and sub agent breakdown, types/templates, tasks, projects, times etc.
+- detailed and complete session history, prompt history, errors, tool usage, scripts and commands, LLM responses etc.
+- analysing this history for self improvement, prompt refinement, improving error outcomes, refining tools and commands, new research needs, system upgrades, user behaviour suggestions for efficiency or outcome improvement
+- tracking changes to the system over time with reasons and sources
+- tracking success rates and times and outcomes for various agents, projects, task types, nodes etc
+- tying into grafana / prometheus setups
+- analytics and long term data storage
+
+## Visualisation
+The 3d visualisation is a god mode view of the system, orchestrator, node network, agents, projects and tasks, activity etc. It should essentially be a forced directed graph in 3d space.
+Graph Nodes should have configurable themed visualisation which support multiple LOds and modes, so they can work efficiently at distance but when up close have visualizations that impart more data.
+The intent is feel of nebulae in space, the colours, density and distance allowing me to see at a glance levels of activity, scale, connections and traffic. I should be able to see projects and tasks projects as nodes in different colours, filter things out of the visualisation or switch between modes so I could be looking at all projects / tasks / workstreams, or seeing an overview of the whole node network that can drill down into the projects and tasks.
+The 3d elements should work in such a way that the light and colour of graphnodes effects the look of the nebula as a whole from a distance, so I can visually see where a given graph node representing a device  is say a gold colour and looks like a large gas cloud as it contains many other nodes of different typs hence different colours, and how many or how large / dense / close they are will overall affect the look of it from a distance or as i zoom in.
+
+I want to be able to see the connections between things, and if possible see pulses of traffic or activity along the nodes in one way or another that reflect real telemetry.
+
+When I zoom fully into a graph node, I want to see it's data city. The data city is a theme for the graph node at close LODs that represents the various aspects, data, telemetry and activities of the graph node. For example if  graph node in the 3d visualiser represents a device node on the system node network, it might have representations of it's core client app, agent templates, running agents, running tasks, outstanding data or requests / notifications, sandboxes, commands, artifacts, output, queries, web requests etc. 
+
+I want the effect of being able to become familiar with what various sized and shaped data buildings or other elements represent, so I could see something that looks like a warehouse with data scrolling down it that represents Amazon S3 or other remote storage that's blue and represents telemetry being logged, similar warehouses or appropriately themed or sized buildings to represent task or local data storage, maybe a monitoring / security output or devices to represent telmetry, factories or similar to represent task work. 
+
+The data cities should be build to layout formulas, allowing them to grow in unique but familiar ish patterns, for example adding roads / monorails other transport routes to represent high traffic or movement of data etc. Different buildings should be able to represent subtly that whatever they represent is currently active vs an available capability, whether showing it via colours / glows / highlights to buildings or elements, or simulating traffic etc.
+
+I am open to suggestions on how to achieve this performantly and how to at close up create the feel of seeing the state and capabilities and activity of whatever the graph node represents in an intuitive way where I start to recognise them from the buildings or layout etc, and get an overview of where activity is happening. At short distance I want to be able to see multiple data cities on the screen, perhaps with reduced detail but enough to make out major features. At a distance, I want to feel like I can navigate through deep space reviewing and orbiting and zooming in and out of the nebulae however I like.
+
+# Orchestration
+The primary agent should be responsible for or pass tasks to appropriate managers for determing the correct models to use, model parameters to send, which agents and configurations or skills to use, what node device has capability and permissions, and generally ensure we use maximum computing and parallelization power to achieve more faster, while also reducing costs via token cost improvemnt.
+
+I want to be able to start a task or project and have Mycroft take care of everything based on skills, rules and preferences for things like how network nodes should be configured, how github repos should be created / managed, how to split up tasks, perform reviews, use adversarial agents, disseminate data, read and upkeep the system memory. 
+
+It should keep me up to date with what's going on, manage what it can and provide me updates, continuously check important things like security, permissions for commands and requests, etc.
+
+It should be able to handle multiple user accounts at once, allowing only the superuser to see the overall god view across everything while other users are more restricted to the agents / network nodes / projects they work on. It should sync any necessary data ongoing between devices and network nodes / memory.
+
+The orchestrator should handle or pass to a manager for routing that can determine the best model / node / parameters etc for a given task.
+
+## Queues
+I want to be able to mark tickets "ready for agent" and have the system pick them up to start working on, running fixes or creating features and prototypes and ensuring there are no clashes with other work going on. 
+
+Ideally i want it to be able to autonomously work through a series of tickets, get them all fixed or implemented so I can just keep tabs on what's in the current release, how things are going, any flags for specific testing needs. It should be able to do a bunch of testing, architecture checks, adversarial checks with other agents or models to ensure the highest possible chance of correct fixes, while flagging things that might need checking.
+
+I also want to be able to throw things into queues for investigation or triage and have the systme come back with reports or suggestions, or depending on my settings per project / issue / etc it can determine if its a simple fix and just get on with it.
+
+I want to be able to assign a list of research tasks, with the ability to add reaserch to a growing, connected knowledge base, recording trust scores, creating summaries, cross linking and analysing, so it can just go on in the background. This might include deep subject research, market or product research, or just gathering data to keep in my knowledgebase. For my personal system, I want to ensure everything the knowledgebase lerns is linked to anyting else we know that might be relevant. I have detailed criteria for this advanced knowledgebase for a later phase
+
+I want to have separate queues of my lists of projects and ideas that the system can work through and ideate on, create plans or let me know of need to do a planning session, do necessary research and whatever it can to get to a point on its own where it either needs my input, or has everything it can from research and test spikes to prototypes or mockups in order to save me time and get as far as it can on its own, or run gauntlet style or whatever else works to try out designs or prototypes and report the results.
+
+# Agents
+I want recommendations on whether it's best to have specialist agents or generalists, whether they need skills and other settings / master prompts, whether to have them specialise as far as one agent per coding language or group them together.
+Also want recommendations on how to configure orchestrators, agents and models to ensure we have control over how subagents are created etc.
+
+Some agents need to run autonomously, or the orchestrator runs long running threads to execute different agents over time for things like working through a jira backlog of "ready for agent" tickets and fixing them / running tests, or larger research  / experiment queues.
+
+I also want to be able to have a queue of personal project ideas that agents can keep working through in the background, tying into to common things like the design briefs ands style guides for emagineer, or the UI styles and architecture / app setups I want for all the small apps i'm trying to build. It should be able to analyse them to then come up with research and overviews and proposals based on what it makes of each project / task / note. I would then be able to review them and it could highlight where I need to brainstorm or use a wayfinder skill to create  proper map and answer questions.
+
+# Commands
+All commands run through a wrapper we control so that the model or claude code or whatever isn't allowed to make the final decision on permissions and we can add deterministic checks.
+
+So for example is a model uses bash it would go through our bash wrapper which would include custom permission and safety checks. Sandboxes and Tool use permission would be set up by the orchestrators.
+
+### Command Capture
+LLMs frequently run the same or very similar commands in order to find data, transform text etc. I want the system to track these and be able to build or offer a local script or app that can perform the tasks and be flexible to cope with multiple scenarios. Going forward all agents/models would then somehow be forced to use that new command when looking to achieve the same thing, or add extra capability to it to achieve what's needed.
+The aim is to have a growing library of commands and scripts to save tokens on having LLMS repeatedly building the same things while working.
+
+# Nodes
+
+## Memory
+
+I want Mycroft to manage multiple forms of data storage, indexing, and retrieval, and i want recommendations on the best way to achieve the following outcomes:
+- the system knows how to perform tasks or do certain things in a given repository without having to do new greps etc
+- Code connections and change impact can be reviewed by agents and orchestrator and are kept up to date
+- repo specific skills and configuration are maintained
+- laws, rules, decisions and such whether it be "decided to change the starter tier name to emagineer" or a "rule" like "all screens must have the search at the bottom". I'm specifically wanting to both review decisions over history and avoid situations where I've specified something that should only apply to the current context when I said it but it's been recorded as a global rule going forward.
+- Maintain design styles guide, brand guidelines, brand voice, look and feel information so users can get text copy of how Klik would say something, or generate an emagineer themed presentation, or generate high res renders of brickes, or look for analytic data
+- Maintain product information, roadmap, feature data, deep dives, the company handbook, app guides so any agent can get the right data or voice or know where to look for something to base a mockup off.
+- Keep track of operator preferences, personality adjustments, usage patterns etc.
+
+### Documentation update
+Should be able to have something check current documentation, and if it finds newer docs than what's in its training download the docs if possible or point to them if not, and ensure that going forward any agent or model looking for the same info knows to go there first before doing their own search or relying on their trained data. This is particularly important for things like interacting with APIs, app stores, third party platforms etc, or for providing instructions.
+
+

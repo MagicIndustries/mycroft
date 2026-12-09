@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@app/domain": "workspace:*",
+    "@app/shared": "workspace:*",
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.27.0",
+    "@ts-rest/core": "3.53.0-rc.1",
+    "@ts-rest/fastify": "3.53.0-rc.1",
+    "fastify": "^5.10.0"
+  },
+  "name": "@app/api-node",
+  "description": "The node API package: controllers + routers, exported as one defineApi."
+}

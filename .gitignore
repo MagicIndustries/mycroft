@@ -1,0 +1,14 @@
+node_modules/
+dist/
+storage/
+.turbo/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# spike event logs carry session tokens and prompts
+spike/**/events*.jsonl
+hodor-init-report.txt

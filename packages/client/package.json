@@ -1,0 +1,43 @@
+{
+  "name": "@app/client",
+  "hodor": {
+    "surface": "admin"
+  },
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Vite + React SPA: typed hooks from the shared contracts via @ts-rest/react-query.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@app/shared": "workspace:*",
+    "@base-ui-components/react": "^1.0.0-rc.0",
+    "@radix-ui/react-label": "^2.1.11",
+    "@radix-ui/react-select": "^2.3.3",
+    "@radix-ui/react-slot": "^1.3.0",
+    "@tanstack/react-form": "^1.0.0",
+    "@tanstack/react-query": "^5.59.0",
+    "@ts-rest/core": "3.53.0-rc.1",
+    "@ts-rest/react-query": "3.53.0-rc.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router": "^7.1.0",
+    "tailwind-merge": "^3.6.0",
+    "zod": "^4.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.0.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0"
+  }
+}

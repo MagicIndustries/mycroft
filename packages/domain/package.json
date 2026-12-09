@@ -1,0 +1,23 @@
+{
+  "name": "@app/domain",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Server-only data code: tables, repositories, services. The repository is the only write path.",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "imports": {
+    "#db": "./src/db.ts",
+    "#events": "./src/events.ts",
+    "#providers": "./src/providers.ts",
+    "#jobs": "./src/jobs.ts"
+  },
+  "dependencies": {
+    "@app/shared": "workspace:*",
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.27.0",
+    "drizzle-orm": "^0.45.0",
+    "@types/pg": "^8.11.0",
+    "pg": "^8.13.0"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "app": "mycroft",
+  "surfaces": [
+    {
+      "id": "api",
+      "kind": "server",
+      "dir": ".",
+      "portEnv": "PORT",
+      "defaultPort": 3000,
+      "command": "pnpm exec tsx --env-file-if-exists=.env packages/server/src/main.ts"
+    },
+    {
+      "id": "client",
+      "kind": "client",
+      "primary": true,
+      "dir": "packages/client",
+      "portEnv": null,
+      "defaultPort": 5173,
+      "command": "pnpm exec vite --port {port}",
+      "env": {
+        "API_PORT": "api"
+      }
+    }
+  ]
+}

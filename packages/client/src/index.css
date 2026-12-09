@@ -1,0 +1,156 @@
+@import 'tailwindcss';
+@import './themes.css';
+
+/* Dark mode driven by a `.dark` class on <html> (toggle it from app code). */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * The hodor theme contract (docs: theming). Three layers:
+ *
+ *   L1 — core semantic tokens. The COMPLETE set below is a contract:
+ *        theme.test.ts fails the build if one goes missing, because
+ *        Tailwind silently emits utilities for unknown variables (the
+ *        invisible-context-menu failure mode). Re-brand an app by
+ *        swapping these values — nothing else needs to change.
+ *
+ *   L2 — form-layer tokens, defined AS references to L1. Forms inherit
+ *        any re-brand automatically; override an L2 token only where
+ *        forms should diverge from the core look.
+ *
+ *   L3 — components consume the tokens via the @theme utilities; field
+ *        components consume ONLY the L2 layer.
+ */
+:root {
+  --radius: 0.5rem;
+
+  /* L1 · surfaces + ink */
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(240 10% 3.9%);
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(240 10% 3.9%);
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: hsl(240 10% 3.9%);
+
+  /* L1 · intent */
+  --primary: hsl(240 5.9% 10%);
+  --primary-foreground: hsl(0 0% 98%);
+  --secondary: hsl(240 4.8% 95.9%);
+  --secondary-foreground: hsl(240 5.9% 10%);
+  --muted: hsl(240 4.8% 95.9%);
+  --muted-foreground: hsl(240 3.8% 46.1%);
+  --accent: hsl(240 4.8% 95.9%);
+  --accent-foreground: hsl(240 5.9% 10%);
+  --destructive: hsl(0 84.2% 60.2%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --success: hsl(142 71% 29%);
+  --success-foreground: hsl(0 0% 98%);
+  --warning: hsl(35 92% 40%);
+  --warning-foreground: hsl(0 0% 98%);
+
+  /* L1 · lines + focus */
+  --border: hsl(240 5.9% 90%);
+  --input: hsl(240 5.9% 90%);
+  --ring: hsl(240 5% 64.9%);
+
+  /* L1 · typography slots (system defaults; swap for brand fonts) */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* L2 · the form layer — every value derives from L1 by default. */
+  --field-bg: var(--background);
+  --field-fg: var(--foreground);
+  --field-border: var(--input);
+  --field-placeholder: var(--muted-foreground);
+  --field-ring: var(--ring);
+  /* Hub-quiet labels by default; point at --foreground for louder ones. */
+  --field-label: var(--muted-foreground);
+  --field-help: var(--muted-foreground);
+  --field-error: var(--destructive);
+  --field-ok: var(--success);
+  --field-radius: var(--radius);
+  /* headlessui.com-reference density: measured, unfussy. */
+  --field-pad-x: 0.75rem;
+  --field-pad-y: 0.4375rem;
+  --field-gap: 0.375rem;
+}
+
+.dark {
+  --background: hsl(240 10% 3.9%);
+  --foreground: hsl(0 0% 98%);
+  --card: hsl(240 10% 3.9%);
+  --card-foreground: hsl(0 0% 98%);
+  --popover: hsl(240 10% 3.9%);
+  --popover-foreground: hsl(0 0% 98%);
+  --primary: hsl(0 0% 98%);
+  --primary-foreground: hsl(240 5.9% 10%);
+  --secondary: hsl(240 3.7% 15.9%);
+  --secondary-foreground: hsl(0 0% 98%);
+  --muted: hsl(240 3.7% 15.9%);
+  --muted-foreground: hsl(240 5% 64.9%);
+  --accent: hsl(240 3.7% 15.9%);
+  --accent-foreground: hsl(0 0% 98%);
+  --destructive: hsl(0 62.8% 30.6%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --success: hsl(142 60% 45%);
+  --success-foreground: hsl(240 10% 3.9%);
+  --warning: hsl(35 92% 55%);
+  --warning-foreground: hsl(240 10% 3.9%);
+  --border: hsl(240 3.7% 15.9%);
+  --input: hsl(240 3.7% 15.9%);
+  --ring: hsl(240 4.9% 83.9%);
+  /* L2 follows L1 automatically — no dark redefinition needed. */
+}
+
+/* Expose the tokens to Tailwind utilities (bg-background, text-field-fg, …). */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-field-bg: var(--field-bg);
+  --color-field-fg: var(--field-fg);
+  --color-field-border: var(--field-border);
+  --color-field-placeholder: var(--field-placeholder);
+  --color-field-ring: var(--field-ring);
+  --color-field-label: var(--field-label);
+  --color-field-help: var(--field-help);
+  --color-field-error: var(--field-error);
+  --color-field-ok: var(--field-ok);
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-heading);
+  --font-mono: var(--font-mono);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-field: var(--field-radius);
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+}

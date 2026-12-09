@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "jq -c --arg sock \"$CLAUDE_CODE_MESSAGING_SOCKET\" --arg tok \"$CLAUDE_CODE_MESSAGING_TOKEN\" '. + {messaging_socket:$sock, messaging_token:$tok}' | curl -s -m 5 -X POST -H 'content-type: application/json' --data-binary @- http://127.0.0.1:4577/hook/SessionStart" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4577/hook/UserPromptSubmit", "timeout": 10 }] }],
+    "Stop": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4577/hook/Stop", "timeout": 10 }] }],
+    "Notification": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4577/hook/Notification", "timeout": 10 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4577/hook/SessionEnd", "timeout": 10 }] }]
+  }
+}

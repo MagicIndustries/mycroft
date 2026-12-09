@@ -1,0 +1,1 @@
+{ "name": "mycroft-bridge", "version": "0.0.1", "description": "Connects a Claude Code session to the Mycroft orchestrator: state events out, tasks and messages in." }

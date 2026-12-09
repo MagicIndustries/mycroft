@@ -1,0 +1,15 @@
+{
+  "name": "@app/shared",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Isomorphic contract surface: Zod schemas + ts-rest contracts. Pure code only — no server imports.",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.0.0",
+    "@ts-rest/core": "3.53.0-rc.1",
+    "zod": "^4.0.0"
+  }
+}

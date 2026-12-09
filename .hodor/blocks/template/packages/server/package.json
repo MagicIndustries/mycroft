@@ -1,0 +1,16 @@
+{
+  "name": "@app/server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Composition root: loads hodor.config.ts, mounts the APIs the config selects.",
+  "dependencies": {
+    "@app/domain": "workspace:*",
+    "@app/shared": "workspace:*",
+    "@fastify/websocket": "^11.0.0",
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.0.0"
+  },
+  "scripts": {
+    "dev": "tsx --env-file-if-exists=../../.env src/main.ts"
+  }
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Hodor's structural gates, sub-second and resolver-free. Wired by
+# `hodor init` (core.hooksPath=.githooks); bypass with --no-verify.
+pnpm exec hodor check || exit 1
+pnpm exec hodor sync --check || exit 1
