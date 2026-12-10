@@ -1,4 +1,11 @@
-import { defineRouter, requestContext, Forbidden, NotFound, Unauthorized } from '@hodor/core';
+import {
+  defineRouter,
+  requestContext,
+  Conflict,
+  Forbidden,
+  NotFound,
+  Unauthorized,
+} from '@hodor/core';
 import { agentSessionContract } from '@app/shared/agentSession/agentSession.contract.js';
 import { agentSessionCapabilities as caps } from '@app/shared/agentSession/agentSession.capabilities.js';
 import { agentSessionController as controller } from '@app/domain/agentSession/agentSession.controller.js';
@@ -52,6 +59,14 @@ export const agentSessionRouter = defineRouter(agentSessionContract, {
   live: async ({ request }) => {
     if (!actorOf(request).can(caps.read)) throw new Forbidden();
     return { status: 200, body: await controller.live() };
+  },
+  start: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.start)) throw new Forbidden();
+    const result = await controller.start(body, actor);
+    if (!result) throw new NotFound('project', body.project_id);
+    if ('error' in result) throw new Conflict(result.error);
+    return { status: 201, body: result };
   },
   timeline: async ({ params, query, request }) => {
     if (!actorOf(request).can(caps.read)) throw new Forbidden();

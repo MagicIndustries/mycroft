@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type {
   BridgeHookBody,
@@ -7,10 +8,14 @@ import type {
   BridgeSendResult,
   BridgeSession,
 } from '@app/shared/bridge/bridge.schemas.js';
-import type { SessionTimeline } from '@app/shared/agentSession/agentSession.schemas.js';
+import type {
+  SessionStart,
+  SessionTimeline,
+} from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { projectService } from '../project/project.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 
@@ -279,6 +284,36 @@ export const bridgeService = {
     const target = await agentSessionService.findById(sessionId);
     if (!target || target.state === 'ended') return null;
     return sendMessage(target, undefined, text, actor);
+  },
+
+  /**
+   * Start a new Claude Code session in a project's folder. The session
+   * registers itself over its own hooks a moment later; this only launches it.
+   * Returns null for an unknown project, or `error` with Claude Code's own
+   * words when it refused.
+   */
+  async start(
+    input: SessionStart,
+    actor: Actor,
+  ): Promise<{ title: string } | { error: string } | null> {
+    const project = await projectService.findById(input.project_id);
+    if (!project) return null;
+    const title = input.title ?? `${project.name}-${randomBytes(2).toString('hex')}`;
+    const started = await claudeCode.start({
+      cwd: project.path,
+      title,
+      prompt: input.body,
+      ...(input.model !== 'default' ? { model: input.model } : {}),
+    });
+    await sessionEventService.create(
+      {
+        session_id: null,
+        type: 'console.start',
+        payload: { project_id: project.id, title, model: input.model, ...started },
+      },
+      actor,
+    );
+    return started.ok ? { title } : { error: started.out };
   },
 
   /**

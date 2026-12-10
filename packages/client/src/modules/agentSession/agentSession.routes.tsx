@@ -6,6 +6,7 @@ import { AgentSessionForm } from './AgentSessionForm.js';
 import { AgentSessionView } from './AgentSessionView.js';
 import { SessionsBoard } from './SessionsBoard.js';
 import { SessionConsole } from './SessionConsole.js';
+import { SessionStart } from './SessionStart.js';
 
 // Owned route list — hodor sync spreads it into routes.gen.tsx, which the
 // app shell renders inside <Routes>. Add module routes here.
@@ -27,6 +28,15 @@ export const agentSessionRoutes = [
     element={
       <Guarded cap={caps.read} fallback={denied}>
         <SessionsBoard />
+      </Guarded>
+    }
+  />,
+  <Route
+    key="sessions-new"
+    path="/sessions/new"
+    element={
+      <Guarded cap={caps.start} fallback={denied}>
+        <SessionStart />
       </Guarded>
     }
   />,

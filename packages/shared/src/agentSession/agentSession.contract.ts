@@ -6,6 +6,8 @@ import {
   AgentSessionSchema,
   SessionSendResultSchema,
   SessionSendSchema,
+  SessionStartResultSchema,
+  SessionStartSchema,
   SessionTimelineQuerySchema,
   SessionTimelineSchema,
 } from './agentSession.schemas.js';
@@ -23,6 +25,13 @@ export const agentSessionContract = c.router({
     method: 'GET',
     path: '/console/sessions',
     responses: { 200: z.array(AgentSessionSchema) },
+  },
+  start: {
+    method: 'POST',
+    path: '/console/sessions',
+    body: SessionStartSchema,
+    // 409: Claude Code refused to start it (an untrusted folder, most often).
+    responses: { 201: SessionStartResultSchema, 404: errorBody, 409: errorBody, 422: errorBody },
   },
   timeline: {
     method: 'GET',

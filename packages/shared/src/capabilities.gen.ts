@@ -3,6 +3,7 @@ import type { CapabilityGroup } from '@hodor/core/capabilities';
 import { agentSessionCapabilities } from './agentSession/agentSession.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
+import { projectCapabilities } from './project/project.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
@@ -12,6 +13,7 @@ export const capabilityGroups = [
   agentSessionCapabilities.$group,
   busMessageCapabilities.$group,
   machineCapabilities.$group,
+  projectCapabilities.$group,
   roleCapabilities.$group,
   sessionEventCapabilities.$group,
   settingCapabilities.$group,

@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
-import { Activity, MessagesSquare, ScrollText, ShieldCheck, Users } from 'lucide-react';
+import { Activity, FolderGit2, MessagesSquare, ScrollText, ShieldCheck, Users } from 'lucide-react';
 import { agentSessionCapabilities } from '@app/shared/agentSession/agentSession.capabilities.js';
+import { projectCapabilities } from '@app/shared/project/project.capabilities.js';
 import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabilities.js';
 import { roleCapabilities } from '@app/shared/role/role.capabilities.js';
 import { sessionEventCapabilities } from '@app/shared/sessionEvent/sessionEvent.capabilities.js';
@@ -56,6 +57,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Activity,
     cap: agentSessionCapabilities.read,
+  },
+  {
+    to: '/projects',
+    label: 'Projects',
+    group: 'Console',
+    icon: FolderGit2,
+    cap: projectCapabilities.read,
   },
   {
     to: '/busMessages',

@@ -3,6 +3,10 @@
 export {
   firstErrorBase as firstError,
   fieldErrorForBase as fieldErrorFor,
-  isLongTextNameBase as isLongTextName,
   slugSourceBase as slugSource,
 } from './formEngine.base.js';
+import { isLongTextNameBase } from './formEngine.base.js';
+
+// The base list plus this app's own long-form field: a session's opening prompt
+// travels as `body`, already covered; `text` is a bus message.
+export const isLongTextName = (name: string) => name === 'text' || isLongTextNameBase(name);

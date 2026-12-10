@@ -15,6 +15,11 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "Project": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

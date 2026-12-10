@@ -2,6 +2,7 @@
 import { agentSessionContract } from '@app/shared/agentSession/agentSession.contract.js';
 import { authContract } from '@app/shared/auth/auth.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
+import { projectContract } from '@app/shared/project/project.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
@@ -10,6 +11,7 @@ export const modulesContract = {
   agentSessions: agentSessionContract,
   auth: authContract,
   busMessages: busMessageContract,
+  projects: projectContract,
   roles: roleContract,
   sessionEvents: sessionEventContract,
   users: userContract,

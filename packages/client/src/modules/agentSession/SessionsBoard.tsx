@@ -1,7 +1,12 @@
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { agentSessionCapabilities as caps } from '@app/shared/agentSession/agentSession.capabilities.js';
 import type { AgentSession } from '@app/shared/agentSession/agentSession.schemas.js';
+import type { Project } from '@app/shared/project/project.schemas.js';
+import { Button } from '../../components/ui/button.js';
+import { tsr } from '../../tsr.js';
 import { formatWhen } from '../../ui/RecordView.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
+import { useCan } from '../auth/Guarded.js';
 import { agentSessionApi } from './agentSession.api.js';
 import {
   CONSOLE_EVENTS,
@@ -12,53 +17,100 @@ import {
 } from './sessionDisplay.js';
 
 // The console's front page: every session that has not ended, on every
-// machine, kept current by server push rather than by refreshing.
+// machine, grouped by the project it is working in and kept current by server
+// push rather than by refreshing.
+
+const OTHER = 'Other folders';
+
+/** The project whose folder a session is working in or under — the deepest one, when projects nest. */
+function projectFor(session: AgentSession, projects: Project[]): string {
+  const inside = projects.filter(
+    (p) =>
+      session.cwd === p.path ||
+      session.cwd.startsWith(p.path.endsWith('/') ? p.path : `${p.path}/`),
+  );
+  inside.sort((a, b) => b.path.length - a.path.length);
+  return inside[0]?.name ?? OTHER;
+}
+
+function SessionCard({ session }: { session: AgentSession }) {
+  return (
+    <Link
+      to={`/sessions/${session.id}`}
+      className="block h-full rounded-lg border bg-card p-4 transition-colors hover:bg-accent/40"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 truncate font-medium">{session.title}</h3>
+        <StatePill state={session.state} />
+      </div>
+      <p className="mt-1 truncate text-xs text-muted-foreground" title={session.cwd}>
+        {session.cwd || 'No folder reported'}
+      </p>
+      <p className="mt-3 line-clamp-3 min-h-[3.75rem] text-sm">
+        {session.lastMessage ?? <span className="text-muted-foreground">Nothing said yet.</span>}
+      </p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        {LAUNCH_LABEL[session.launch]}
+        {session.lastSeenAt ? ` · last heard from ${formatWhen(session.lastSeenAt)}` : ''}
+      </p>
+    </Link>
+  );
+}
 
 export function SessionsBoard() {
+  const navigate = useNavigate();
+  const canStart = useCan(caps.start);
   useLiveInvalidate(null, CONSOLE_EVENTS, CONSOLE_KEYS);
   const live = agentSessionApi.live.useQuery({ queryKey: [...CONSOLE_KEY, 'sessions'] });
+  const projectList = tsr.projects.list.useQuery({
+    queryKey: ['projects', 'all'],
+    queryData: { query: { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'asc' } },
+  });
 
   if (live.isPending) return <p>Loading…</p>;
   if (live.isError || live.data.status !== 200) return <p>Could not load sessions.</p>;
   const sessions = live.data.body as AgentSession[];
+  const projects =
+    projectList.data?.status === 200 ? (projectList.data.body.items as Project[]) : [];
+
+  const groups = new Map<string, AgentSession[]>();
+  for (const session of sessions) {
+    const name = projectFor(session, projects);
+    groups.set(name, [...(groups.get(name) ?? []), session]);
+  }
+  const names = [...groups.keys()].sort((a, b) =>
+    a === OTHER ? 1 : b === OTHER ? -1 : a.localeCompare(b),
+  );
 
   return (
     <section className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Sessions</h1>
-        <p className="text-sm text-muted-foreground">
-          {sessions.length === 0
-            ? 'No sessions are running.'
-            : `${sessions.length} running. This list updates by itself.`}
-        </p>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Sessions</h1>
+          <p className="text-sm text-muted-foreground">
+            {sessions.length === 0
+              ? 'No sessions are running.'
+              : `${sessions.length} running. This list updates by itself.`}
+          </p>
+        </div>
+        {canStart ? (
+          <Button onClick={() => void navigate('/sessions/new')}>Start a session</Button>
+        ) : null}
       </header>
-      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {sessions.map((session) => (
-          <li key={session.id}>
-            <Link
-              to={`/sessions/${session.id}`}
-              className="block h-full rounded-lg border bg-card p-4 transition-colors hover:bg-accent/40"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="min-w-0 truncate font-medium">{session.title}</h2>
-                <StatePill state={session.state} />
-              </div>
-              <p className="mt-1 truncate text-xs text-muted-foreground" title={session.cwd}>
-                {session.cwd || 'No folder reported'}
-              </p>
-              <p className="mt-3 line-clamp-3 min-h-[3.75rem] text-sm">
-                {session.lastMessage ?? (
-                  <span className="text-muted-foreground">Nothing said yet.</span>
-                )}
-              </p>
-              <p className="mt-3 text-xs text-muted-foreground">
-                {LAUNCH_LABEL[session.launch]}
-                {session.lastSeenAt ? ` · last heard from ${formatWhen(session.lastSeenAt)}` : ''}
-              </p>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {names.map((name) => (
+        <section key={name} className="space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {name}
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {(groups.get(name) ?? []).map((session) => (
+              <li key={session.id}>
+                <SessionCard session={session} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </section>
   );
 }

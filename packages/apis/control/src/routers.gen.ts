@@ -3,6 +3,7 @@ import type { HodorRouter } from '@hodor/core';
 import { agentSessionRouter } from './routers/agentSession.router.js';
 import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
+import { projectRouter } from './routers/project.router.js';
 import { roleRouter } from './routers/role.router.js';
 import { sessionEventRouter } from './routers/sessionEvent.router.js';
 import { settingRouter } from './routers/setting.router.js';
@@ -12,6 +13,7 @@ export const routers = [
   agentSessionRouter,
   authRouter,
   busMessageRouter,
+  projectRouter,
   roleRouter,
   sessionEventRouter,
   settingRouter,

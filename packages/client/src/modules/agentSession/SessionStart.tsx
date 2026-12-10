@@ -1,0 +1,109 @@
+import { useMemo } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { z } from 'zod';
+import {
+  SESSION_MODEL,
+  type SessionModel,
+} from '@app/shared/agentSession/agentSession.constants.js';
+import type { Project } from '@app/shared/project/project.schemas.js';
+import { SchemaForm } from '../../ui/SchemaForm.js';
+import { serverMessage, useNotification } from '../../ui/Toasts.js';
+import { tsr } from '../../tsr.js';
+import { agentSessionApi } from './agentSession.api.js';
+
+// Start a session from the control surface: pick a project, a model, and say
+// what to do. The session shows up on the board by itself once Claude Code
+// has started it.
+
+interface Draft {
+  project: string;
+  title?: string;
+  model: SessionModel;
+  body: string;
+}
+
+const HELP = {
+  project: 'The folder the session works in.',
+  title: 'Its name on the bus. Leave empty to have one made from the project name.',
+  model: "'default' uses Claude Code's own setting.",
+  body: 'The first thing to ask it.',
+};
+
+export function SessionStart() {
+  const navigate = useNavigate();
+  const { addNotification } = useNotification();
+  // The framework's list ceiling; a control surface with more projects than
+  // that needs a search box here, not a bigger number.
+  const projects = tsr.projects.list.useQuery({
+    queryKey: ['projects', 'all'],
+    queryData: { query: { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'asc' } },
+  });
+  const rows = useMemo(
+    () => (projects.data?.status === 200 ? (projects.data.body.items as Project[]) : []),
+    [projects.data],
+  );
+
+  const start = agentSessionApi.start.useMutation({
+    onSuccess: (result) => {
+      addNotification({ message: `Started ${result.body.title}`, type: 'success' });
+      void navigate('/sessions');
+    },
+    onError: (error) => {
+      addNotification({
+        message: serverMessage(error, "Couldn't start the session"),
+        type: 'error',
+      });
+    },
+  });
+
+  // The project is chosen by name, so the form's schema is built from the
+  // projects that exist; the contract still takes its id.
+  const schema = useMemo(() => {
+    const names = rows.map((p) => p.name);
+    if (names.length === 0) return null;
+    return z.object({
+      project: z.enum(names as [string, ...string[]]),
+      title: z.string().max(80).optional(),
+      model: z.enum(SESSION_MODEL),
+      body: z.string().min(1),
+    });
+  }, [rows]);
+
+  if (projects.isPending) return <p>Loading…</p>;
+
+  return (
+    <section className="space-y-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Start a session</h1>
+      {schema === null ? (
+        <p className="text-sm text-muted-foreground">
+          There are no projects yet.{' '}
+          <Link className="underline" to="/projects/new">
+            Add a project
+          </Link>{' '}
+          first: a name and the folder it lives in.
+        </p>
+      ) : (
+        <SchemaForm<Draft>
+          schema={schema}
+          submitLabel="Start session"
+          submitting={start.isPending}
+          toast={false}
+          help={HELP}
+          defaultValues={{ model: 'default', ...(rows[0] ? { project: rows[0].name } : {}) }}
+          onSubmit={(draft) => {
+            const project = rows.find((p) => p.name === draft.project);
+            if (!project) return;
+            start.mutate({
+              body: {
+                project_id: project.id,
+                model: draft.model,
+                body: draft.body,
+                ...(draft.title ? { title: draft.title } : {}),
+              },
+            });
+          }}
+        />
+      )}
+    </section>
+  );
+}

@@ -24,6 +24,36 @@ export const claudeCode = {
     }
   },
 
+  /** Start a new background session in a folder, on the bus. */
+  async start(input: { cwd: string; title: string; prompt: string; model?: string }) {
+    const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
+    if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
+    const settings = process.env['MYCROFT_CLAUDE_SETTINGS'];
+    try {
+      const { stdout } = await run(
+        'claude',
+        [
+          '--bg',
+          input.prompt,
+          '--name',
+          input.title,
+          ...(input.model ? ['--model', input.model] : []),
+          '--plugin-dir',
+          pluginDir,
+          ...(settings ? ['--settings', settings] : []),
+        ],
+        { cwd: input.cwd },
+      );
+      return { ok: true, out: stdout.trim() };
+    } catch (error) {
+      const detail = error as { stderr?: string; stdout?: string; message?: string };
+      return {
+        ok: false,
+        out: (detail.stderr || detail.stdout || detail.message || String(error)).trim(),
+      };
+    }
+  },
+
   /**
    * Restart an idle background session with a new prompt. Claude Code gives the
    * resumed session a NEW session id, so the caller matches it back up by name.

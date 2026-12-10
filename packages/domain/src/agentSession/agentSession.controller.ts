@@ -1,4 +1,5 @@
 import type { Actor } from '@hodor/core';
+import type { SessionStart } from '@app/shared/agentSession/agentSession.schemas.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { agentSessionControllerBase as base } from './agentSession.controller.base.js';
 import { agentSessionService as service } from './agentSession.service.js';
@@ -10,6 +11,7 @@ import { agentSessionService as service } from './agentSession.service.js';
 export const agentSessionController = {
   ...base,
   // -- custom workflows below --
+  start: (input: SessionStart, actor: Actor) => bridgeService.start(input, actor),
   live: () => service.findLive(),
   timeline: (id: number, limit: number) => bridgeService.timeline(id, limit),
   send: (id: number, text: string, actor: Actor) => bridgeService.sendFromOperator(id, text, actor),

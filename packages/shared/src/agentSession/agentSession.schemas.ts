@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SESSION_MODEL } from './agentSession.constants.js';
 import { BRIDGE_DELIVERY } from '../bridge/bridge.constants.js';
 import {
   AgentSessionSchemaBase,
@@ -62,3 +63,15 @@ export const SessionTimelineQuerySchema = z.object({
 export const SessionSendSchema = z.object({ text: z.string().min(1) });
 export type SessionSend = z.infer<typeof SessionSendSchema>;
 export const SessionSendResultSchema = z.object({ how: z.enum(BRIDGE_DELIVERY) });
+
+// Starting a session from the control surface: a project to work in, a model,
+// and the first thing to ask it. `body` is the opening prompt.
+export const SessionStartSchema = z.object({
+  project_id: z.number().int(),
+  /** The session's name on the bus; one is made from the project's name when absent. */
+  title: z.string().min(1).max(80).optional(),
+  model: z.enum(SESSION_MODEL),
+  body: z.string().min(1),
+});
+export type SessionStart = z.infer<typeof SessionStartSchema>;
+export const SessionStartResultSchema = z.object({ title: z.string() });

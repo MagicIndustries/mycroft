@@ -10,3 +10,8 @@ export type AgentSessionLaunch = (typeof AGENT_SESSION_LAUNCH)[number];
 
 export const AGENT_SESSION_STATE = ['working', 'idle', 'held', 'ended'] as const;
 export type AgentSessionState = (typeof AGENT_SESSION_STATE)[number];
+
+// Which model a new Claude Code session runs on. 'default' leaves it to Claude
+// Code's own setting; the rest are Claude Code's model aliases.
+export const SESSION_MODEL = ['default', 'fable', 'opus', 'sonnet', 'haiku'] as const;
+export type SessionModel = (typeof SESSION_MODEL)[number];
