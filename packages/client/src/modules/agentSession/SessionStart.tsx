@@ -2,30 +2,32 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
 import {
-  SESSION_MODEL,
-  type SessionModel,
+  SESSION_MODEL_AUTO,
+  SESSION_MODEL_DEFAULT,
 } from '@app/shared/agentSession/agentSession.constants.js';
+import type { ModelOption } from '@app/shared/modelOption/modelOption.schemas.js';
 import type { Project } from '@app/shared/project/project.schemas.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { tsr } from '../../tsr.js';
 import { agentSessionApi } from './agentSession.api.js';
 
-// Start a session from the control surface: pick a project, a model, and say
-// what to do. The session shows up on the board by itself once Claude Code
+// Start a session from the control surface: pick a project, say what to do,
+// and either pick a model or leave it to Mycroft's router. The session shows up on the board by itself once Claude Code
 // has started it.
 
 interface Draft {
   project: string;
   title?: string;
-  model: SessionModel;
+  model: string;
   body: string;
 }
 
 const HELP = {
   project: 'The folder the session works in.',
   title: 'Its name on the bus. Leave empty to have one made from the project name.',
-  model: "'default' uses Claude Code's own setting.",
+  model:
+    "'auto' has Mycroft choose from the model catalogue; 'default' uses Claude Code's own setting.",
   body: 'The first thing to ask it.',
 };
 
@@ -43,9 +45,27 @@ export function SessionStart() {
     [projects.data],
   );
 
+  const catalogue = tsr.modelOptions.list.useQuery({
+    queryKey: ['modelOptions', 'all'],
+    queryData: { query: { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'asc' } },
+  });
+  const models = useMemo(
+    () =>
+      catalogue.data?.status === 200
+        ? (catalogue.data.body.items as ModelOption[]).filter((m) => m.enabled).map((m) => m.name)
+        : [],
+    [catalogue.data],
+  );
+
   const start = agentSessionApi.start.useMutation({
     onSuccess: (result) => {
-      addNotification({ message: `Started ${result.body.title}`, type: 'success' });
+      const { title, model, reason } = result.body;
+      addNotification({
+        message: reason
+          ? `Started ${title} on ${model}: ${reason}`
+          : `Started ${title} on ${model}`,
+        type: 'success',
+      });
       void navigate('/sessions');
     },
     onError: (error) => {
@@ -64,10 +84,10 @@ export function SessionStart() {
     return z.object({
       project: z.enum(names as [string, ...string[]]),
       title: z.string().max(80).optional(),
-      model: z.enum(SESSION_MODEL),
+      model: z.enum([SESSION_MODEL_AUTO, SESSION_MODEL_DEFAULT, ...models]),
       body: z.string().min(1),
     });
-  }, [rows]);
+  }, [rows, models]);
 
   if (projects.isPending) return <p>Loading…</p>;
 
@@ -89,7 +109,10 @@ export function SessionStart() {
           submitting={start.isPending}
           toast={false}
           help={HELP}
-          defaultValues={{ model: 'default', ...(rows[0] ? { project: rows[0].name } : {}) }}
+          defaultValues={{
+            model: SESSION_MODEL_AUTO,
+            ...(rows[0] ? { project: rows[0].name } : {}),
+          }}
           onSubmit={(draft) => {
             const project = rows.find((p) => p.name === draft.project);
             if (!project) return;

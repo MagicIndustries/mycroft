@@ -8,14 +8,21 @@ import type {
   BridgeSendResult,
   BridgeSession,
 } from '@app/shared/bridge/bridge.schemas.js';
+import {
+  SESSION_MODEL_AUTO,
+  SESSION_MODEL_DEFAULT,
+} from '@app/shared/agentSession/agentSession.constants.js';
 import type {
   SessionStart,
+  SessionStartResult,
   SessionTimeline,
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
+import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 
@@ -295,25 +302,46 @@ export const bridgeService = {
   async start(
     input: SessionStart,
     actor: Actor,
-  ): Promise<{ title: string } | { error: string } | null> {
+  ): Promise<SessionStartResult | { error: string } | null> {
     const project = await projectService.findById(input.project_id);
     if (!project) return null;
+
+    // Which model: the router's choice, Claude Code's own, or a named one.
+    let model: string | undefined;
+    let reason: string | null = null;
+    let route_id: number | null = null;
+    if (input.model === SESSION_MODEL_AUTO) {
+      const route = await routingService.suggest(
+        { body: input.body, project_id: project.id },
+        actor,
+      );
+      if (!route || 'error' in route)
+        return { error: `Mycroft could not choose a model: ${route?.error ?? 'no project'}` };
+      ({ model, reason, id: route_id } = route);
+    } else if (input.model !== SESSION_MODEL_DEFAULT) {
+      model = input.model;
+    }
+    const option = model === undefined ? undefined : await modelOptionService.findByName(model);
+    if (model !== undefined && !option?.enabled)
+      return { error: `There is no enabled model called "${model}" in the catalogue.` };
+
     const title = input.title ?? `${project.name}-${randomBytes(2).toString('hex')}`;
     const started = await claudeCode.start({
       cwd: project.path,
       title,
       prompt: input.body,
-      ...(input.model !== 'default' ? { model: input.model } : {}),
+      ...(option ? { model: option.modelRef } : {}),
     });
+    const ran = option?.name ?? SESSION_MODEL_DEFAULT;
     await sessionEventService.create(
       {
         session_id: null,
         type: 'console.start',
-        payload: { project_id: project.id, title, model: input.model, ...started },
+        payload: { project_id: project.id, title, model: ran, route_id, ...started },
       },
       actor,
     );
-    return started.ok ? { title } : { error: started.out };
+    return started.ok ? { title, model: ran, reason } : { error: started.out };
   },
 
   /**

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { SESSION_MODEL } from './agentSession.constants.js';
 import { BRIDGE_DELIVERY } from '../bridge/bridge.constants.js';
 import {
   AgentSessionSchemaBase,
@@ -70,8 +69,16 @@ export const SessionStartSchema = z.object({
   project_id: z.number().int(),
   /** The session's name on the bus; one is made from the project's name when absent. */
   title: z.string().min(1).max(80).optional(),
-  model: z.enum(SESSION_MODEL),
+  /** 'auto', 'default', or the name of a model in the catalogue. */
+  model: z.string().min(1).max(80),
   body: z.string().min(1),
 });
 export type SessionStart = z.infer<typeof SessionStartSchema>;
-export const SessionStartResultSchema = z.object({ title: z.string() });
+export const SessionStartResultSchema = z.object({
+  title: z.string(),
+  /** The model it was started on: a catalogue name, or 'default'. */
+  model: z.string(),
+  /** Why the router chose it; null when a person chose. */
+  reason: z.string().nullable(),
+});
+export type SessionStartResult = z.infer<typeof SessionStartResultSchema>;

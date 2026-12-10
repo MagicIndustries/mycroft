@@ -8,5 +8,7 @@ export {
 import { isLongTextNameBase } from './formEngine.base.js';
 
 // The base list plus this app's own long-form field: a session's opening prompt
-// travels as `body`, already covered; `text` is a bus message.
-export const isLongTextName = (name: string) => name === 'text' || isLongTextNameBase(name);
+// travels as `body`, already covered; `text` is a bus message and `guidance`
+// is what a model in the catalogue is for.
+export const isLongTextName = (name: string) =>
+  name === 'text' || name === 'guidance' || isLongTextNameBase(name);

@@ -20,6 +20,17 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "ModelOption": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "RouteDecision": {
+      "api": "control",
+      "client": "client",
+      "audit": "append-only",
+      "readonly": true
     }
   },
   "apis": {
