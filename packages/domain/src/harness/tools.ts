@@ -11,6 +11,7 @@ import type { ToolSpec } from './chat.js';
 export interface Bus {
   send(to: string, text: string): Promise<string>;
   report(text: string): Promise<string>;
+  note(text: string): Promise<string>;
   sessions(): Promise<string>;
 }
 
@@ -59,6 +60,12 @@ export const TOOLS: ToolSpec[] = [
     'report_result',
     'Report the outcome of your task to Mycroft and the operator.',
     { text: text('What was done, and anything left undone.') },
+    ['text'],
+  ),
+  spec(
+    'note_progress',
+    'Record in one line where your work stands, for the operator. Call it when you finish a piece of work or are about to stop.',
+    { text: text('One line.') },
     ['text'],
   ),
   spec('list_sessions', 'List the sessions on the Mycroft bus.', {}, []),
@@ -136,6 +143,8 @@ export async function runTool(
         return await context.bus.send(str(args, 'to'), str(args, 'text'));
       case 'report_result':
         return await context.bus.report(str(args, 'text'));
+      case 'note_progress':
+        return await context.bus.note(str(args, 'text'));
       case 'list_sessions':
         return await context.bus.sessions();
       default:

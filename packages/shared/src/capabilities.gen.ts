@@ -4,11 +4,13 @@ import { agentSessionCapabilities } from './agentSession/agentSession.capabiliti
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
+import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
+import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
 
@@ -17,11 +19,13 @@ export const capabilityGroups = [
   busMessageCapabilities.$group,
   machineCapabilities.$group,
   modelOptionCapabilities.$group,
+  parkedItemCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
   roleCapabilities.$group,
   routeDecisionCapabilities.$group,
   sessionEventCapabilities.$group,
+  sessionReadCapabilities.$group,
   settingCapabilities.$group,
   userCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];

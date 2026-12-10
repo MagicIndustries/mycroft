@@ -3,6 +3,7 @@ import { agentSessionRoutes } from './modules/agentSession/agentSession.routes.j
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
+import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
@@ -15,6 +16,7 @@ export const moduleRoutes = [
   ...authRoutes,
   ...busMessageRoutes,
   ...modelOptionRoutes,
+  ...parkedItemRoutes,
   ...projectRoutes,
   ...projectFolderRoutes,
   ...roleRoutes,

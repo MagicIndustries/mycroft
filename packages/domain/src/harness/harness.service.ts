@@ -1,5 +1,6 @@
 import type { Actor } from '@hodor/core';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { handoverService } from '../handover/handover.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { complete, type ChatMessage } from './chat.js';
 import { runTool, TOOLS, type Bus } from './tools.js';
@@ -78,10 +79,11 @@ export const harnessService = {
     };
     let messages: ChatMessage[] = [];
     let last = '';
+    let failed = false;
     try {
       await agentSessionService.update(
         session.id,
-        { state: 'working', lastSeenAt: new Date() },
+        { state: 'working', needs: 'nothing', needsNote: null, lastSeenAt: new Date() },
         actor,
       );
       messages = await history(run);
@@ -91,6 +93,7 @@ export const harnessService = {
       let steps = 0;
       for (;;) {
         if (steps++ >= MAX_STEPS) {
+          failed = true;
           last = `Stopped after ${MAX_STEPS} steps without finishing.`;
           await log('harness.error', { error: last });
           break;
@@ -138,13 +141,28 @@ export const harnessService = {
       }
       await log('harness.reply', { last_assistant_message: last });
     } catch (error) {
+      failed = true;
       last = `The turn failed: ${error instanceof Error ? error.message : String(error)}`;
       await log('harness.error', { error: last }).catch(() => undefined);
     } finally {
       running.delete(session.id);
+      // A session ended by the operator while it worked stays ended.
+      const ended = (await agentSessionService.findById(session.id))?.state === 'ended';
       await agentSessionService
-        .update(session.id, { state: 'idle', lastMessage: last, lastSeenAt: new Date() }, actor)
+        .update(
+          session.id,
+          {
+            ...(ended ? {} : { state: 'idle' as const }),
+            lastMessage: last,
+            lastSeenAt: new Date(),
+          },
+          actor,
+        )
         .catch(() => undefined);
+      if (!ended)
+        await handoverService
+          .turnEnded(session.id, { reply: last, failed }, actor)
+          .catch(() => undefined);
     }
   },
 };

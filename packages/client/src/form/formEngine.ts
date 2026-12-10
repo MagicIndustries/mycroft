@@ -11,4 +11,4 @@ import { isLongTextNameBase } from './formEngine.base.js';
 // travels as `body`, already covered; `text` is a bus message and `guidance`
 // is what a model in the catalogue is for.
 export const isLongTextName = (name: string) =>
-  name === 'text' || name === 'guidance' || isLongTextNameBase(name);
+  name === 'text' || name === 'guidance' || name === 'note' || isLongTextNameBase(name);

@@ -68,6 +68,47 @@ export const agentSessionRouter = defineRouter(agentSessionContract, {
     if ('error' in result) throw new Conflict(result.error);
     return { status: 201, body: result };
   },
+  board: async ({ request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.read)) throw new Forbidden();
+    return { status: 200, body: await controller.board(actor) };
+  },
+  seen: async ({ params, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.read)) throw new Forbidden();
+    const result = await controller.seen(params.id, actor);
+    if (!result) throw new NotFound('agentSession', params.id);
+    return { status: 200, body: result };
+  },
+  park: async ({ params, body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.park)) throw new Forbidden();
+    const item = await controller.park(params.id, body, actor);
+    if (!item) throw new NotFound('agentSession', params.id);
+    return { status: 201, body: item };
+  },
+  parkedDone: async ({ params, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.park)) throw new Forbidden();
+    const item = await controller.parkedDone(params.id, actor);
+    if (!item) throw new NotFound('parkedItem', params.id);
+    return { status: 200, body: item };
+  },
+  end: async ({ params, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.end)) throw new Forbidden();
+    const row = await controller.end(params.id, actor);
+    if (!row) throw new NotFound('agentSession', params.id);
+    return { status: 200, body: row };
+  },
+  archive: async ({ params, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.end)) throw new Forbidden();
+    const row = await controller.archive(params.id, actor);
+    if (!row) throw new NotFound('agentSession', params.id);
+    if ('error' in row) throw new Conflict(row.error);
+    return { status: 200, body: row };
+  },
   timeline: async ({ params, query, request }) => {
     if (!actorOf(request).can(caps.read)) throw new Forbidden();
     const timeline = await controller.timeline(params.id, query.limit);

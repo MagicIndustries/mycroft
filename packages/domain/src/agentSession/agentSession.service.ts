@@ -24,13 +24,52 @@ export const agentSessionService = {
     await events.emit('agentSession.changed', { id: row.id });
     return row;
   },
+  // A change of state or of need is stamped with when it happened, so a card
+  // can say how long a session has been that way.
   async update(id: number, patch: AgentSessionUpdate, actor: Actor) {
-    const row = await base.update(id, patch, actor);
+    const stamped = { ...patch };
+    if (patch.state !== undefined || patch.needs !== undefined) {
+      const current = await repo.findById(id);
+      if (patch.state !== undefined && current?.state !== patch.state)
+        stamped.stateSince = new Date();
+      if (patch.needs !== undefined && current?.needs !== patch.needs)
+        stamped.needsSince = patch.needs === 'nothing' ? null : new Date();
+    }
+    const row = await base.update(id, stamped, actor);
     await events.emit('agentSession.changed', { id });
     return row;
   },
 
   findLive: () => repo.findLive(),
+  findBoard: () => repo.findBoard(),
+
+  /** A session's first appearance: what the caller knows, and the defaults for the rest. */
+  async register(
+    data: Pick<
+      AgentSessionCreate,
+      'externalId' | 'title' | 'cwd' | 'kind' | 'launch' | 'state' | 'project_id' | 'task' | 'model'
+    >,
+    actor: Actor,
+  ) {
+    return this.create(
+      {
+        ...data,
+        machine_id: null,
+        lastMessage: null,
+        awaitingReply: false,
+        lastSeenAt: new Date(),
+        note: null,
+        handover: null,
+        needs: 'nothing',
+        needsNote: null,
+        needsSince: null,
+        stateSince: new Date(),
+        position: await repo.nextPosition(),
+        archived: false,
+      },
+      actor,
+    );
+  },
 
   /** Resolve what a sender typed — an external id, an id prefix, or a title — to a live session. */
   async resolveLive(ref: string) {

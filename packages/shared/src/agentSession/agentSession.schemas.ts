@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BRIDGE_DELIVERY } from '../bridge/bridge.constants.js';
+import { PARKED_ITEM_STATUS, PARKED_ITEM_TRIGGER } from '../parkedItem/parkedItem.constants.js';
 import {
   AgentSessionSchemaBase,
   AgentSessionPublicSchemaBase,
@@ -46,9 +47,19 @@ export const SessionTimelineItemSchema = z.object({
   /** The other party of a bus message; null for the session's own prompts and replies. */
   peer: z.string().nullable(),
 });
+/** A parked note as the session screen shows it. */
+export const ParkedNoteSchema = z.object({
+  id: z.number().int(),
+  note: z.string(),
+  trigger: z.enum(PARKED_ITEM_TRIGGER),
+  status: z.enum(PARKED_ITEM_STATUS),
+});
+
 export const SessionTimelineSchema = z.object({
   session: AgentSessionSchema,
   items: z.array(SessionTimelineItemSchema),
+  /** What is parked on this session and not yet dealt with. */
+  parked: z.array(ParkedNoteSchema),
 });
 export type SessionTimeline = z.infer<typeof SessionTimelineSchema>;
 
@@ -86,3 +97,62 @@ export const SessionStartResultSchema = z.object({
   reason: z.string().nullable(),
 });
 export type SessionStartResult = z.infer<typeof SessionStartResultSchema>;
+
+// ---- the board, and what needs the operator ----
+
+/** The facts a handover is built from; see the domain's handover module. */
+export const HandoverFactsSchema = z.object({
+  lastAsk: z.string().nullable(),
+  lastSaid: z.string().nullable(),
+  branch: z.string().nullable(),
+  commits: z.array(z.string()),
+  uncommitted: z.number().int().nullable(),
+});
+export type HandoverFacts = z.infer<typeof HandoverFactsSchema>;
+
+/** A session as the board shows it: the record, and when this person last opened it. */
+export const BoardSessionSchema = AgentSessionSchema.extend({
+  seenAt: z.coerce.date().nullable(),
+});
+export type BoardSession = z.infer<typeof BoardSessionSchema>;
+
+// The three classes of the queue, most pressing first. 'blocked' is work that
+// cannot go on until a person acts; 'waiting' is a question or a failure;
+// 'parked' is something the operator asked to be brought back.
+export const NEED_CLASS = ['blocked', 'waiting', 'parked'] as const;
+export type NeedClass = (typeof NEED_CLASS)[number];
+
+export const NeedItemSchema = z.object({
+  /** Stable across refetches. */
+  key: z.string(),
+  class: z.enum(NEED_CLASS),
+  session_id: z.number().int(),
+  title: z.string(),
+  /** Why it is in the queue, in words. */
+  reason: z.string(),
+  /** The question, the failure, or the operator's own parked note. */
+  detail: z.string().nullable(),
+  since: z.coerce.date(),
+  /** Set for a parked item, so it can be marked done. */
+  parked_id: z.number().int().nullable(),
+});
+export type NeedItem = z.infer<typeof NeedItemSchema>;
+
+export const BoardSchema = z.object({
+  sessions: z.array(BoardSessionSchema),
+  /** Ordered: by class, then longest waiting first. The first one is the suggested next. */
+  needs: z.array(NeedItemSchema),
+});
+export type Board = z.infer<typeof BoardSchema>;
+
+export const SessionSeenResultSchema = z.object({
+  /** When this person last opened the session before now; null the first time. */
+  previous: z.coerce.date().nullable(),
+});
+
+/** "Come back to this": a note to self, and the event that brings it back. */
+export const SessionParkSchema = z.object({
+  note: z.string().min(1).max(500),
+  trigger: z.enum(PARKED_ITEM_TRIGGER),
+});
+export type SessionPark = z.infer<typeof SessionParkSchema>;

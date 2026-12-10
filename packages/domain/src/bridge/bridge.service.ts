@@ -6,6 +6,7 @@ import { createSystemActor, type Actor } from '@hodor/core';
 import type {
   BridgeHookBody,
   BridgeHookResult,
+  BridgeNote,
   BridgeReport,
   BridgeSend,
   BridgeSendResult,
@@ -23,7 +24,9 @@ import type {
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { handoverService } from '../handover/handover.service.js';
 import { harnessService } from '../harness/harness.service.js';
+import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import type { Bus } from '../harness/tools.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
@@ -47,6 +50,12 @@ const HOLD_MS = 25_000;
 // what to do if they are still not there.
 const AFTER_RESTART =
   'This session was just restarted to receive this. The mycroft bus tools reconnect a moment after a restart: if send_message or report_result are not available yet, look for them with ToolSearch, and try once more after a short pause, before concluding they are missing.';
+
+// Said once to a session as it starts. It asks for one short tool call inside
+// turns the session is running anyway, which is the whole cost of a handover
+// line in the session's own words.
+const NOTE_HINT =
+  'This session is on the Mycroft bus. When you finish a piece of work or are about to stop, call the mycroft note_progress tool with one line saying where the work stands. Keep it to one line; skip it for trivial turns.';
 
 // Bus tools that have said hello, by external session id, and start-up hooks
 // waiting for that hello. PLACEHOLDER, not measured: TOOLS_WAIT_MS caps the
@@ -161,7 +170,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   const asked = pendingStarts.get(title);
   pendingStarts.delete(title);
   const guessed = asked ? undefined : await projectFolderService.findContaining(cwd);
-  return agentSessionService.create(
+  return agentSessionService.register(
     {
       externalId,
       title,
@@ -169,10 +178,6 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       kind: 'claude_code',
       launch,
       state: 'idle',
-      machine_id: null,
-      lastMessage: null,
-      awaitingReply: false,
-      lastSeenAt: new Date(),
       project_id: asked?.project_id ?? guessed?.project_id ?? null,
       task: asked?.task ?? null,
       model: asked?.model ?? null,
@@ -243,7 +248,11 @@ export const bridgeService = {
     }
 
     if (event === 'UserPromptSubmit') {
-      await agentSessionService.update(session.id, { ...seen, state: 'working' }, actor);
+      await agentSessionService.update(
+        session.id,
+        { ...seen, state: 'working', needs: 'nothing', needsNote: null },
+        actor,
+      );
       const mail = await take(session, actor);
       return mail
         ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: mail } }
@@ -267,6 +276,7 @@ export const bridgeService = {
           { ...seen, lastMessage, state: 'idle' },
           actor,
         );
+        await handoverService.turnEnded(session.id, { reply: lastMessage, failed: false }, actor);
         return {};
       }
       // It asked someone something: keep the turn open so the answer lands
@@ -287,12 +297,38 @@ export const bridgeService = {
           { state: 'decision' in result ? 'working' : 'idle' },
           actor,
         );
+        if (!('decision' in result))
+          await handoverService.turnEnded(session.id, { reply: lastMessage, failed: false }, actor);
       }
       return result;
     }
 
+    // Claude Code is asking the person at the keyboard to allow something.
+    // The notification type is the documented one; none had been seen on this
+    // bus when this was written (2026-12-11), so treat it as unproven.
+    if (event === 'Notification' && str(body['notification_type']) === 'permission_prompt') {
+      await agentSessionService.update(
+        session.id,
+        { ...seen, needs: 'permission', needsNote: str(body['message']) ?? null },
+        actor,
+      );
+      return {};
+    }
+
     await agentSessionService.update(session.id, seen, actor);
+    if (event === 'SessionStart')
+      return {
+        hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: NOTE_HINT },
+      };
     return {};
+  },
+
+  /** A session's own line on where its work stands. False when nothing live answers to it. */
+  async note(input: BridgeNote): Promise<boolean> {
+    const session = await agentSessionService.resolveLive(input.from);
+    if (!session) return false;
+    await agentSessionService.update(session.id, { note: input.text }, await systemActor());
+    return true;
   },
 
   /** Send a message to a session. Returns null when nothing live answers to `to`. */
@@ -312,6 +348,9 @@ export const bridgeService = {
   ): Promise<BridgeSendResult | null> {
     const target = await agentSessionService.findById(sessionId);
     if (!target || target.state === 'ended') return null;
+    // The operator has answered: whatever it wanted from them, it has had.
+    if (target.needs !== 'nothing')
+      await agentSessionService.update(target.id, { needs: 'nothing', needsNote: null }, actor);
     return sendMessage(target, undefined, text, actor);
   },
 
@@ -365,7 +404,7 @@ export const bridgeService = {
     if (option?.runtime === 'openai_compatible') {
       if (!option.endpoint)
         return { error: `The model "${option.name}" has no endpoint set in the catalogue.` };
-      const session = await agentSessionService.create(
+      const session = await agentSessionService.register(
         {
           externalId: randomUUID(),
           title,
@@ -373,10 +412,6 @@ export const bridgeService = {
           kind: 'native',
           launch: 'background',
           state: 'working',
-          machine_id: null,
-          lastMessage: null,
-          awaitingReply: false,
-          lastSeenAt: new Date(),
           project_id: project.id,
           task,
           model: ran,
@@ -472,7 +507,8 @@ export const bridgeService = {
       else items.push({ ...base, kind: 'sent', peer: await titleOf(message.toSession_id) });
     }
     items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
-    return { session, items };
+    const parked = (await parkedItemService.findOpen()).filter((p) => p.session_id === sessionId);
+    return { session, items, parked };
   },
 
   /** Something a session is telling Mycroft itself: a message, or the result of a task. */
@@ -595,6 +631,10 @@ async function runNative(session: Session, prompt: string): Promise<void> {
     async report(text) {
       await bridgeService.report({ kind: 'result', from: session.externalId, text });
       return 'Reported.';
+    },
+    async note(text) {
+      await bridgeService.note({ from: session.externalId, text });
+      return 'Noted.';
     },
     async sessions() {
       const live = await bridgeService.sessions();

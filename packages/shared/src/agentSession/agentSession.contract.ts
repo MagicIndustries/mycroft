@@ -1,9 +1,13 @@
 import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
 import { errorBody } from '@hodor/core/contract';
+import { ParkedItemSchema } from '../parkedItem/parkedItem.schemas.js';
 import { agentSessionContractBase } from './agentSession.contract.base.js';
 import {
   AgentSessionSchema,
+  BoardSchema,
+  SessionParkSchema,
+  SessionSeenResultSchema,
   SessionSendResultSchema,
   SessionSendSchema,
   SessionStartResultSchema,
@@ -32,6 +36,47 @@ export const agentSessionContract = c.router({
     body: SessionStartSchema,
     // 409: Claude Code refused to start it (an untrusted folder, most often).
     responses: { 201: SessionStartResultSchema, 404: errorBody, 409: errorBody, 422: errorBody },
+  },
+  board: {
+    method: 'GET',
+    path: '/console/board',
+    responses: { 200: BoardSchema },
+  },
+  seen: {
+    method: 'POST',
+    path: '/console/sessions/:id/seen',
+    pathParams: sessionId,
+    body: c.noBody(),
+    responses: { 200: SessionSeenResultSchema, 404: errorBody },
+  },
+  park: {
+    method: 'POST',
+    path: '/console/sessions/:id/parked',
+    pathParams: sessionId,
+    body: SessionParkSchema,
+    responses: { 201: ParkedItemSchema, 404: errorBody, 422: errorBody },
+  },
+  parkedDone: {
+    method: 'POST',
+    path: '/console/parked/:id/done',
+    pathParams: sessionId,
+    body: c.noBody(),
+    responses: { 200: ParkedItemSchema, 404: errorBody },
+  },
+  end: {
+    method: 'POST',
+    path: '/console/sessions/:id/end',
+    pathParams: sessionId,
+    body: c.noBody(),
+    responses: { 200: AgentSessionSchema, 404: errorBody },
+  },
+  archive: {
+    method: 'POST',
+    path: '/console/sessions/:id/archive',
+    pathParams: sessionId,
+    body: c.noBody(),
+    // 409: a session that has not ended cannot be taken off the board.
+    responses: { 200: AgentSessionSchema, 404: errorBody, 409: errorBody },
   },
   timeline: {
     method: 'GET',

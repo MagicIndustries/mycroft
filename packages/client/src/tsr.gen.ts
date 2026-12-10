@@ -3,6 +3,7 @@ import { agentSessionContract } from '@app/shared/agentSession/agentSession.cont
 import { authContract } from '@app/shared/auth/auth.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
+import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
@@ -15,6 +16,7 @@ export const modulesContract = {
   auth: authContract,
   busMessages: busMessageContract,
   modelOptions: modelOptionContract,
+  parkedItems: parkedItemContract,
   projects: projectContract,
   projectFolders: projectFolderContract,
   roles: roleContract,

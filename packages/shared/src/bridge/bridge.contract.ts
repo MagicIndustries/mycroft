@@ -5,6 +5,7 @@ import {
   BridgeHelloSchema,
   BridgeHookBodySchema,
   BridgeHookResultSchema,
+  BridgeNoteSchema,
   BridgeReportResultSchema,
   BridgeReportSchema,
   BridgeSendResultSchema,
@@ -34,6 +35,12 @@ export const bridgeContract = c.router({
     path: '/bridge/reports',
     body: BridgeReportSchema,
     responses: { 201: BridgeReportResultSchema, 401: errorBody },
+  },
+  note: {
+    method: 'POST',
+    path: '/bridge/notes',
+    body: BridgeNoteSchema,
+    responses: { 204: c.noBody(), 401: errorBody, 404: errorBody },
   },
   hello: {
     method: 'POST',

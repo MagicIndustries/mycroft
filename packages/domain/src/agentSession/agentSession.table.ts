@@ -1,4 +1,13 @@
-import { pgTable, bigint, boolean, integer, text, timestamp, varchar } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  bigint,
+  boolean,
+  integer,
+  json,
+  text,
+  timestamp,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { machine } from '../machine/machine.table.js';
 import { project } from '../project/project.table.js';
@@ -6,6 +15,7 @@ import { user } from '../user/user.table.js';
 import type {
   AgentSessionKind,
   AgentSessionLaunch,
+  AgentSessionNeeds,
   AgentSessionState,
 } from '@app/shared/agentSession/agentSession.constants.js';
 
@@ -27,6 +37,19 @@ export const agentSession = pgTable('agent_session', {
   project_id: integer('project_id').references(() => project.id, { onDelete: 'restrict' }),
   task: text('task'),
   model: text('model'),
+  // Handover: where the work stands and what it wants from the operator,
+  // collated when a turn ends. `note` is the session's own line; `handover`
+  // holds the facts gathered without asking a model.
+  note: text('note'),
+  handover: json('handover'),
+  needs: varchar('needs', { length: 255 }).$type<AgentSessionNeeds>().notNull().default('nothing'),
+  needsNote: text('needs_note'),
+  needsSince: timestamp('needs_since', { withTimezone: true, mode: 'date' }),
+  stateSince: timestamp('state_since', { withTimezone: true, mode: 'date' }),
+  // Its place on the board. Given once when the session appears and changed
+  // only by a person, so a card is always where it was.
+  position: integer('position').notNull().default(0),
+  archived: boolean('archived').notNull().default(false),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

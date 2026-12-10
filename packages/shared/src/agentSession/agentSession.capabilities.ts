@@ -17,5 +17,7 @@ export const agentSessionCapabilities = defineCapabilities('agent-session', {
     delete: 'Delete agentSession records',
     message: 'Send a message to a running session',
     start: 'Start a new session in a project',
+    end: 'End a session or take an ended one off the board',
+    park: 'Park a note on a session to come back to',
   },
 });

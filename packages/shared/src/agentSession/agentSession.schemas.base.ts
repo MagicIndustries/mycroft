@@ -1,7 +1,7 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
-import { AGENT_SESSION_KIND, AGENT_SESSION_LAUNCH, AGENT_SESSION_STATE } from './agentSession.constants.js';
+import { AGENT_SESSION_KIND, AGENT_SESSION_LAUNCH, AGENT_SESSION_NEEDS, AGENT_SESSION_STATE } from './agentSession.constants.js';
 
 export const AgentSessionSchemaBase = z.object({
   id: z.number().int(),
@@ -18,6 +18,14 @@ export const AgentSessionSchemaBase = z.object({
   project_id: z.number().int().nullable(),
   task: z.string().nullable(),
   model: z.string().nullable(),
+  note: z.string().nullable(),
+  handover: z.unknown().nullable(),
+  needs: z.enum(AGENT_SESSION_NEEDS).default('nothing'),
+  needsNote: z.string().nullable(),
+  needsSince: z.coerce.date().nullable(),
+  stateSince: z.coerce.date().nullable(),
+  position: z.number().int().default(0),
+  archived: z.boolean().default(false),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

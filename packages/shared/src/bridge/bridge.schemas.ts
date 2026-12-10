@@ -34,6 +34,13 @@ export const BridgeReportSchema = z.object({
 });
 export const BridgeReportResultSchema = z.object({ id: z.number().int() });
 
+/** A session's own line on where its work stands, for its handover. */
+export const BridgeNoteSchema = z.object({
+  from: z.string().min(1),
+  text: z.string().min(1).max(500),
+});
+export type BridgeNote = z.infer<typeof BridgeNoteSchema>;
+
 /** A session's bus tools announcing that they are connected. */
 export const BridgeHelloSchema = z.object({ sessionId: z.string().min(1) });
 

@@ -1,4 +1,4 @@
-import { asc, ne } from 'drizzle-orm';
+import { asc, eq, max, ne } from 'drizzle-orm';
 import { db } from '#db';
 import { agentSessionRepositoryBase as base } from './agentSession.repository.base.js';
 import { agentSession, type AgentSessionRow } from './agentSession.table.js';
@@ -9,6 +9,19 @@ import { agentSession, type AgentSessionRow } from './agentSession.table.js';
 export const agentSessionRepository = {
   ...base,
   // -- custom queries below --
+  /** Every session still on the board, in board order: ended ones stay until archived. */
+  findBoard(): Promise<AgentSessionRow[]> {
+    return db
+      .select()
+      .from(agentSession)
+      .where(eq(agentSession.archived, false))
+      .orderBy(asc(agentSession.position), asc(agentSession.id));
+  },
+  /** The next free place on the board: after everything that has ever been on it. */
+  async nextPosition(): Promise<number> {
+    const [row] = await db.select({ last: max(agentSession.position) }).from(agentSession);
+    return (row?.last ?? 0) + 1;
+  },
   /** Every session that has not ended, oldest first. */
   findLive(): Promise<AgentSessionRow[]> {
     return db

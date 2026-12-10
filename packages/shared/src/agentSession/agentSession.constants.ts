@@ -10,6 +10,12 @@ export type AgentSessionKind = (typeof AGENT_SESSION_KIND)[number];
 export const AGENT_SESSION_LAUNCH = ['background', 'interactive', 'unknown'] as const;
 export type AgentSessionLaunch = (typeof AGENT_SESSION_LAUNCH)[number];
 
+// What a session wants from the operator. 'permission' is blocked until a
+// person allows something; 'question' and 'failure' are waiting on a reply or
+// a look. Anything else a session does is status, not a call on attention.
+export const AGENT_SESSION_NEEDS = ['nothing', 'question', 'permission', 'failure'] as const;
+export type AgentSessionNeeds = (typeof AGENT_SESSION_NEEDS)[number];
+
 export const AGENT_SESSION_STATE = ['working', 'idle', 'held', 'ended'] as const;
 export type AgentSessionState = (typeof AGENT_SESSION_STATE)[number];
 

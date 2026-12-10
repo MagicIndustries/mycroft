@@ -17,6 +17,7 @@ const mcp = new Server({ name: 'mycroft', version: '0.0.1' }, {
 const tools = [
   { name: 'send_message', description: 'Send a message to another session (by name) or to the orchestrator ("mycroft").', inputSchema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'] } },
   { name: 'report_result', description: 'Report the result of a task to Mycroft.', inputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] } },
+  { name: 'note_progress', description: 'Record in one line where your work stands, for the operator\'s handover. Call it when you finish a piece of work or are about to stop.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
   { name: 'list_sessions', description: 'List sessions known to Mycroft.', inputSchema: { type: 'object', properties: {} } },
 ];
 const me = sessionId;
@@ -26,6 +27,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   let out;
   if (req.params.name === 'send_message') out = a.to === 'mycroft' ? await post('/reports', { kind: 'message', from: me, text: a.text }) : await post('/messages', { to: a.to, from: me, text: a.text });
   else if (req.params.name === 'report_result') out = await post('/reports', { kind: 'result', from: me, text: a.summary });
+  else if (req.params.name === 'note_progress') out = await post('/notes', { from: me, text: String(a.text ?? '').slice(0, 500) });
   else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions', { headers }).then((r) => r.json());
   else throw new Error('unknown tool');
   return { content: [{ type: 'text', text: JSON.stringify(out) }] };

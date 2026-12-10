@@ -24,6 +24,18 @@ export const claudeCode = {
     }
   },
 
+  /** Stop a background session's process. A session started in a terminal is not ours to stop. */
+  async stop(externalId: string): Promise<boolean> {
+    const agent = (await this.agents()).find((a) => a.sessionId === externalId);
+    if (agent?.kind !== 'background') return false;
+    try {
+      await run('claude', ['stop', externalId.slice(0, 8)], { timeout: 20_000 });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   /** Start a new background session in a folder, on the bus. */
   async start(input: { cwd: string; title: string; prompt: string; model?: string }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];

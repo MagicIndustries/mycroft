@@ -29,6 +29,11 @@ export const bridgeRouter = defineRouter(bridgeContract, {
     requireNode(request);
     return { status: 201, body: await controller.report(body) };
   },
+  note: async ({ body, request }) => {
+    requireNode(request);
+    if (!(await controller.note(body))) throw new NotFound('session', body.from);
+    return { status: 204, body: undefined };
+  },
   hello: async ({ body, request }) => {
     requireNode(request);
     controller.hello(body.sessionId);

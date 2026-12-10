@@ -36,6 +36,15 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "ParkedItem": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "SessionRead": {
+      "api": "control",
+      "audit": "full"
     }
   },
   "apis": {

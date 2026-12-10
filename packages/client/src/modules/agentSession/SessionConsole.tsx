@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import {
+  SessionParkSchema,
   SessionSendSchema,
+  type SessionPark,
   type SessionSend,
   type SessionTimeline,
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
 import { agentSessionCapabilities as caps } from '@app/shared/agentSession/agentSession.capabilities.js';
+import { Button } from '../../components/ui/button.js';
 import { cn } from '../../lib/utils.js';
 import { RecordView, Section, formatWhen } from '../../ui/RecordView.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
@@ -19,12 +22,30 @@ import {
   CONSOLE_KEY,
   CONSOLE_KEYS,
   LAUNCH_LABEL,
+  NeedsPill,
   StatePill,
+  elapsed,
+  factsOf,
+  gitLine,
+  leftOff,
+  stateFor,
+  useNow,
 } from './sessionDisplay.js';
 
 // One session, as a conversation: what it was asked, what it said, the bus
 // messages it sent and received, and a box to say something to it. Open on
 // any device; it follows the session by server push.
+//
+// It opens on a handover: where the work stands and what it wants, gathered
+// when its last turn ended. The conversation below carries a line at the point
+// this person last looked, so coming back starts from there and not from the
+// top.
+
+const PARK_HELP = {
+  note: 'What you meant to come back to.',
+  trigger:
+    "'session_idle' brings it back when this session next finishes a turn; 'next_day' brings it back tomorrow.",
+};
 
 type Item = SessionTimeline['items'][number];
 
@@ -77,6 +98,11 @@ export function SessionConsole() {
   const { id } = useParams();
   const sessionId = Number(id);
   const canMessage = useCan(caps.message);
+  const canPark = useCan(caps.park);
+  const canEnd = useCan(caps.end);
+  const now = useNow();
+  // When this screen was opened: the passive "you have been here" clock.
+  const [opened] = useState(() => new Date());
   const { addNotification } = useNotification();
   useLiveInvalidate(null, CONSOLE_EVENTS, CONSOLE_KEYS);
 
@@ -94,16 +120,50 @@ export function SessionConsole() {
     },
   });
 
-  // Keep the newest entry in view as the conversation grows.
+  // Tell the server this person is looking now, once per visit, and keep when
+  // they last looked: the conversation marks that point.
+  const [previous, setPrevious] = useState<Date | null | undefined>(undefined);
+  const seen = agentSessionApi.seen.useMutation({
+    onSuccess: (result) =>
+      setPrevious(result.body.previous ? new Date(result.body.previous) : null),
+  });
+  const markSeen = seen.mutate;
+  useEffect(() => {
+    markSeen({ params: { id: sessionId } });
+  }, [markSeen, sessionId]);
+
+  const [parkDraft, setParkDraft] = useState(0);
+  const park = agentSessionApi.park.useMutation({
+    onSuccess: () => {
+      setParkDraft((n) => n + 1);
+      addNotification({ message: 'Parked. It will come back in "Needs you".', type: 'info' });
+    },
+  });
+  const parkedDone = agentSessionApi.parkedDone.useMutation();
+  const endSession = agentSessionApi.end.useMutation();
+  const archive = agentSessionApi.archive.useMutation();
+
+  // On arrival, start at the point this person last looked; after that, keep
+  // the newest entry in view as the conversation grows.
   const end = useRef<HTMLDivElement>(null);
+  const marker = useRef<HTMLLIElement>(null);
+  const arrived = useRef(false);
   const count = timeline.data?.status === 200 ? timeline.data.body.items.length : 0;
   useEffect(() => {
-    if (count > 0) end.current?.scrollIntoView({ block: 'end' });
-  }, [count]);
+    if (count === 0 || previous === undefined) return;
+    if (!arrived.current && marker.current) marker.current.scrollIntoView({ block: 'start' });
+    else end.current?.scrollIntoView({ block: 'end' });
+    arrived.current = true;
+  }, [count, previous]);
 
   if (timeline.isPending) return <p>Loading…</p>;
   if (timeline.isError || timeline.data.status !== 200) return <p>Session not found.</p>;
-  const { session, items } = timeline.data.body as SessionTimeline;
+  const { session, items, parked } = timeline.data.body as SessionTimeline;
+  const facts = factsOf(session);
+  const line = leftOff(session);
+  const git = gitLine(facts);
+  // The first thing that happened after this person last looked.
+  const firstNew = previous ? items.findIndex((item) => new Date(item.at) > previous) : -1;
 
   return (
     <RecordView
@@ -117,13 +177,93 @@ export function SessionConsole() {
         </span>
       }
     >
+      <Section title="Where it stands">
+        <dl className="space-y-2 text-sm">
+          <div>
+            <dt className="text-xs text-muted-foreground">Left off</dt>
+            <dd>{line ?? 'Nothing recorded yet.'}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Needs from you</dt>
+            <dd className="flex flex-wrap items-center gap-2">
+              {session.needs === 'nothing' ? (
+                'Nothing.'
+              ) : (
+                <>
+                  <NeedsPill needs={session.needs} />
+                  {session.needsNote}
+                </>
+              )}
+            </dd>
+          </div>
+          {facts?.lastAsk ? (
+            <div>
+              <dt className="text-xs text-muted-foreground">Last asked</dt>
+              <dd>{facts.lastAsk}</dd>
+            </div>
+          ) : null}
+          {git ? (
+            <div>
+              <dt className="text-xs text-muted-foreground">In git</dt>
+              <dd>
+                {git}
+                {facts && facts.commits.length > 0 ? (
+                  <ul className="mt-1 font-mono text-xs text-muted-foreground">
+                    {facts.commits.map((commit) => (
+                      <li key={commit}>{commit}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+        <p className="mt-3 text-xs text-muted-foreground">
+          {stateFor(session, now)} · you have been here {elapsed(opened, now)}
+        </p>
+        {canEnd ? (
+          <div className="mt-3">
+            {session.state === 'ended' ? (
+              session.archived ? null : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={archive.isPending}
+                  onClick={() => archive.mutate({ params: { id: sessionId } })}
+                >
+                  Archive
+                </Button>
+              )
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={endSession.isPending}
+                onClick={() => endSession.mutate({ params: { id: sessionId } })}
+              >
+                End session
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </Section>
       <Section title="Conversation">
         {items.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing has happened in this session yet.</p>
         ) : (
           <ol className="space-y-3">
-            {items.map((item) => (
-              <TimelineItem key={item.key} item={item} />
+            {items.map((item, index) => (
+              <Fragment key={item.key}>
+                {index === firstNew && index > 0 ? (
+                  <li
+                    ref={marker}
+                    className="border-t pt-2 text-center text-xs font-medium text-muted-foreground"
+                  >
+                    New since you last looked
+                  </li>
+                ) : null}
+                <TimelineItem item={item} />
+              </Fragment>
             ))}
           </ol>
         )}
@@ -143,6 +283,44 @@ export function SessionConsole() {
             error={send.isError}
             serverError={send.error}
             onSubmit={(body) => send.mutate({ params: { id: sessionId }, body })}
+          />
+        </Section>
+      ) : null}
+      {canPark ? (
+        <Section title="Come back to this">
+          {parked.length > 0 ? (
+            <ul className="mb-4 space-y-2">
+              {parked.map((item) => (
+                <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                  <span>
+                    {item.note}
+                    <span className="block text-xs text-muted-foreground">
+                      {item.status === 'due' ? 'Due now' : `Waiting: ${item.trigger}`}
+                    </span>
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={parkedDone.isPending}
+                    onClick={() => parkedDone.mutate({ params: { id: item.id } })}
+                  >
+                    Done
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <SchemaForm<SessionPark>
+            key={parkDraft}
+            schema={SessionParkSchema}
+            submitLabel="Park"
+            submitting={park.isPending}
+            toast={false}
+            help={PARK_HELP}
+            defaultValues={{ trigger: 'session_idle' }}
+            error={park.isError}
+            serverError={park.error}
+            onSubmit={(body) => park.mutate({ params: { id: sessionId }, body })}
           />
         </Section>
       ) : null}
