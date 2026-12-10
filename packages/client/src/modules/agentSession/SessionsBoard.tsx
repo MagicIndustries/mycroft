@@ -210,6 +210,9 @@ export function SessionsBoard() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void navigate('/sessions/handover')}>
+            Handover view
+          </Button>
           <Button variant="outline" size="sm" onClick={toggleDensity}>
             {density === 'compact' ? 'Comfortable' : 'Compact'}
           </Button>

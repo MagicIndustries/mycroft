@@ -11,6 +11,7 @@ import {
   Split,
   Users,
 } from 'lucide-react';
+import { NeedsCount } from './modules/agentSession/NeedsCount.js';
 import { agentSessionCapabilities } from '@app/shared/agentSession/agentSession.capabilities.js';
 import { modelOptionCapabilities } from '@app/shared/modelOption/modelOption.capabilities.js';
 import { projectCapabilities } from '@app/shared/project/project.capabilities.js';
@@ -138,6 +139,7 @@ function Shell() {
       capsPending={actor === null}
       header={
         <>
+          <NeedsCount />
           <ThemeSwitcher />
           <UserMenu
             {...(actor?.email ? { label: actor.email } : {})}

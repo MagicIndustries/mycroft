@@ -1,0 +1,83 @@
+import type {
+  AgentSession,
+  NeedClass,
+  NeedItem,
+} from '@app/shared/agentSession/agentSession.schemas.js';
+import type {
+  ParkedItemStatus,
+  ParkedItemTrigger,
+} from '@app/shared/parkedItem/parkedItem.constants.js';
+
+// The one queue of things that need the operator.
+//
+// Its rule, in full: a session is in it only when it is waiting on the
+// operator (blocked on a permission, asked a question, or failed), and a
+// parked note is in it only once its trigger has happened. It is ordered by
+// class, then by how long each has waited. Nothing else puts anything in it,
+// and nothing about the order is hidden.
+
+const ORDER: Record<NeedClass, number> = { blocked: 0, waiting: 1, parked: 2 };
+
+const REASON = {
+  permission: 'Blocked until you allow something',
+  question: 'Asked you a question',
+  failure: 'Its last turn failed',
+  session_idle: 'You parked this until the session went idle',
+  next_day: 'You parked this for the next day',
+} as const;
+
+export interface ParkedNote {
+  id: number;
+  session_id: number;
+  note: string;
+  trigger: ParkedItemTrigger;
+  status: ParkedItemStatus;
+  dueAt: Date | null;
+  createdAt: Date;
+}
+
+/** Midnight today, by this server's clock: the boundary the "next day" trigger uses. */
+export function startOfToday(now = new Date()): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+export function buildNeeds(
+  sessions: AgentSession[],
+  parked: ParkedNote[],
+  today: Date,
+): NeedItem[] {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const needs: NeedItem[] = [];
+  for (const session of sessions) {
+    if (session.needs === 'nothing' || session.state === 'ended') continue;
+    needs.push({
+      key: `s${session.id}`,
+      class: session.needs === 'permission' ? 'blocked' : 'waiting',
+      session_id: session.id,
+      title: session.title,
+      reason: REASON[session.needs],
+      detail: session.needsNote,
+      since: session.needsSince ?? session.updatedAt,
+      parked_id: null,
+    });
+  }
+  for (const item of parked) {
+    if (item.status === 'done') continue;
+    const due = item.status === 'due' || (item.trigger === 'next_day' && item.createdAt < today);
+    const session = byId.get(item.session_id);
+    if (!due || !session) continue;
+    needs.push({
+      key: `p${item.id}`,
+      class: 'parked',
+      session_id: session.id,
+      title: session.title,
+      reason: REASON[item.trigger],
+      detail: item.note,
+      since: item.dueAt ?? today,
+      parked_id: item.id,
+    });
+  }
+  return needs.sort(
+    (a, b) => ORDER[a.class] - ORDER[b.class] || a.since.getTime() - b.since.getTime(),
+  );
+}

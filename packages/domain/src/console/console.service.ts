@@ -1,14 +1,12 @@
-import type { Actor } from '@hodor/core';
-import type {
-  Board,
-  NeedClass,
-  NeedItem,
-  SessionPark,
-} from '@app/shared/agentSession/agentSession.schemas.js';
+import { createSystemActor, type Actor } from '@hodor/core';
+import type { Board, SessionPark } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { authService } from '../auth/auth.service.js';
 import { claudeCode } from '../bridge/claudeCode.js';
+import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import { sessionReadService } from '../sessionRead/sessionRead.service.js';
+import { buildNeeds, startOfToday } from './needs.js';
 
 // What the operator's console shows beyond the records themselves: the board
 // in its fixed order, and the one queue of things that need a person.
@@ -18,63 +16,42 @@ import { sessionReadService } from '../sessionRead/sessionRead.service.js';
 // parked note is in it only once its trigger has happened. It is ordered by
 // class, then by how long each has waited. Nothing else puts anything in it.
 
-const ORDER: Record<NeedClass, number> = { blocked: 0, waiting: 1, parked: 2 };
-
-const REASON = {
-  permission: 'Blocked until you allow something',
-  question: 'Asked you a question',
-  failure: 'Its last turn failed',
-  session_idle: 'You parked this until the session went idle',
-  next_day: 'You parked this for the next day',
-} as const;
-
-/** Midnight today, by this server's clock: the "next day" trigger's boundary. */
-function startOfToday(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+// A native session's turn runs inside this process, so a turn that was under
+// way when the server last stopped is gone. Once per process, any native
+// session still marked working with nothing running it is set idle and flagged
+// as failed, so it shows up in the queue and is not left looking busy for ever.
+let recovered = false;
+async function recoverNative(): Promise<void> {
+  if (recovered) return;
+  recovered = true;
+  const system = createSystemActor((await authService.seedSystem()).user_id);
+  for (const session of await agentSessionService.findLive()) {
+    if (session.kind !== 'native' || session.state !== 'working') continue;
+    if (harnessService.isRunning(session.id)) continue;
+    await agentSessionService.update(
+      session.id,
+      {
+        state: 'idle',
+        needs: 'failure',
+        needsNote:
+          'Its turn was cut off when the Mycroft server restarted. Send it a message to carry on.',
+      },
+      system,
+    );
+  }
 }
 
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
+    await recoverNative();
     const [sessions, reads, parked] = await Promise.all([
       agentSessionService.findBoard(),
       sessionReadService.findForUser(actor.id),
       parkedItemService.findOpen(),
     ]);
     const seen = new Map(reads.map((r) => [r.session_id, r.seenAt]));
-    const byId = new Map(sessions.map((s) => [s.id, s]));
 
-    const needs: NeedItem[] = [];
-    for (const session of sessions) {
-      if (session.needs === 'nothing' || session.state === 'ended') continue;
-      needs.push({
-        key: `s${session.id}`,
-        class: session.needs === 'permission' ? 'blocked' : 'waiting',
-        session_id: session.id,
-        title: session.title,
-        reason: REASON[session.needs],
-        detail: session.needsNote,
-        since: session.needsSince ?? session.updatedAt,
-        parked_id: null,
-      });
-    }
-    const today = startOfToday();
-    for (const item of parked) {
-      const due = item.status === 'due' || (item.trigger === 'next_day' && item.createdAt < today);
-      const session = byId.get(item.session_id);
-      if (!due || !session) continue;
-      needs.push({
-        key: `p${item.id}`,
-        class: 'parked',
-        session_id: session.id,
-        title: session.title,
-        reason: REASON[item.trigger],
-        detail: item.note,
-        since: item.dueAt ?? today,
-        parked_id: item.id,
-      });
-    }
-    needs.sort((a, b) => ORDER[a.class] - ORDER[b.class] || a.since.getTime() - b.since.getTime());
+    const needs = buildNeeds(sessions, parked, startOfToday());
     return {
       sessions: sessions.map((s) => ({ ...s, seenAt: seen.get(s.id) ?? null })),
       needs,

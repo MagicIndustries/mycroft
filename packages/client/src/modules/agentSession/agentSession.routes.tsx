@@ -7,6 +7,7 @@ import { AgentSessionView } from './AgentSessionView.js';
 import { SessionsBoard } from './SessionsBoard.js';
 import { SessionConsole } from './SessionConsole.js';
 import { SessionStart } from './SessionStart.js';
+import { SessionsHandover } from './SessionsHandover.js';
 
 // Owned route list — hodor sync spreads it into routes.gen.tsx, which the
 // app shell renders inside <Routes>. Add module routes here.
@@ -37,6 +38,15 @@ export const agentSessionRoutes = [
     element={
       <Guarded cap={caps.start} fallback={denied}>
         <SessionStart />
+      </Guarded>
+    }
+  />,
+  <Route
+    key="sessions-handover"
+    path="/sessions/handover"
+    element={
+      <Guarded cap={caps.read} fallback={denied}>
+        <SessionsHandover />
       </Guarded>
     }
   />,
