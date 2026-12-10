@@ -5,6 +5,7 @@ import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js'
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
+import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
@@ -17,6 +18,7 @@ export const capabilityGroups = [
   machineCapabilities.$group,
   modelOptionCapabilities.$group,
   projectCapabilities.$group,
+  projectFolderCapabilities.$group,
   roleCapabilities.$group,
   routeDecisionCapabilities.$group,
   sessionEventCapabilities.$group,

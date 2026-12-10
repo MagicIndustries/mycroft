@@ -7,6 +7,7 @@ import {
 } from '@app/shared/agentSession/agentSession.constants.js';
 import type { ModelOption } from '@app/shared/modelOption/modelOption.schemas.js';
 import type { Project } from '@app/shared/project/project.schemas.js';
+import type { ProjectFolder } from '@app/shared/projectFolder/projectFolder.schemas.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { tsr } from '../../tsr.js';
@@ -17,15 +18,25 @@ import { agentSessionApi } from './agentSession.api.js';
 // has started it.
 
 interface Draft {
-  project: string;
+  workIn: string;
   title?: string;
+  task?: string;
   model: string;
   body: string;
 }
 
+interface Place {
+  label: string;
+  project: Project;
+  folder?: ProjectFolder;
+}
+
 const HELP = {
-  project: 'The folder the session works in.',
-  title: 'Its name on the bus. Leave empty to have one made from the project name.',
+  workIn:
+    'The project, and which of its folders to work in. A project with no folders gets a workspace of its own.',
+  title:
+    'Its name on the bus. It never changes. Leave empty to have one made from the project name.',
+  task: 'A short label for what this session is for. Shown on its card.',
   model:
     "'auto' has Mycroft choose from the model catalogue; 'default' uses Claude Code's own setting.",
   body: 'The first thing to ask it.',
@@ -57,6 +68,26 @@ export function SessionStart() {
     [catalogue.data],
   );
 
+  const folderList = tsr.projectFolders.list.useQuery({
+    queryKey: ['projectFolders', 'all'],
+    queryData: { query: { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'asc' } },
+  });
+  // One choice per place a session can work: each folder of each project, and
+  // each project that has no folder.
+  const places = useMemo((): Place[] => {
+    const folders =
+      folderList.data?.status === 200 ? (folderList.data.body.items as ProjectFolder[]) : [];
+    return rows.flatMap((project) => {
+      const own = folders.filter((f) => f.project_id === project.id);
+      if (own.length === 0) return [{ label: `${project.name} · no folder`, project }];
+      return own.map((folder) => ({
+        label: `${project.name} · ${folder.label ?? folder.path}`,
+        project,
+        folder,
+      }));
+    });
+  }, [rows, folderList.data]);
+
   const start = agentSessionApi.start.useMutation({
     onSuccess: (result) => {
       const { title, model, reason } = result.body;
@@ -79,17 +110,18 @@ export function SessionStart() {
   // The project is chosen by name, so the form's schema is built from the
   // projects that exist; the contract still takes its id.
   const schema = useMemo(() => {
-    const names = rows.map((p) => p.name);
+    const names = places.map((p) => p.label);
     if (names.length === 0) return null;
     return z.object({
-      project: z.enum(names as [string, ...string[]]),
+      workIn: z.enum(names as [string, ...string[]]),
       title: z.string().max(80).optional(),
+      task: z.string().max(200).optional(),
       model: z.enum([SESSION_MODEL_AUTO, SESSION_MODEL_DEFAULT, ...models]),
       body: z.string().min(1),
     });
-  }, [rows, models]);
+  }, [places, models]);
 
-  if (projects.isPending) return <p>Loading…</p>;
+  if (projects.isPending || folderList.isPending) return <p>Loading…</p>;
 
   return (
     <section className="space-y-6">
@@ -100,7 +132,7 @@ export function SessionStart() {
           <Link className="underline" to="/projects/new">
             Add a project
           </Link>{' '}
-          first: a name and the folder it lives in.
+          first.
         </p>
       ) : (
         <SchemaForm<Draft>
@@ -111,14 +143,16 @@ export function SessionStart() {
           help={HELP}
           defaultValues={{
             model: SESSION_MODEL_AUTO,
-            ...(rows[0] ? { project: rows[0].name } : {}),
+            ...(places[0] ? { workIn: places[0].label } : {}),
           }}
           onSubmit={(draft) => {
-            const project = rows.find((p) => p.name === draft.project);
-            if (!project) return;
+            const place = places.find((p) => p.label === draft.workIn);
+            if (!place) return;
             start.mutate({
               body: {
-                project_id: project.id,
+                project_id: place.project.id,
+                ...(place.folder ? { folder_id: place.folder.id } : {}),
+                ...(draft.task ? { task: draft.task } : {}),
                 model: draft.model,
                 body: draft.body,
                 ...(draft.title ? { title: draft.title } : {}),

@@ -5,8 +5,7 @@ import { z } from 'zod';
 export const ProjectSchemaBase = z.object({
   id: z.number().int(),
   name: z.string(),
-  path: z.string(),
-  machine_id: z.number().int().nullable(),
+  description: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

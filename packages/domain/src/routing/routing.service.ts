@@ -51,7 +51,7 @@ async function catalogue() {
     const system = createSystemActor((await authService.seedSystem()).user_id);
     for (const option of STARTING_CATALOGUE)
       await modelOptionService.create(
-        { ...option, runtime: 'claude_code', modelRef: option.name, enabled: true },
+        { ...option, runtime: 'claude_code', modelRef: option.name, endpoint: null, enabled: true },
         system,
       );
   }

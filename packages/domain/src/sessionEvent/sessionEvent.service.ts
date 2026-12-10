@@ -7,6 +7,8 @@ import { sessionEventServiceBase as base } from './sessionEvent.service.base.js'
 export const sessionEventService = {
   ...base,
   // -- custom domain methods below --
+  findOfTypeForSession: (sessionId: number, type: string) =>
+    repo.findOfTypeForSession(sessionId, type),
   findLatestForSession: (sessionId: number, limit: number) =>
     repo.findLatestForSession(sessionId, limit),
 };

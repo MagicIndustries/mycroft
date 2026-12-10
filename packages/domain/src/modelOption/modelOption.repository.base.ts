@@ -34,7 +34,7 @@ export const modelOptionRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(modelOption[query.sortBy]) : desc(modelOption[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${modelOption.name}) like ${match}`, sql`lower(${modelOption.runtime}) like ${match}`, sql`lower(${modelOption.modelRef}) like ${match}`, sql`lower(${modelOption.guidance}) like ${match}`)
+      ? or(sql`lower(${modelOption.name}) like ${match}`, sql`lower(${modelOption.runtime}) like ${match}`, sql`lower(${modelOption.modelRef}) like ${match}`, sql`lower(${modelOption.guidance}) like ${match}`, sql`lower(${modelOption.endpoint}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(modelOption).where(listWhere)

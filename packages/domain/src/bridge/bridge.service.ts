@@ -1,4 +1,7 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type {
   BridgeHookBody,
@@ -20,8 +23,11 @@ import type {
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { harnessService } from '../harness/harness.service.js';
+import type { Bus } from '../harness/tools.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
+import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
@@ -113,6 +119,12 @@ async function take(session: Session, actor: Actor): Promise<string | null> {
 // carries on under a new Claude Code id.
 const waking = new Set<number>();
 
+// What the operator said a session is, for sessions Mycroft has asked Claude
+// Code to start but has not yet heard from, by title. The first hook from a
+// session of that title takes it. A session's project and task come from here
+// or from a person, never from where its process happens to be running.
+const pendingStarts = new Map<string, { project_id: number; task: string | null; model: string }>();
+
 /** Find the session a hook is about, registering it on its first event of any kind. */
 async function sessionFor(externalId: string, event: string, body: BridgeHookBody, actor: Actor) {
   const known = await agentSessionService.findOne({ externalId });
@@ -142,11 +154,18 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
     return adopted ?? previous;
   }
 
+  // A session started from a terminal says nothing about its project, so it is
+  // filed once under the project whose folder it started in. That is a first
+  // guess a person can change; it is not looked at again.
+  const cwd = str(body['cwd']) ?? '';
+  const asked = pendingStarts.get(title);
+  pendingStarts.delete(title);
+  const guessed = asked ? undefined : await projectFolderService.findContaining(cwd);
   return agentSessionService.create(
     {
       externalId,
       title,
-      cwd: str(body['cwd']) ?? '',
+      cwd,
       kind: 'claude_code',
       launch,
       state: 'idle',
@@ -154,6 +173,9 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       lastMessage: null,
       awaitingReply: false,
       lastSeenAt: new Date(),
+      project_id: asked?.project_id ?? guessed?.project_id ?? null,
+      task: asked?.task ?? null,
+      model: asked?.model ?? null,
     },
     actor,
   );
@@ -325,14 +347,54 @@ export const bridgeService = {
     if (model !== undefined && !option?.enabled)
       return { error: `There is no enabled model called "${model}" in the catalogue.` };
 
+    // Where it works: the folder asked for, else the project's first folder,
+    // else a folder of Mycroft's own for a project that has none.
+    const folders = await projectFolderService.findForProject(project.id);
+    const folder =
+      input.folder_id === undefined ? folders[0] : folders.find((f) => f.id === input.folder_id);
+    if (input.folder_id !== undefined && !folder)
+      return { error: 'That folder does not belong to the project.' };
+    const cwd = folder?.path ?? join(homedir(), '.mycroft', 'workspaces', `project-${project.id}`);
+    if (!folder) await mkdir(cwd, { recursive: true });
+
     const title = input.title ?? `${project.name}-${randomBytes(2).toString('hex')}`;
-    const started = await claudeCode.start({
-      cwd: project.path,
-      title,
-      prompt: input.body,
-      ...(option ? { model: option.modelRef } : {}),
-    });
     const ran = option?.name ?? SESSION_MODEL_DEFAULT;
+    const task = input.task ?? null;
+
+    let started: { ok: boolean; out: string };
+    if (option?.runtime === 'openai_compatible') {
+      if (!option.endpoint)
+        return { error: `The model "${option.name}" has no endpoint set in the catalogue.` };
+      const session = await agentSessionService.create(
+        {
+          externalId: randomUUID(),
+          title,
+          cwd,
+          kind: 'native',
+          launch: 'background',
+          state: 'working',
+          machine_id: null,
+          lastMessage: null,
+          awaitingReply: false,
+          lastSeenAt: new Date(),
+          project_id: project.id,
+          task,
+          model: ran,
+        },
+        actor,
+      );
+      void runNative(session, input.body);
+      started = { ok: true, out: `native session ${session.id}` };
+    } else {
+      pendingStarts.set(title, { project_id: project.id, task, model: ran });
+      started = await claudeCode.start({
+        cwd,
+        title,
+        prompt: input.body,
+        ...(option ? { model: option.modelRef } : {}),
+      });
+      if (!started.ok) pendingStarts.delete(title);
+    }
     await sessionEventService.create(
       {
         session_id: null,
@@ -379,6 +441,16 @@ export const bridgeService = {
       )
         item('prompt', prompt);
       else if (event.type === 'hook.Stop' && reply) item('reply', reply);
+      else if (event.type === 'harness.prompt' && prompt && !prompt.startsWith('<mycroft-message'))
+        item('prompt', prompt);
+      else if (event.type === 'harness.reply' && reply) item('reply', reply);
+      else if (event.type === 'harness.tool')
+        item(
+          'lifecycle',
+          `Used ${str(payload['name']) ?? 'a tool'} ${str(payload['arguments']) ?? ''}`,
+        );
+      else if (event.type === 'harness.error')
+        item('lifecycle', str(payload['error']) ?? 'The turn failed');
       else if (event.type === 'hook.SessionStart')
         item('lifecycle', `Process started (${str(payload['source']) ?? 'unknown'})`);
       else if (event.type === 'hook.SessionEnd')
@@ -455,6 +527,15 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
     if (mail) release({ decision: 'block', reason: mail });
     return 'held';
   }
+  // A native session is run by this process: start its next turn here, or
+  // leave the mail for the running turn to pick up when it ends.
+  if (target.kind === 'native') {
+    if (harnessService.isRunning(target.id)) return 'working';
+    const mail = await take(target, actor);
+    if (!mail) return 'queued';
+    void runNative(target, mail);
+    return 'woken';
+  }
   if (target.state === 'working') return 'working';
 
   // Idle. Only a background session can be restarted from outside; one a person
@@ -484,4 +565,53 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
   if (target.awaitingReply)
     await agentSessionService.update(target.id, { awaitingReply: false }, actor);
   return 'woken';
+}
+
+/** Run a native session's next turn in the background, with the bus wired in. */
+async function runNative(session: Session, prompt: string): Promise<void> {
+  const actor = await systemActor();
+  const option = session.model ? await modelOptionService.findByName(session.model) : undefined;
+  const project = session.project_id
+    ? await projectService.findById(session.project_id)
+    : undefined;
+  if (!option?.endpoint) {
+    await agentSessionService.update(
+      session.id,
+      {
+        state: 'idle',
+        lastMessage: `Its model "${session.model ?? ''}" is no longer in the catalogue.`,
+      },
+      actor,
+    );
+    return;
+  }
+  const bus: Bus = {
+    async send(to, text) {
+      const sent = await bridgeService.send({ to, from: session.externalId, text });
+      return sent
+        ? `Sent to ${sent.to} (${sent.how}).`
+        : `Failed: no live session answers to "${to}".`;
+    },
+    async report(text) {
+      await bridgeService.report({ kind: 'result', from: session.externalId, text });
+      return 'Reported.';
+    },
+    async sessions() {
+      const live = await bridgeService.sessions();
+      return live.map((s) => `${s.title} (${s.state})`).join('\n') || '(none)';
+    },
+  };
+  await harnessService.run({
+    session,
+    prompt,
+    endpoint: option.endpoint,
+    model: option.modelRef,
+    ...(project ? { project: project.name } : {}),
+    bus,
+    takeMail: async () => {
+      const fresh = await agentSessionService.findById(session.id);
+      return fresh ? take(fresh, actor) : null;
+    },
+    actor,
+  });
 }

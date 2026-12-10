@@ -4,6 +4,7 @@ import {
   Activity,
   Cpu,
   FolderGit2,
+  FolderTree,
   MessagesSquare,
   ScrollText,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
 import { agentSessionCapabilities } from '@app/shared/agentSession/agentSession.capabilities.js';
 import { modelOptionCapabilities } from '@app/shared/modelOption/modelOption.capabilities.js';
 import { projectCapabilities } from '@app/shared/project/project.capabilities.js';
+import { projectFolderCapabilities } from '@app/shared/projectFolder/projectFolder.capabilities.js';
 import { routeDecisionCapabilities } from '@app/shared/routeDecision/routeDecision.capabilities.js';
 import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabilities.js';
 import { roleCapabilities } from '@app/shared/role/role.capabilities.js';
@@ -75,6 +77,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: FolderGit2,
     cap: projectCapabilities.read,
+  },
+  {
+    to: '/projectFolders',
+    label: 'Project folders',
+    group: 'Console',
+    icon: FolderTree,
+    cap: projectFolderCapabilities.read,
   },
   {
     to: '/modelOptions',

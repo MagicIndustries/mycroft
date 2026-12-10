@@ -4,6 +4,7 @@ import { authContract } from '@app/shared/auth/auth.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
+import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
 import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
@@ -15,6 +16,7 @@ export const modulesContract = {
   busMessages: busMessageContract,
   modelOptions: modelOptionContract,
   projects: projectContract,
+  projectFolders: projectFolderContract,
   roles: roleContract,
   routeDecisions: routeDecisionContract,
   sessionEvents: sessionEventContract,

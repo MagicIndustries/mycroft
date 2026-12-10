@@ -69,6 +69,10 @@ export const SessionStartSchema = z.object({
   project_id: z.number().int(),
   /** The session's name on the bus; one is made from the project's name when absent. */
   title: z.string().min(1).max(80).optional(),
+  /** Which of the project's folders to work in; its first one when absent. */
+  folder_id: z.number().int().optional(),
+  /** A short, lasting label for what this session is for. */
+  task: z.string().min(1).max(200).optional(),
   /** 'auto', 'default', or the name of a model in the catalogue. */
   model: z.string().min(1).max(80),
   body: z.string().min(1),

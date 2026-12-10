@@ -34,7 +34,7 @@ export const projectRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(project[query.sortBy]) : desc(project[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${project.name}) like ${match}`, sql`lower(${project.path}) like ${match}`)
+      ? or(sql`lower(${project.name}) like ${match}`, sql`lower(${project.description}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(project).where(listWhere)

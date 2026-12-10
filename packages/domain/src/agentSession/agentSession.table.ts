@@ -1,6 +1,7 @@
 import { pgTable, bigint, boolean, integer, text, timestamp, varchar } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { machine } from '../machine/machine.table.js';
+import { project } from '../project/project.table.js';
 import { user } from '../user/user.table.js';
 import type {
   AgentSessionKind,
@@ -20,6 +21,12 @@ export const agentSession = pgTable('agent_session', {
   lastMessage: text('last_message'),
   awaitingReply: boolean('awaiting_reply').notNull().default(false),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true, mode: 'date' }),
+  // What the session is, as its owner tracks it. Set once, when it starts or is
+  // first seen, and changed only by a person: never re-derived from the folder,
+  // branch or worktree it happens to be in.
+  project_id: integer('project_id').references(() => project.id, { onDelete: 'restrict' }),
+  task: text('task'),
+  model: text('model'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

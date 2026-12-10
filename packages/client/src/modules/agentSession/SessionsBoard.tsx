@@ -17,20 +17,17 @@ import {
 } from './sessionDisplay.js';
 
 // The console's front page: every session that has not ended, on every
-// machine, grouped by the project it is working in and kept current by server
-// push rather than by refreshing.
+// machine, kept current by server push rather than by refreshing.
+//
+// A session is filed by what its owner said it is: its name, its project and
+// its task. Those are stored on the session and nothing here is worked out
+// from the folder, branch or worktree it is in, so a card does not move or
+// rename itself while the work goes on. The folder is shown as a detail.
 
-const OTHER = 'Other folders';
+const OTHER = 'No project';
 
-/** The project whose folder a session is working in or under — the deepest one, when projects nest. */
 function projectFor(session: AgentSession, projects: Project[]): string {
-  const inside = projects.filter(
-    (p) =>
-      session.cwd === p.path ||
-      session.cwd.startsWith(p.path.endsWith('/') ? p.path : `${p.path}/`),
-  );
-  inside.sort((a, b) => b.path.length - a.path.length);
-  return inside[0]?.name ?? OTHER;
+  return projects.find((p) => p.id === session.project_id)?.name ?? OTHER;
 }
 
 function SessionCard({ session }: { session: AgentSession }) {
@@ -43,6 +40,7 @@ function SessionCard({ session }: { session: AgentSession }) {
         <h3 className="min-w-0 truncate font-medium">{session.title}</h3>
         <StatePill state={session.state} />
       </div>
+      {session.task ? <p className="mt-1 truncate text-sm">{session.task}</p> : null}
       <p className="mt-1 truncate text-xs text-muted-foreground" title={session.cwd}>
         {session.cwd || 'No folder reported'}
       </p>
@@ -51,6 +49,7 @@ function SessionCard({ session }: { session: AgentSession }) {
       </p>
       <p className="mt-3 text-xs text-muted-foreground">
         {LAUNCH_LABEL[session.launch]}
+        {session.model ? ` · ${session.model}` : ''}
         {session.lastSeenAt ? ` · last heard from ${formatWhen(session.lastSeenAt)}` : ''}
       </p>
     </Link>

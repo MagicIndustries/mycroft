@@ -15,6 +15,9 @@ export const AgentSessionSchemaBase = z.object({
   lastMessage: z.string().nullable(),
   awaitingReply: z.boolean().default(false),
   lastSeenAt: z.coerce.date().nullable(),
+  project_id: z.number().int().nullable(),
+  task: z.string().nullable(),
+  model: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

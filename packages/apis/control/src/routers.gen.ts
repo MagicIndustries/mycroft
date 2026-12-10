@@ -5,6 +5,7 @@ import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
 import { projectRouter } from './routers/project.router.js';
+import { projectFolderRouter } from './routers/projectFolder.router.js';
 import { roleRouter } from './routers/role.router.js';
 import { routeDecisionRouter } from './routers/routeDecision.router.js';
 import { sessionEventRouter } from './routers/sessionEvent.router.js';
@@ -17,6 +18,7 @@ export const routers = [
   busMessageRouter,
   modelOptionRouter,
   projectRouter,
+  projectFolderRouter,
   roleRouter,
   routeDecisionRouter,
   sessionEventRouter,

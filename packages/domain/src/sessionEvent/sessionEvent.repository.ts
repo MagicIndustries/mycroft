@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { db } from '#db';
 import { sessionEventRepositoryBase as base } from './sessionEvent.repository.base.js';
 import { sessionEvent, type SessionEventRow } from './sessionEvent.table.js';
@@ -9,6 +9,14 @@ import { sessionEvent, type SessionEventRow } from './sessionEvent.table.js';
 export const sessionEventRepository = {
   ...base,
   // -- custom queries below --
+  /** Every event of one type in a session, oldest first. */
+  findOfTypeForSession(sessionId: number, type: string): Promise<SessionEventRow[]> {
+    return db
+      .select()
+      .from(sessionEvent)
+      .where(and(eq(sessionEvent.session_id, sessionId), eq(sessionEvent.type, type)))
+      .orderBy(asc(sessionEvent.id));
+  },
   /** The newest events of a session, newest first. */
   findLatestForSession(sessionId: number, limit: number): Promise<SessionEventRow[]> {
     return db

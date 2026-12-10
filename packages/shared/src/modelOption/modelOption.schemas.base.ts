@@ -9,6 +9,7 @@ export const ModelOptionSchemaBase = z.object({
   runtime: z.enum(MODEL_OPTION_RUNTIME),
   modelRef: z.string(),
   guidance: z.string(),
+  endpoint: z.string().nullable(),
   enabled: z.boolean().default(false),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),

@@ -4,6 +4,7 @@ import { authRoutes } from './modules/auth/auth.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
+import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
 import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
@@ -15,6 +16,7 @@ export const moduleRoutes = [
   ...busMessageRoutes,
   ...modelOptionRoutes,
   ...projectRoutes,
+  ...projectFolderRoutes,
   ...roleRoutes,
   ...routeDecisionRoutes,
   ...sessionEventRoutes,

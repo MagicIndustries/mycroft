@@ -31,6 +31,11 @@
       "client": "client",
       "audit": "append-only",
       "readonly": true
+    },
+    "ProjectFolder": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {
