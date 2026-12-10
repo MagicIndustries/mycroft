@@ -1,7 +1,18 @@
 import type { ReactElement } from 'react';
-import { Route, Routes } from 'react-router';
-import { Home } from './pages/Home.js';
+import { Navigate, Outlet, Route, Routes } from 'react-router';
+import { Activity, MessagesSquare, ScrollText, ShieldCheck, Users } from 'lucide-react';
+import { agentSessionCapabilities } from '@app/shared/agentSession/agentSession.capabilities.js';
+import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabilities.js';
+import { roleCapabilities } from '@app/shared/role/role.capabilities.js';
+import { sessionEventCapabilities } from '@app/shared/sessionEvent/sessionEvent.capabilities.js';
+import { userCapabilities } from '@app/shared/user/user.capabilities.js';
+import { useAuth } from './auth.js';
+import { useActor } from './modules/auth/Guarded.js';
 import { moduleRoutes } from './routes.gen.js';
+import { AdminShell, type NavItem } from './ui/AdminShell.js';
+import { ThemeSwitcher } from './ui/ThemeSwitcher.js';
+import { Toasts } from './ui/Toasts.js';
+import { UserMenu } from './ui/UserMenu.js';
 
 // Route table for the app shell. Model modules land via routes.gen.tsx
 // (hodor sync — no manual edit); block pages register here per the block
@@ -36,14 +47,82 @@ const PUBLIC_PATHS = new Set(['/login', '/forgot', '/reset']);
 const isPublic = (route: ReactElement<{ path?: string }>) =>
   PUBLIC_PATHS.has(route.props.path ?? '');
 
+// Every item names the capability that opens it, so the rail never offers a
+// screen the person cannot enter.
+const NAV: NavItem[] = [
+  {
+    to: '/sessions',
+    label: 'Sessions',
+    group: 'Console',
+    icon: Activity,
+    cap: agentSessionCapabilities.read,
+  },
+  {
+    to: '/busMessages',
+    label: 'Bus messages',
+    group: 'Records',
+    icon: MessagesSquare,
+    cap: busMessageCapabilities.read,
+  },
+  {
+    to: '/sessionEvents',
+    label: 'Event log',
+    group: 'Records',
+    icon: ScrollText,
+    cap: sessionEventCapabilities.read,
+  },
+  { to: '/users', label: 'Users', group: 'Identity', icon: Users, cap: userCapabilities.read },
+  {
+    to: '/roles',
+    label: 'Roles',
+    group: 'Identity',
+    icon: ShieldCheck,
+    cap: roleCapabilities.read,
+  },
+];
+
+function Shell() {
+  const token = useAuth((s) => s.token);
+  const actor = useActor();
+  if (token === null) return <Navigate to="/login" replace />;
+  return (
+    <AdminShell
+      items={NAV}
+      brand={<span className="text-sm font-semibold tracking-tight">Mycroft</span>}
+      palette
+      can={(cap) => actor !== null && (actor.all || actor.capabilities.includes(cap))}
+      // Signed in, actor not back yet: render the rail unfiltered rather than
+      // emptying it and popping every item back in.
+      capsPending={actor === null}
+      header={
+        <>
+          <ThemeSwitcher />
+          <UserMenu
+            {...(actor?.email ? { label: actor.email } : {})}
+            onSignOut={() => useAuth.getState().setToken(null)}
+          />
+        </>
+      }
+    >
+      <Outlet />
+    </AdminShell>
+  );
+}
+
 export function App() {
   const publicRoutes = moduleRoutes.filter(isPublic);
   const guardedRoutes = moduleRoutes.filter((route) => !isPublic(route));
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      {publicRoutes}
-      {guardedRoutes}
-    </Routes>
+    <>
+      <Routes>
+        {publicRoutes}
+        <Route element={<Shell />}>
+          {guardedRoutes}
+          <Route path="/" element={<Navigate to="/sessions" replace />} />
+        </Route>
+      </Routes>
+      {/* Mounted once, beside the routes, so the sign-in screens get feedback too. */}
+      <Toasts />
+    </>
   );
 }

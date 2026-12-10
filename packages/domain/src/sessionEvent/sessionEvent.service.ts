@@ -1,3 +1,4 @@
+import { sessionEventRepository as repo } from './sessionEvent.repository.js';
 import { sessionEventServiceBase as base } from './sessionEvent.service.base.js';
 
 // Owned forever — hodor never touches this file. Domain-specific work lives
@@ -6,4 +7,6 @@ import { sessionEventServiceBase as base } from './sessionEvent.service.base.js'
 export const sessionEventService = {
   ...base,
   // -- custom domain methods below --
+  findLatestForSession: (sessionId: number, limit: number) =>
+    repo.findLatestForSession(sessionId, limit),
 };

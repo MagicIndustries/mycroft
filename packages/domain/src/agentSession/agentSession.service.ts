@@ -1,3 +1,9 @@
+import type { Actor } from '@hodor/core';
+import { events } from '#events';
+import type {
+  AgentSessionCreate,
+  AgentSessionUpdate,
+} from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionRepository as repo } from './agentSession.repository.js';
 import { agentSessionServiceBase as base } from './agentSession.service.base.js';
 
@@ -7,6 +13,23 @@ import { agentSessionServiceBase as base } from './agentSession.service.base.js'
 export const agentSessionService = {
   ...base,
   // -- custom domain methods below --
+
+  /** Tell open control surfaces that something about this session changed. */
+  announce: (id: number) => events.emit('agentSession.changed', { id }),
+
+  // Every change to a session is announced, so a screen on another device is
+  // never looking at stale state.
+  async create(data: AgentSessionCreate, actor: Actor) {
+    const row = await base.create(data, actor);
+    await events.emit('agentSession.changed', { id: row.id });
+    return row;
+  },
+  async update(id: number, patch: AgentSessionUpdate, actor: Actor) {
+    const row = await base.update(id, patch, actor);
+    await events.emit('agentSession.changed', { id });
+    return row;
+  },
+
   findLive: () => repo.findLive(),
 
   /** Resolve what a sender typed — an external id, an id prefix, or a title — to a live session. */

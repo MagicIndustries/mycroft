@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import { BRIDGE_DELIVERY } from '../bridge/bridge.constants.js';
 import {
   AgentSessionSchemaBase,
   AgentSessionPublicSchemaBase,
@@ -24,3 +25,40 @@ export type AgentSessionUpdate = z.infer<typeof AgentSessionUpdateSchema>;
 
 export const AgentSessionQuerySchema = AgentSessionQuerySchemaBase;
 export type AgentSessionQuery = z.infer<typeof AgentSessionQuerySchema>;
+
+// ---- the control surface's view of a session ----
+
+export const SESSION_TIMELINE_KIND = [
+  'prompt',
+  'reply',
+  'received',
+  'sent',
+  'report',
+  'lifecycle',
+] as const;
+
+export const SessionTimelineItemSchema = z.object({
+  /** Stable across refetches: the source row's kind and id. */
+  key: z.string(),
+  at: z.coerce.date(),
+  kind: z.enum(SESSION_TIMELINE_KIND),
+  text: z.string(),
+  /** The other party of a bus message; null for the session's own prompts and replies. */
+  peer: z.string().nullable(),
+});
+export const SessionTimelineSchema = z.object({
+  session: AgentSessionSchema,
+  items: z.array(SessionTimelineItemSchema),
+});
+export type SessionTimeline = z.infer<typeof SessionTimelineSchema>;
+
+// The cap is the framework's own list ceiling (generated query schemas stop at
+// 200), not a figure tuned for timelines; older history needs paging, which
+// this does not do yet.
+export const SessionTimelineQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(200),
+});
+
+export const SessionSendSchema = z.object({ text: z.string().min(1) });
+export type SessionSend = z.infer<typeof SessionSendSchema>;
+export const SessionSendResultSchema = z.object({ how: z.enum(BRIDGE_DELIVERY) });

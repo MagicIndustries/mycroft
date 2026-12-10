@@ -31,4 +31,13 @@ import type { SocketEvents } from '@app/shared/socketEvents.gen.js';
 //     },
 //   });
 
-export const sockets = defineSockets<AppEvents, SocketEvents>({ events: {} });
+export const sockets = defineSockets<AppEvents, SocketEvents>({
+  events: {
+    // Any signed-in person may know that a session changed; what they may then
+    // read is decided by the routes they refetch.
+    'agentSession.changed': {
+      authorize: (actor) => actor !== null,
+      wire: ({ id }) => ({ id }),
+    },
+  },
+});

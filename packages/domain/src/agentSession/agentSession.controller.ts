@@ -1,4 +1,7 @@
+import type { Actor } from '@hodor/core';
+import { bridgeService } from '../bridge/bridge.service.js';
 import { agentSessionControllerBase as base } from './agentSession.controller.base.js';
+import { agentSessionService as service } from './agentSession.service.js';
 
 // The orchestration tier (owned forever): workflows composing services live
 // here — routers, consumers, jobs and CLIs all call the controller. Override
@@ -7,4 +10,7 @@ import { agentSessionControllerBase as base } from './agentSession.controller.ba
 export const agentSessionController = {
   ...base,
   // -- custom workflows below --
+  live: () => service.findLive(),
+  timeline: (id: number, limit: number) => bridgeService.timeline(id, limit),
+  send: (id: number, text: string, actor: Actor) => bridgeService.sendFromOperator(id, text, actor),
 };

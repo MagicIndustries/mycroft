@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, or } from 'drizzle-orm';
 import { db } from '#db';
 import { busMessageRepositoryBase as base } from './busMessage.repository.base.js';
 import { busMessage, type BusMessageRow } from './busMessage.table.js';
@@ -16,5 +16,14 @@ export const busMessageRepository = {
       .from(busMessage)
       .where(and(eq(busMessage.toSession_id, toSessionId), eq(busMessage.status, 'queued')))
       .orderBy(asc(busMessage.id));
+  },
+  /** The newest messages to or from a session, newest first. */
+  findLatestForSession(sessionId: number, limit: number): Promise<BusMessageRow[]> {
+    return db
+      .select()
+      .from(busMessage)
+      .where(or(eq(busMessage.toSession_id, sessionId), eq(busMessage.fromSession_id, sessionId)))
+      .orderBy(desc(busMessage.id))
+      .limit(limit);
   },
 };

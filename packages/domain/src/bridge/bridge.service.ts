@@ -7,6 +7,7 @@ import type {
   BridgeSendResult,
   BridgeSession,
 } from '@app/shared/bridge/bridge.schemas.js';
+import type { SessionTimeline } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
@@ -95,6 +96,11 @@ async function take(session: Session, actor: Actor): Promise<string | null> {
   return text;
 }
 
+// Sessions Mycroft is restarting right now, by row id. Stopping the old process
+// fires its SessionEnd, which must not end the session: the conversation
+// carries on under a new Claude Code id.
+const waking = new Set<number>();
+
 /** Find the session a hook is about, registering it on its first event of any kind. */
 async function sessionFor(externalId: string, event: string, body: BridgeHookBody, actor: Actor) {
   const known = await agentSessionService.findOne({ externalId });
@@ -105,7 +111,26 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   const title = str(body['session_title']) ?? agent?.name ?? externalId.slice(0, 8);
   const launch =
     agent?.kind === 'background' || agent?.kind === 'interactive' ? agent.kind : 'unknown';
-  const created = await agentSessionService.create(
+
+  // Claude Code gives a resumed session a new id. A live session of the same
+  // name whose old id Claude Code no longer lists is the same conversation in
+  // a new process, so the row follows it: its history and its waiting mail
+  // stay in one place, and a screen open on it keeps working.
+  const previous = (await agentSessionService.findLive()).find(
+    (s) => s.title === title && !agents.some((a) => a.sessionId === s.externalId),
+  );
+  if (previous) {
+    waking.delete(previous.id);
+    held.get(previous.id)?.({});
+    const adopted = await agentSessionService.update(
+      previous.id,
+      { externalId, launch, cwd: str(body['cwd']) ?? previous.cwd, lastSeenAt: new Date() },
+      actor,
+    );
+    return adopted ?? previous;
+  }
+
+  return agentSessionService.create(
     {
       externalId,
       title,
@@ -120,25 +145,41 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
     },
     actor,
   );
+}
 
-  // Claude Code gives a resumed session a new id. A live session of the same
-  // name that Claude Code no longer lists is the one this replaces: it ends,
-  // and what it was waiting on moves.
-  const previous = (await agentSessionService.findLive()).find(
-    (s) =>
-      s.title === title && s.id !== created.id && !agents.some((a) => a.sessionId === s.externalId),
+async function sendMessage(
+  target: Session,
+  sender: Session | undefined,
+  text: string,
+  actor: Actor,
+): Promise<BridgeSendResult> {
+  const message = await busMessageService.create(
+    {
+      fromSession_id: sender?.id ?? null,
+      toSession_id: target.id,
+      kind: 'message',
+      body: text,
+      status: 'queued',
+      deliveredAt: null,
+    },
+    actor,
   );
-  if (!previous) return created;
-  await busMessageService.moveQueued(previous.id, created.id, actor);
-  await agentSessionService.update(previous.id, { state: 'ended' }, actor);
-  held.get(previous.id)?.({});
-  return (
-    (await agentSessionService.update(
-      created.id,
-      { awaitingReply: previous.awaitingReply },
-      actor,
-    )) ?? created
+  // The sender now expects an answer — unless this IS the answer, to a session
+  // that was waiting on one.
+  if (sender && !target.awaitingReply)
+    await agentSessionService.update(sender.id, { awaitingReply: true }, actor);
+
+  const how = await deliver(target, actor);
+  await sessionEventService.create(
+    {
+      session_id: target.id,
+      type: 'bus.message',
+      payload: { message_id: message.id, from: sender?.title ?? 'mycroft', how },
+    },
+    actor,
   );
+  await agentSessionService.announce(target.id);
+  return { to: target.title, how };
 }
 
 export const bridgeService = {
@@ -159,6 +200,8 @@ export const bridgeService = {
       await toolsConnected(session.externalId);
 
     if (event === 'SessionEnd') {
+      // Mycroft stopped this process to restart it: the session is not over.
+      if (waking.has(session.id)) return {};
       connected.delete(session.externalId);
       await agentSessionService.update(session.id, { ...seen, state: 'ended' }, actor);
       held.get(session.id)?.({});
@@ -224,33 +267,77 @@ export const bridgeService = {
     const target = await agentSessionService.resolveLive(input.to);
     if (!target) return null;
     const sender = input.from ? await agentSessionService.resolveLive(input.from) : undefined;
+    return sendMessage(target, sender, input.text, actor);
+  },
 
-    const message = await busMessageService.create(
-      {
-        fromSession_id: sender?.id ?? null,
-        toSession_id: target.id,
-        kind: 'message',
-        body: input.text,
-        status: 'queued',
-        deliveredAt: null,
-      },
-      actor,
-    );
-    // The sender now expects an answer — unless this IS the answer, to a session
-    // that was waiting on one.
-    if (sender && !target.awaitingReply)
-      await agentSessionService.update(sender.id, { awaitingReply: true }, actor);
+  /** A person at the control surface messaging a session; the message is theirs, not the System user's. */
+  async sendFromOperator(
+    sessionId: number,
+    text: string,
+    actor: Actor,
+  ): Promise<BridgeSendResult | null> {
+    const target = await agentSessionService.findById(sessionId);
+    if (!target || target.state === 'ended') return null;
+    return sendMessage(target, undefined, text, actor);
+  },
 
-    const how = await deliver(target, actor);
-    await sessionEventService.create(
-      {
-        session_id: target.id,
-        type: 'bus.message',
-        payload: { message_id: message.id, from: sender?.title ?? 'mycroft', how },
-      },
-      actor,
-    );
-    return { to: target.title, how };
+  /**
+   * What happened in a session, oldest first: prompts, the session's replies,
+   * bus messages in and out, and process starts and stops.
+   */
+  async timeline(sessionId: number, limit: number): Promise<SessionTimeline | null> {
+    const session = await agentSessionService.findById(sessionId);
+    if (!session) return null;
+    const [eventRows, messages] = await Promise.all([
+      sessionEventService.findLatestForSession(sessionId, limit),
+      busMessageService.findLatestForSession(sessionId, limit),
+    ]);
+
+    const titles = new Map<number, string>();
+    const titleOf = async (id: number | null) => {
+      if (id === null) return 'mycroft';
+      if (!titles.has(id))
+        titles.set(id, (await agentSessionService.findById(id))?.title ?? `#${id}`);
+      return titles.get(id) ?? 'mycroft';
+    };
+
+    const items: SessionTimeline['items'] = [];
+    for (const event of eventRows) {
+      const payload = (event.payload ?? {}) as Record<string, unknown>;
+      const item = (kind: SessionTimeline['items'][number]['kind'], text: string) =>
+        items.push({ key: `e${event.id}`, at: event.createdAt, kind, text, peer: null });
+      const prompt = str(payload['prompt']);
+      const reply = str(payload['last_assistant_message']);
+      // A prompt that is bus mail is already in the list as the message itself.
+      if (
+        event.type === 'hook.UserPromptSubmit' &&
+        prompt &&
+        !prompt.startsWith('<mycroft-message')
+      )
+        item('prompt', prompt);
+      else if (event.type === 'hook.Stop' && reply) item('reply', reply);
+      else if (event.type === 'hook.SessionStart')
+        item('lifecycle', `Process started (${str(payload['source']) ?? 'unknown'})`);
+      else if (event.type === 'hook.SessionEnd')
+        item('lifecycle', `Process ended (${str(payload['reason']) ?? 'unknown'})`);
+      else if (event.type === 'bus.wake')
+        item(
+          'lifecycle',
+          payload['ok'] === true
+            ? 'Restarted by Mycroft to deliver a message'
+            : `Could not restart: ${str(payload['out']) ?? 'unknown'}`,
+        );
+    }
+    for (const message of messages) {
+      const base = { key: `m${message.id}`, at: message.createdAt, text: message.body };
+      if (message.toSession_id === sessionId)
+        items.push({ ...base, kind: 'received', peer: await titleOf(message.fromSession_id) });
+      else if (message.toSession_id === null)
+        items.push({ ...base, kind: 'report', peer: 'mycroft' });
+      else items.push({ ...base, kind: 'sent', peer: await titleOf(message.toSession_id) });
+    }
+    items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
+    return { session, items };
   },
 
   /** Something a session is telling Mycroft itself: a message, or the result of a task. */
@@ -276,6 +363,7 @@ export const bridgeService = {
       },
       actor,
     );
+    if (sender) await agentSessionService.announce(sender.id);
     return { id: message.id };
   },
 
@@ -311,6 +399,7 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
   const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
   if (agent?.kind !== 'background') return 'queued';
   const messages = await busMessageService.findQueuedFor(target.id);
+  waking.add(target.id);
   const woke = await claudeCode.resume({
     externalId: target.externalId,
     cwd: target.cwd,
@@ -321,7 +410,10 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
     { session_id: target.id, type: 'bus.wake', payload: woke },
     actor,
   );
-  if (!woke.ok) return 'queued';
+  if (!woke.ok) {
+    waking.delete(target.id);
+    return 'queued';
+  }
   await busMessageService.markDelivered(
     messages.map((m) => m.id),
     actor,

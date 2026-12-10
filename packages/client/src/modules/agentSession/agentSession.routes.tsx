@@ -4,6 +4,8 @@ import { Guarded } from '../auth/Guarded.js';
 import { AgentSessionList } from './AgentSessionList.js';
 import { AgentSessionForm } from './AgentSessionForm.js';
 import { AgentSessionView } from './AgentSessionView.js';
+import { SessionsBoard } from './SessionsBoard.js';
+import { SessionConsole } from './SessionConsole.js';
 
 // Owned route list — hodor sync spreads it into routes.gen.tsx, which the
 // app shell renders inside <Routes>. Add module routes here.
@@ -17,6 +19,26 @@ import { AgentSessionView } from './AgentSessionView.js';
 const denied = <p>Not authorized.</p>;
 
 export const agentSessionRoutes = [
+  // The console: what a person running sessions uses. The /agentSessions
+  // screens below are the raw record admin.
+  <Route
+    key="sessions"
+    path="/sessions"
+    element={
+      <Guarded cap={caps.read} fallback={denied}>
+        <SessionsBoard />
+      </Guarded>
+    }
+  />,
+  <Route
+    key="sessions-console"
+    path="/sessions/:id"
+    element={
+      <Guarded cap={caps.read} fallback={denied}>
+        <SessionConsole />
+      </Guarded>
+    }
+  />,
   <Route
     key="agentSessions"
     path="/agentSessions"

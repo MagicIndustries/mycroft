@@ -1,8 +1,41 @@
+import { initContract } from '@ts-rest/core';
+import { z } from 'zod';
+import { errorBody } from '@hodor/core/contract';
 import { agentSessionContractBase } from './agentSession.contract.base.js';
+import {
+  AgentSessionSchema,
+  SessionSendResultSchema,
+  SessionSendSchema,
+  SessionTimelineQuerySchema,
+  SessionTimelineSchema,
+} from './agentSession.schemas.js';
 
-// Owned forever. Add custom (admin) routes by re-routering:
-//   const c = initContract();
-//   export const agentSessionContract = c.router({ ...agentSessionContractBase, myRoute: { ... } });
-// Public routes live in agentSession.public.contract.ts (hodor add model AgentSession --public <api>).
+// Owned forever. The base is the record admin; the console routes are what a
+// person running sessions actually uses: what is live, what happened in one,
+// and a way to say something to it.
 
-export const agentSessionContract = agentSessionContractBase;
+const c = initContract();
+const sessionId = z.object({ id: z.coerce.number().int() });
+
+export const agentSessionContract = c.router({
+  ...agentSessionContractBase,
+  live: {
+    method: 'GET',
+    path: '/console/sessions',
+    responses: { 200: z.array(AgentSessionSchema) },
+  },
+  timeline: {
+    method: 'GET',
+    path: '/console/sessions/:id/timeline',
+    pathParams: sessionId,
+    query: SessionTimelineQuerySchema,
+    responses: { 200: SessionTimelineSchema, 404: errorBody },
+  },
+  send: {
+    method: 'POST',
+    path: '/console/sessions/:id/messages',
+    pathParams: sessionId,
+    body: SessionSendSchema,
+    responses: { 200: SessionSendResultSchema, 404: errorBody, 422: errorBody },
+  },
+});

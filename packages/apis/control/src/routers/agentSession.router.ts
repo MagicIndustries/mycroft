@@ -47,4 +47,23 @@ export const agentSessionRouter = defineRouter(agentSessionContract, {
     if (!removed) throw new NotFound('agentSession', params.id);
     return { status: 204, body: undefined };
   },
+
+  // ---- console ----
+  live: async ({ request }) => {
+    if (!actorOf(request).can(caps.read)) throw new Forbidden();
+    return { status: 200, body: await controller.live() };
+  },
+  timeline: async ({ params, query, request }) => {
+    if (!actorOf(request).can(caps.read)) throw new Forbidden();
+    const timeline = await controller.timeline(params.id, query.limit);
+    if (!timeline) throw new NotFound('agentSession', params.id);
+    return { status: 200, body: timeline };
+  },
+  send: async ({ params, body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.message)) throw new Forbidden();
+    const result = await controller.send(params.id, body.text, actor);
+    if (!result) throw new NotFound('agentSession', params.id);
+    return { status: 200, body: { how: result.how } };
+  },
 });

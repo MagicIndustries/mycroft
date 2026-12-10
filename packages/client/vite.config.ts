@@ -16,16 +16,14 @@ export default defineConfig({
     // resolved this exact port, and Caddy is proxying to it; auto-picking
     // a different one desyncs both with no error, just a dropped request.
     proxy: {
-      '/admin': { target: apiTarget, ws: true },
-      '/public': { target: apiTarget, ws: true },
+      '/control': { target: apiTarget, ws: true },
     },
   },
   preview: {
     host: true,
     strictPort: true,
     proxy: {
-      '/admin': { target: apiTarget, ws: true },
-      '/public': { target: apiTarget, ws: true },
+      '/control': { target: apiTarget, ws: true },
     },
   },
 });

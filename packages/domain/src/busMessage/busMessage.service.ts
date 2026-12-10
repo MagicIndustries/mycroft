@@ -16,11 +16,6 @@ export const busMessageService = {
     for (const id of ids) await repo.update(id, { status: 'delivered', deliveredAt }, actor);
   },
 
-  /** A session changed id (Claude Code does this on resume): its waiting mail follows it. */
-  moveQueued: (fromSessionId: number, toSessionId: number, actor: Actor) =>
-    repo.updateMany(
-      { toSession_id: fromSessionId, status: 'queued' },
-      { toSession_id: toSessionId },
-      actor,
-    ),
+  findLatestForSession: (sessionId: number, limit: number) =>
+    repo.findLatestForSession(sessionId, limit),
 };

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BRIDGE_DELIVERY } from './bridge.constants.js';
 import {
   AGENT_SESSION_LAUNCH,
   AGENT_SESSION_STATE,
@@ -20,7 +21,6 @@ export const BridgeSendSchema = z.object({
   text: z.string().min(1),
 });
 
-export const BRIDGE_DELIVERY = ['held', 'working', 'woken', 'queued'] as const;
 export const BridgeSendResultSchema = z.object({
   to: z.string(),
   /** held/working: lands at the end of the current turn. woken: session restarted with it. queued: waits for the session's next prompt. */

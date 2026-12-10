@@ -16,12 +16,12 @@ export const useAuth = create<AuthState>()(
 
 /**
  * Client options for initTsrReactQuery(contract, tsrOptions). The base is
- * '/admin' — this SPA talks to the admin surface (defineApi prefix), and
+ * '/control' — this SPA talks to the control surface (defineApi prefix), and
  * the dev proxy forwards the surface prefixes to the API server; contract
  * paths ('/auth/login', …) are relative to it. Bearer header per request.
  */
 export const tsrOptions = {
-  baseUrl: '/admin',
+  baseUrl: '/control',
   baseHeaders: {
     authorization: () => {
       const token = useAuth.getState().token;
