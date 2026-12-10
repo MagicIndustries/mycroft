@@ -18,6 +18,7 @@ export const AgentSessionSchemaBase = z.object({
   project_id: z.number().int().nullable(),
   task: z.string().nullable(),
   model: z.string().nullable(),
+  permissionMode: z.string().nullable(),
   note: z.string().nullable(),
   handover: z.unknown().nullable(),
   needs: z.enum(AGENT_SESSION_NEEDS).default('nothing'),

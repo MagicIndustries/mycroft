@@ -22,6 +22,7 @@ import type {
   SessionTimeline,
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { approvalService, summarise } from '../approval/approval.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
 import { handoverService } from '../handover/handover.service.js';
@@ -132,7 +133,15 @@ const waking = new Set<number>();
 // Code to start but has not yet heard from, by title. The first hook from a
 // session of that title takes it. A session's project and task come from here
 // or from a person, never from where its process happens to be running.
-const pendingStarts = new Map<string, { project_id: number; task: string | null; model: string }>();
+const pendingStarts = new Map<
+  string,
+  { project_id: number; task: string | null; model: string; permissionMode: string | null }
+>();
+
+// What Claude Code calls the mode in which it asks before anything not already allowed.
+const ASK_MODE = 'default';
+
+const NEVER = new Promise<void>(() => undefined);
 
 /** Find the session a hook is about, registering it on its first event of any kind. */
 async function sessionFor(externalId: string, event: string, body: BridgeHookBody, actor: Actor) {
@@ -181,6 +190,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       project_id: asked?.project_id ?? guessed?.project_id ?? null,
       task: asked?.task ?? null,
       model: asked?.model ?? null,
+      permissionMode: asked?.permissionMode ?? null,
     },
     actor,
   );
@@ -223,7 +233,12 @@ async function sendMessage(
 
 export const bridgeService = {
   /** A lifecycle hook from a session. Recorded first, then answered. */
-  async hook(event: string, body: BridgeHookBody): Promise<BridgeHookResult> {
+  async hook(
+    event: string,
+    body: BridgeHookBody,
+    /** Resolves when the caller hangs up before it is answered. */
+    gone: Promise<void> = NEVER,
+  ): Promise<BridgeHookResult> {
     const actor = await systemActor();
     const externalId = str(body['session_id']);
     const session = externalId ? await sessionFor(externalId, event, body, actor) : undefined;
@@ -303,13 +318,68 @@ export const bridgeService = {
       return result;
     }
 
-    // Claude Code is asking the person at the keyboard to allow something.
-    // The notification type is the documented one; none had been seen on this
-    // bus when this was written (2026-12-11), so treat it as unproven.
+    // Claude Code is about to ask permission for something. A background
+    // session has nobody at its prompt, so the request is held open and brought
+    // to the console; the answer goes back as the hook's own decision. A
+    // session in someone's terminal is answered there: whether Claude Code
+    // shows its own prompt while a hook is still deciding is not documented,
+    // and holding it could leave the person at the keyboard waiting on the
+    // console, so for those this only marks the session as blocked.
+    if (event === 'PermissionRequest') {
+      const tool = str(body['tool_name']) ?? 'a tool';
+      const asking = summarise(tool, body['tool_input']);
+      await agentSessionService.update(
+        session.id,
+        { ...seen, needs: 'permission', needsNote: asking },
+        actor,
+      );
+      if (session.launch !== 'background') return {};
+      const approval = await approvalService.open(
+        { session_id: session.id, tool, input: body['tool_input'] },
+        actor,
+      );
+      const wait = approvalService.wait(approval.id, gone);
+      await agentSessionService.announce(session.id);
+      const outcome = await wait;
+      if (typeof outcome === 'object')
+        return {
+          hookSpecificOutput: {
+            hookEventName: 'PermissionRequest',
+            decision:
+              outcome.decision === 'allow'
+                ? { behavior: 'allow' }
+                : {
+                    behavior: 'deny',
+                    message: outcome.message ?? 'Denied from the Mycroft console.',
+                  },
+          },
+        };
+      await approvalService.withdraw(approval.id, actor);
+      // Dropped from the session's end: it was answered at its own prompt, or
+      // the session stopped. Nobody answered in time: it is still blocked, now
+      // at its own prompt, which only `claude attach` can reach.
+      await agentSessionService.update(
+        session.id,
+        outcome === 'gone'
+          ? { needs: 'nothing', needsNote: null }
+          : {
+              needsNote: `${asking} — nobody answered from the console in time. It is waiting at its own prompt: claude attach ${session.externalId.slice(0, 8)}`,
+            },
+        actor,
+      );
+      return {};
+    }
+
+    // Claude Code is showing its own permission prompt. What is being asked
+    // for, when the PermissionRequest hook already recorded it, is kept.
     if (event === 'Notification' && str(body['notification_type']) === 'permission_prompt') {
       await agentSessionService.update(
         session.id,
-        { ...seen, needs: 'permission', needsNote: str(body['message']) ?? null },
+        {
+          ...seen,
+          needs: 'permission',
+          ...(session.needs === 'permission' ? {} : { needsNote: str(body['message']) ?? null }),
+        },
         actor,
       );
       return {};
@@ -421,11 +491,13 @@ export const bridgeService = {
       void runNative(session, input.body);
       started = { ok: true, out: `native session ${session.id}` };
     } else {
-      pendingStarts.set(title, { project_id: project.id, task, model: ran });
+      const permissionMode = input.permissions === 'ask' ? ASK_MODE : null;
+      pendingStarts.set(title, { project_id: project.id, task, model: ran, permissionMode });
       started = await claudeCode.start({
         cwd,
         title,
         prompt: input.body,
+        ...(permissionMode ? { permissionMode } : {}),
         ...(option ? { model: option.modelRef } : {}),
       });
       if (!started.ok) pendingStarts.delete(title);
@@ -585,6 +657,7 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
     cwd: target.cwd,
     title: target.title,
     prompt: `${await render(messages)}\n${AFTER_RESTART}`,
+    ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
   });
   await sessionEventService.create(
     { session_id: target.id, type: 'bus.wake', payload: woke },

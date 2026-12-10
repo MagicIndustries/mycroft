@@ -45,6 +45,10 @@
     "SessionRead": {
       "api": "control",
       "audit": "full"
+    },
+    "Approval": {
+      "api": "control",
+      "audit": "full"
     }
   },
   "apis": {

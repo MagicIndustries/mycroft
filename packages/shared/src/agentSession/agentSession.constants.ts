@@ -22,5 +22,12 @@ export type AgentSessionState = (typeof AGENT_SESSION_STATE)[number];
 // Two choices for a new session's model that are not catalogue entries: 'auto'
 // has Mycroft's router choose, 'default' leaves it to Claude Code's own
 // setting. Anything else is the name of a ModelOption.
+// How a session started from the console treats permissions.
+//   inherit — whatever Claude Code is set to on that machine
+//   ask     — Claude Code's default mode: it asks before anything not already
+//             allowed, and Mycroft brings each ask to the console
+export const SESSION_PERMISSIONS = ['inherit', 'ask'] as const;
+export type SessionPermissions = (typeof SESSION_PERMISSIONS)[number];
+
 export const SESSION_MODEL_AUTO = 'auto';
 export const SESSION_MODEL_DEFAULT = 'default';

@@ -20,6 +20,7 @@ const ORDER: Record<NeedClass, number> = { blocked: 0, waiting: 1, parked: 2 };
 
 const REASON = {
   permission: 'Blocked until you allow something',
+  approval: 'Blocked until you allow or deny this',
   question: 'Asked you a question',
   failure: 'Its last turn failed',
   session_idle: 'You parked this until the session went idle',
@@ -41,6 +42,8 @@ export function buildNeeds(
   parked: ParkedNote[],
   /** When the operator's day began: a next-day note made before it is due. */
   today: Date,
+  /** Session id → the approval it is waiting on the console for. */
+  approvals: ReadonlyMap<number, number> = new Map(),
 ): NeedItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const needs: NeedItem[] = [];
@@ -51,10 +54,11 @@ export function buildNeeds(
       class: session.needs === 'permission' ? 'blocked' : 'waiting',
       session_id: session.id,
       title: session.title,
-      reason: REASON[session.needs],
+      reason: approvals.has(session.id) ? REASON.approval : REASON[session.needs],
       detail: session.needsNote,
       since: session.needsSince ?? session.updatedAt,
       parked_id: null,
+      approval_id: approvals.get(session.id) ?? null,
     });
   }
   for (const item of parked) {
@@ -71,6 +75,7 @@ export function buildNeeds(
       detail: item.note,
       since: item.dueAt ?? today,
       parked_id: item.id,
+      approval_id: null,
     });
   }
   return needs.sort(

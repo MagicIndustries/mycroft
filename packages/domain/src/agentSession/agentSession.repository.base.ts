@@ -34,7 +34,7 @@ export const agentSessionRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(agentSession[query.sortBy]) : desc(agentSession[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${agentSession.externalId}) like ${match}`, sql`lower(${agentSession.title}) like ${match}`, sql`lower(${agentSession.cwd}) like ${match}`, sql`lower(${agentSession.kind}) like ${match}`, sql`lower(${agentSession.launch}) like ${match}`, sql`lower(${agentSession.state}) like ${match}`, sql`lower(${agentSession.lastMessage}) like ${match}`, sql`lower(${agentSession.task}) like ${match}`, sql`lower(${agentSession.model}) like ${match}`, sql`lower(${agentSession.note}) like ${match}`, sql`lower(${agentSession.needs}) like ${match}`, sql`lower(${agentSession.needsNote}) like ${match}`)
+      ? or(sql`lower(${agentSession.externalId}) like ${match}`, sql`lower(${agentSession.title}) like ${match}`, sql`lower(${agentSession.cwd}) like ${match}`, sql`lower(${agentSession.kind}) like ${match}`, sql`lower(${agentSession.launch}) like ${match}`, sql`lower(${agentSession.state}) like ${match}`, sql`lower(${agentSession.lastMessage}) like ${match}`, sql`lower(${agentSession.task}) like ${match}`, sql`lower(${agentSession.model}) like ${match}`, sql`lower(${agentSession.permissionMode}) like ${match}`, sql`lower(${agentSession.note}) like ${match}`, sql`lower(${agentSession.needs}) like ${match}`, sql`lower(${agentSession.needsNote}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(agentSession).where(listWhere)

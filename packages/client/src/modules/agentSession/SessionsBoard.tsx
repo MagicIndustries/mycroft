@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/button.js';
 import { cn } from '../../lib/utils.js';
 import type { BoardDensity } from '@app/shared/setting/operatorSettings.js';
 import { tsr } from '../../tsr.js';
+import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { Pill } from '../../ui/RecordView.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
@@ -48,7 +49,21 @@ function isNew(session: BoardSession): boolean {
 
 function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Date }) {
   const canPark = useCan(caps.park);
+  const canApprove = useCan(caps.approve);
+  const { addNotification } = useNotification();
   const done = agentSessionApi.parkedDone.useMutation();
+  // An answer that arrives too late (the session gave up waiting, or someone
+  // else answered) is refused by the server; say so rather than look done.
+  const decide = agentSessionApi.decide.useMutation({
+    onError: (error) =>
+      addNotification({
+        message: serverMessage(error, "Couldn't send your answer"),
+        type: 'error',
+      }),
+  });
+  const answer = (decision: 'allow' | 'deny') =>
+    item.approval_id !== null &&
+    decide.mutate({ params: { id: item.approval_id }, body: { decision } });
   const kind = NEED_CLASS_LABEL[item.class];
   return (
     <li className="flex items-start justify-between gap-3 rounded-lg border bg-card p-3">
@@ -66,8 +81,33 @@ function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Da
         <p className="mt-1 text-xs text-muted-foreground">
           {item.reason} · waiting {elapsed(item.since, now)}
         </p>
-        {item.detail ? <p className="mt-1 line-clamp-2 text-sm">{item.detail}</p> : null}
+        {item.detail ? (
+          <p
+            className={cn(
+              'mt-1 text-sm',
+              // What is being allowed is shown whole: it is what the answer is about.
+              item.approval_id !== null ? 'break-all font-mono text-xs' : 'line-clamp-2',
+            )}
+          >
+            {item.detail}
+          </p>
+        ) : null}
       </div>
+      {item.approval_id !== null && canApprove ? (
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          <Button size="sm" disabled={decide.isPending} onClick={() => answer('allow')}>
+            Allow
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={decide.isPending}
+            onClick={() => answer('deny')}
+          >
+            Deny
+          </Button>
+        </div>
+      ) : null}
       {item.parked_id !== null && canPark ? (
         <Button
           variant="outline"

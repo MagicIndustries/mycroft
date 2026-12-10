@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   SESSION_MODEL_AUTO,
   SESSION_MODEL_DEFAULT,
+  SESSION_PERMISSIONS,
+  type SessionPermissions,
 } from '@app/shared/agentSession/agentSession.constants.js';
 import type { ModelOption } from '@app/shared/modelOption/modelOption.schemas.js';
 import type { Project } from '@app/shared/project/project.schemas.js';
@@ -22,6 +24,7 @@ interface Draft {
   title?: string;
   task?: string;
   model: string;
+  permissions: SessionPermissions;
   body: string;
 }
 
@@ -39,6 +42,8 @@ const HELP = {
   task: 'A short label for what this session is for. Shown on its card.',
   model:
     "'auto' has Mycroft choose from the model catalogue; 'default' uses Claude Code's own setting.",
+  permissions:
+    "'inherit' leaves permissions to Claude Code's own setting on that machine. 'ask' has the session ask before anything not already allowed, and each ask comes to the Needs-you queue to allow or deny. Local models have no permissions to ask for.",
   body: 'The first thing to ask it.',
 };
 
@@ -117,6 +122,7 @@ export function SessionStart() {
       title: z.string().max(80).optional(),
       task: z.string().max(200).optional(),
       model: z.enum([SESSION_MODEL_AUTO, SESSION_MODEL_DEFAULT, ...models]),
+      permissions: z.enum(SESSION_PERMISSIONS),
       body: z.string().min(1),
     });
   }, [places, models]);
@@ -143,6 +149,7 @@ export function SessionStart() {
           help={HELP}
           defaultValues={{
             model: SESSION_MODEL_AUTO,
+            permissions: 'inherit',
             ...(places[0] ? { workIn: places[0].label } : {}),
           }}
           onSubmit={(draft) => {
@@ -154,6 +161,7 @@ export function SessionStart() {
                 ...(place.folder ? { folder_id: place.folder.id } : {}),
                 ...(draft.task ? { task: draft.task } : {}),
                 model: draft.model,
+                permissions: draft.permissions,
                 body: draft.body,
                 ...(draft.title ? { title: draft.title } : {}),
               },

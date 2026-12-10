@@ -7,7 +7,8 @@ import type {
 import { bridgeService as service } from './bridge.service.js';
 
 export const bridgeController = {
-  hook: (event: string, body: BridgeHookBody) => service.hook(event, body),
+  hook: (event: string, body: BridgeHookBody, gone?: Promise<void>) =>
+    service.hook(event, body, gone),
   send: (input: BridgeSend) => service.send(input),
   report: (input: BridgeReport) => service.report(input),
   note: (input: BridgeNote) => service.note(input),

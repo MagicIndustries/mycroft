@@ -17,7 +17,10 @@ function requireNode(request: { headers: Record<string, string | string[] | unde
 export const bridgeRouter = defineRouter(bridgeContract, {
   hook: async ({ params, body, request }) => {
     requireNode(request);
-    return { status: 200, body: await controller.hook(params.event, body) };
+    // Resolves when the session's hook hangs up: a held request (a permission
+    // waiting on the console) has then been answered somewhere else.
+    const gone = new Promise<void>((resolve) => request.raw.socket.once('close', resolve));
+    return { status: 200, body: await controller.hook(params.event, body, gone) };
   },
   send: async ({ body, request }) => {
     requireNode(request);
