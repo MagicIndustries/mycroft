@@ -1,0 +1,49 @@
+import { initContract } from '@ts-rest/core';
+import { z } from 'zod';
+import { errorBody } from '@hodor/core/contract';
+import {
+  BridgeHelloSchema,
+  BridgeHookBodySchema,
+  BridgeHookResultSchema,
+  BridgeReportResultSchema,
+  BridgeReportSchema,
+  BridgeSendResultSchema,
+  BridgeSendSchema,
+  BridgeSessionSchema,
+} from './bridge.schemas.js';
+
+const c = initContract();
+
+// Called by machines, not people: every route needs the node token.
+export const bridgeContract = c.router({
+  hook: {
+    method: 'POST',
+    path: '/bridge/hooks/:event',
+    pathParams: z.object({ event: z.string().min(1).max(64) }),
+    body: BridgeHookBodySchema,
+    responses: { 200: BridgeHookResultSchema, 401: errorBody },
+  },
+  send: {
+    method: 'POST',
+    path: '/bridge/messages',
+    body: BridgeSendSchema,
+    responses: { 200: BridgeSendResultSchema, 401: errorBody, 404: errorBody },
+  },
+  report: {
+    method: 'POST',
+    path: '/bridge/reports',
+    body: BridgeReportSchema,
+    responses: { 201: BridgeReportResultSchema, 401: errorBody },
+  },
+  hello: {
+    method: 'POST',
+    path: '/bridge/hello',
+    body: BridgeHelloSchema,
+    responses: { 204: c.noBody(), 401: errorBody },
+  },
+  sessions: {
+    method: 'GET',
+    path: '/bridge/sessions',
+    responses: { 200: z.array(BridgeSessionSchema), 401: errorBody },
+  },
+});

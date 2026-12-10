@@ -1,10 +1,14 @@
-// Spike: Mycroft MCP server attached to each Claude Code session. Tools out, channel events in.
+// Mycroft bus tools for a Claude Code session. Reads the node address and token from ~/.mycroft/node.env.
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-const BRIDGE = process.env.MYCROFT_BRIDGE ?? 'http://127.0.0.1:4577';
+import fs from "node:fs";
+import os from "node:os";
+const env = Object.fromEntries((() => { try { return fs.readFileSync(os.homedir() + "/.mycroft/node.env", "utf8"); } catch { return ""; } })().split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+const BRIDGE = (env.MYCROFT_URL ?? "http://127.0.0.1:4577/node") + "/bridge";
+const headers = { "content-type": "application/json", "x-mycroft-token": env.MYCROFT_TOKEN ?? "" };
 const sessionId = process.env.CLAUDE_CODE_SESSION_ID ?? null;
-const post = (path, body) => fetch(BRIDGE + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+const post = (path, body) => fetch(BRIDGE + path, { method: 'POST', headers, body: JSON.stringify(body) }).then((r) => r.text()).then((t) => (t ? JSON.parse(t) : {}));
 
 const mcp = new Server({ name: 'mycroft', version: '0.0.1' }, {
   capabilities: { tools: {} },
@@ -20,11 +24,12 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   const a = req.params.arguments ?? {};
   let out;
-  if (req.params.name === 'send_message') out = a.to === 'mycroft' ? await post('/report', { kind: 'message', from: me, text: a.text }) : await post('/send', { to: a.to, from: me, text: a.text });
-  else if (req.params.name === 'report_result') out = await post('/report', { kind: 'result', from: me, summary: a.summary });
-  else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions').then((r) => r.json());
+  if (req.params.name === 'send_message') out = a.to === 'mycroft' ? await post('/reports', { kind: 'message', from: me, text: a.text }) : await post('/messages', { to: a.to, from: me, text: a.text });
+  else if (req.params.name === 'report_result') out = await post('/reports', { kind: 'result', from: me, text: a.summary });
+  else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions', { headers }).then((r) => r.json());
   else throw new Error('unknown tool');
   return { content: [{ type: 'text', text: JSON.stringify(out) }] };
 });
+// Tell Mycroft once Claude Code has finished the handshake: a restarted session waits on this before its first turn.
+mcp.oninitialized = () => { if (sessionId) post('/hello', { sessionId }).catch(() => {}); };
 await mcp.connect(new StdioServerTransport());
-await post('/mcp/hello', { sessionId }).catch(() => ({}));

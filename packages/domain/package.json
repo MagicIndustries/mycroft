@@ -15,9 +15,14 @@
   },
   "dependencies": {
     "@app/shared": "workspace:*",
-    "@hodor/core": "npm:@magicindustries/hodor-core@^3.27.0",
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.32.0",
     "drizzle-orm": "^0.45.0",
     "@types/pg": "^8.11.0",
-    "pg": "^8.13.0"
+    "pg": "^8.13.0",
+    "argon2": "^0.44.0",
+    "bcrypt": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0"
   }
 }

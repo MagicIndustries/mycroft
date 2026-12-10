@@ -21,7 +21,7 @@
     "format": "biome format --write ."
   },
   "devDependencies": {
-    "@hodor/core": "npm:@magicindustries/hodor-core@^3.27.0",
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.32.0",
     "@types/node": "^22.10.0",
     "dependency-cruiser": "^18.1.0",
     "drizzle-orm": "^0.45.0",
@@ -32,7 +32,8 @@
   },
   "dependencies": {
     "tsx": "^4.19.0",
-    "drizzle-kit": "0.31.10"
+    "drizzle-kit": "0.31.10",
+    "jsdom": "^25.0.0"
   },
   "packageManager": "pnpm@10.22.0",
   "pnpm": {

@@ -1,0 +1,53 @@
+import { z } from 'zod';
+import {
+  AGENT_SESSION_LAUNCH,
+  AGENT_SESSION_STATE,
+} from '../agentSession/agentSession.constants.js';
+
+// The bridge is how an agent session on a machine talks to Mycroft: the
+// session's lifecycle hooks post here, and its bus tools send and report here.
+
+/** A Claude Code hook payload. Its shape is Claude Code's, not ours, so it is kept whole. */
+export const BridgeHookBodySchema = z.record(z.string(), z.unknown());
+/** What the hook should do next, in Claude Code's hook-output shape. `{}` means carry on. */
+export const BridgeHookResultSchema = z.record(z.string(), z.unknown());
+
+export const BridgeSendSchema = z.object({
+  /** A session's external id, an id prefix, or its title. */
+  to: z.string().min(1),
+  /** The sending session's external id; absent when the orchestrator sends. */
+  from: z.string().min(1).optional(),
+  text: z.string().min(1),
+});
+
+export const BRIDGE_DELIVERY = ['held', 'working', 'woken', 'queued'] as const;
+export const BridgeSendResultSchema = z.object({
+  to: z.string(),
+  /** held/working: lands at the end of the current turn. woken: session restarted with it. queued: waits for the session's next prompt. */
+  how: z.enum(BRIDGE_DELIVERY),
+});
+
+export const BridgeReportSchema = z.object({
+  kind: z.enum(['message', 'result']),
+  from: z.string().min(1),
+  text: z.string().min(1),
+});
+export const BridgeReportResultSchema = z.object({ id: z.number().int() });
+
+/** A session's bus tools announcing that they are connected. */
+export const BridgeHelloSchema = z.object({ sessionId: z.string().min(1) });
+
+export const BridgeSessionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  cwd: z.string(),
+  state: z.enum(AGENT_SESSION_STATE),
+  launch: z.enum(AGENT_SESSION_LAUNCH),
+});
+
+export type BridgeHookBody = z.infer<typeof BridgeHookBodySchema>;
+export type BridgeHookResult = z.infer<typeof BridgeHookResultSchema>;
+export type BridgeSend = z.infer<typeof BridgeSendSchema>;
+export type BridgeSendResult = z.infer<typeof BridgeSendResultSchema>;
+export type BridgeReport = z.infer<typeof BridgeReportSchema>;
+export type BridgeSession = z.infer<typeof BridgeSessionSchema>;

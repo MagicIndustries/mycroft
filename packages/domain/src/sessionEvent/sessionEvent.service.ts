@@ -1,0 +1,9 @@
+import { sessionEventServiceBase as base } from './sessionEvent.service.base.js';
+
+// Owned forever — hodor never touches this file. Domain-specific work lives
+// here; override base methods by redefining them (base.method() delegates).
+
+export const sessionEventService = {
+  ...base,
+  // -- custom domain methods below --
+};

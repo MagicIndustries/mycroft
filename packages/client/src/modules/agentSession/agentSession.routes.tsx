@@ -1,0 +1,56 @@
+import { Route } from 'react-router';
+import { agentSessionCapabilities as caps } from '@app/shared/agentSession/agentSession.capabilities.js';
+import { Guarded } from '../auth/Guarded.js';
+import { AgentSessionList } from './AgentSessionList.js';
+import { AgentSessionForm } from './AgentSessionForm.js';
+import { AgentSessionView } from './AgentSessionView.js';
+
+// Owned route list — hodor sync spreads it into routes.gen.tsx, which the
+// app shell renders inside <Routes>. Add module routes here.
+//
+// Each screen is gated on the capability the router enforces for what it
+// does. Client gating is UX, not enforcement: it keeps a refusal from
+// arriving as "could not load". The API check is what actually protects
+// the data. Grants are per role — a newly generated model is granted to
+// nobody until someone says so in the role admin.
+
+const denied = <p>Not authorized.</p>;
+
+export const agentSessionRoutes = [
+  <Route
+    key="agentSessions"
+    path="/agentSessions"
+    element={
+      <Guarded cap={caps.read} fallback={denied}>
+        <AgentSessionList />
+      </Guarded>
+    }
+  />,
+  <Route
+    key="agentSessions-new"
+    path="/agentSessions/new"
+    element={
+      <Guarded cap={caps.create} fallback={denied}>
+        <AgentSessionForm />
+      </Guarded>
+    }
+  />,
+  <Route
+    key="agentSessions-view"
+    path="/agentSessions/:id"
+    element={
+      <Guarded cap={caps.read} fallback={denied}>
+        <AgentSessionView />
+      </Guarded>
+    }
+  />,
+  <Route
+    key="agentSessions-edit"
+    path="/agentSessions/:id/edit"
+    element={
+      <Guarded cap={caps.update} fallback={denied}>
+        <AgentSessionForm />
+      </Guarded>
+    }
+  />,
+];

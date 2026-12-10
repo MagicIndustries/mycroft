@@ -1,0 +1,41 @@
+import { timingSafeEqual } from 'node:crypto';
+import { defineRouter, NotFound, Unauthorized } from '@hodor/core';
+import { bridgeContract } from '@app/shared/bridge/bridge.contract.js';
+import { bridgeController as controller } from '@app/domain/bridge/bridge.controller.js';
+
+// Machines call these, not people, so the gate is the node token rather than a
+// login: the caller must present MYCROFT_NODE_TOKEN. With no token configured
+// every call is refused — the bridge is closed until someone opens it.
+function requireNode(request: { headers: Record<string, string | string[] | undefined> }) {
+  const expected = process.env['MYCROFT_NODE_TOKEN'] ?? '';
+  const given = request.headers['x-mycroft-token'];
+  const a = Buffer.from(typeof given === 'string' ? given : '');
+  const b = Buffer.from(expected);
+  if (b.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) throw new Unauthorized();
+}
+
+export const bridgeRouter = defineRouter(bridgeContract, {
+  hook: async ({ params, body, request }) => {
+    requireNode(request);
+    return { status: 200, body: await controller.hook(params.event, body) };
+  },
+  send: async ({ body, request }) => {
+    requireNode(request);
+    const result = await controller.send(body);
+    if (!result) throw new NotFound('session', body.to);
+    return { status: 200, body: result };
+  },
+  report: async ({ body, request }) => {
+    requireNode(request);
+    return { status: 201, body: await controller.report(body) };
+  },
+  hello: async ({ body, request }) => {
+    requireNode(request);
+    controller.hello(body.sessionId);
+    return { status: 204, body: undefined };
+  },
+  sessions: async ({ request }) => {
+    requireNode(request);
+    return { status: 200, body: await controller.sessions() };
+  },
+});

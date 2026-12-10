@@ -10,7 +10,7 @@
     "@app/domain": "workspace:*",
     "@app/shared": "workspace:*",
     "@fastify/websocket": "^11.0.0",
-    "@hodor/core": "npm:@magicindustries/hodor-core@^3.27.0"
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.32.0"
   },
   "scripts": {
     "dev": "tsx --env-file-if-exists=../../.env src/main.ts"

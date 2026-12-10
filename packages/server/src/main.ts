@@ -1,6 +1,7 @@
 import { createServer } from '@hodor/core';
 import { events } from '@app/domain/events.js';
 import { consumers } from '@app/domain/consumers.gen.js';
+import { resolveActor } from '@app/domain/auth/auth.actor.js';
 import { sockets } from './sockets.js';
 import { config } from '../hodor.config.js';
 import { controlApi } from '@app/api-control';
@@ -13,6 +14,7 @@ const server = await createServer(config, {
   apis: [controlApi, nodeApi],
   consumers: [...consumers],
   bus: events,
+  resolveActor,
   // Live push (websockets spec): sockets.ts declares which AppEvents fan
   // out to browsers; GET <prefix>/socket mounts on every API prefix.
   sockets,

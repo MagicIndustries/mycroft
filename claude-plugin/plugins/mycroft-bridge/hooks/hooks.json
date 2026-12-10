@@ -4,9 +4,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:4577/hook/SessionStart",
-            "timeout": 5
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" SessionStart 20",
+            "timeout": 30
           }
         ]
       }
@@ -15,9 +15,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:4577/hook/UserPromptSubmit",
-            "timeout": 5
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" UserPromptSubmit 5",
+            "timeout": 15
           }
         ]
       }
@@ -26,8 +26,8 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:4577/hook/Stop",
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" Stop 110",
             "timeout": 120
           }
         ]
@@ -37,9 +37,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:4577/hook/Notification",
-            "timeout": 5
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" Notification 5",
+            "timeout": 15
           }
         ]
       }
@@ -48,9 +48,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:4577/hook/SessionEnd",
-            "timeout": 5
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" SessionEnd 5",
+            "timeout": 15
           }
         ]
       }

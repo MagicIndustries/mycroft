@@ -1,0 +1,20 @@
+# Local services for Mycroft's control plane. Host port 5442 is an arbitrary
+# choice that keeps clear of other projects' Postgres on 5432.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mycroft
+      POSTGRES_PASSWORD: mycroft
+      POSTGRES_DB: mycroft
+    ports:
+      - "127.0.0.1:5442:5432"
+    volumes:
+      - mycroft-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mycroft"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  mycroft-pg:

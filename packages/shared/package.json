@@ -8,7 +8,7 @@
     "./*": "./src/*"
   },
   "dependencies": {
-    "@hodor/core": "npm:@magicindustries/hodor-core@^3.27.0",
+    "@hodor/core": "npm:@magicindustries/hodor-core@^3.32.0",
     "@ts-rest/core": "3.53.0-rc.1",
     "zod": "^4.0.0"
   }
