@@ -36,14 +36,10 @@ export interface ParkedNote {
   createdAt: Date;
 }
 
-/** Midnight today, by this server's clock: the boundary the "next day" trigger uses. */
-export function startOfToday(now = new Date()): Date {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
 export function buildNeeds(
   sessions: AgentSession[],
   parked: ParkedNote[],
+  /** When the operator's day began: a next-day note made before it is due. */
   today: Date,
 ): NeedItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));

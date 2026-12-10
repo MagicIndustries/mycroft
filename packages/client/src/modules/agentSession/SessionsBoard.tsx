@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { agentSessionCapabilities as caps } from '@app/shared/agentSession/agentSession.capabilities.js';
 import type {
@@ -9,7 +8,9 @@ import type {
 import type { Project } from '@app/shared/project/project.schemas.js';
 import { Button } from '../../components/ui/button.js';
 import { cn } from '../../lib/utils.js';
+import type { BoardDensity } from '@app/shared/setting/operatorSettings.js';
 import { tsr } from '../../tsr.js';
+import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { Pill } from '../../ui/RecordView.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
 import { useCan } from '../auth/Guarded.js';
@@ -39,17 +40,6 @@ import {
 // place that is sorted, and it holds only what is waiting on the operator.
 
 const OTHER = 'No project';
-const DENSITY_KEY = 'mycroft.board.density';
-type Density = 'comfortable' | 'compact';
-
-function readDensity(): Density {
-  try {
-    return localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable';
-  } catch {
-    return 'comfortable';
-  }
-}
-
 /** Has something happened in this session since this person last opened it? */
 function isNew(session: BoardSession): boolean {
   const changed = new Date(session.stateSince ?? session.createdAt);
@@ -98,7 +88,7 @@ function SessionCard({
   now,
 }: {
   session: BoardSession;
-  density: Density;
+  density: BoardDensity;
   now: Date;
 }) {
   const canEnd = useCan(caps.end);
@@ -165,7 +155,9 @@ export function SessionsBoard() {
   const navigate = useNavigate();
   const canStart = useCan(caps.start);
   const now = useNow();
-  const [density, setDensity] = useState<Density>(readDensity);
+  // Kept with the person's settings, so the board looks the same on every device.
+  const { settings, save } = useOperatorSettings();
+  const density = settings.density;
   useLiveInvalidate(null, CONSOLE_EVENTS, CONSOLE_KEYS);
   const board = agentSessionApi.board.useQuery({ queryKey: [...CONSOLE_KEY, 'board'] });
   const projectList = tsr.projects.list.useQuery({
@@ -189,15 +181,8 @@ export function SessionsBoard() {
   const running = sessions.filter((s) => s.state !== 'ended');
   const changed = running.filter(isNew);
 
-  const toggleDensity = () => {
-    const next: Density = density === 'compact' ? 'comfortable' : 'compact';
-    setDensity(next);
-    try {
-      localStorage.setItem(DENSITY_KEY, next);
-    } catch {
-      // The choice simply does not outlive this page.
-    }
-  };
+  const toggleDensity = () =>
+    void save({ density: density === 'compact' ? 'comfortable' : 'compact' });
 
   return (
     <section className="space-y-8">

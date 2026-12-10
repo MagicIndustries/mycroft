@@ -6,7 +6,9 @@ import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import { sessionReadService } from '../sessionRead/sessionRead.service.js';
-import { buildNeeds, startOfToday } from './needs.js';
+import { settingService } from '../setting/setting.service.js';
+import { dayStart, readOperatorSettings } from '@app/shared/setting/operatorSettings.js';
+import { buildNeeds } from './needs.js';
 
 // What the operator's console shows beyond the records themselves: the board
 // in its fixed order, and the one queue of things that need a person.
@@ -44,14 +46,15 @@ async function recoverNative(): Promise<void> {
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
     await recoverNative();
-    const [sessions, reads, parked] = await Promise.all([
+    const [sessions, reads, parked, stored] = await Promise.all([
       agentSessionService.findBoard(),
       sessionReadService.findForUser(actor.id),
       parkedItemService.findOpen(),
+      settingService.forUser(actor.id),
     ]);
     const seen = new Map(reads.map((r) => [r.session_id, r.seenAt]));
 
-    const needs = buildNeeds(sessions, parked, startOfToday());
+    const needs = buildNeeds(sessions, parked, dayStart(new Date(), readOperatorSettings(stored)));
     return {
       sessions: sessions.map((s) => ({ ...s, seenAt: seen.get(s.id) ?? null })),
       needs,

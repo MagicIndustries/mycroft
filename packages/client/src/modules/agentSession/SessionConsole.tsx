@@ -44,7 +44,7 @@ import {
 const PARK_HELP = {
   note: 'What you meant to come back to.',
   trigger:
-    "'session_idle' brings it back when this session next finishes a turn; 'next_day' brings it back tomorrow.",
+    "'session_idle' brings it back when this session next finishes a turn; 'next_day' brings it back when your next day starts (set in Settings).",
 };
 
 type Item = SessionTimeline['items'][number];

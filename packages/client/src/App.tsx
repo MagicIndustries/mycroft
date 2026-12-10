@@ -7,6 +7,7 @@ import {
   FolderTree,
   MessagesSquare,
   ScrollText,
+  Settings,
   ShieldCheck,
   Split,
   Users,
@@ -93,6 +94,7 @@ const NAV: NavItem[] = [
     icon: Cpu,
     cap: modelOptionCapabilities.read,
   },
+  { to: '/settings', label: 'Your settings', group: 'Console', icon: Settings },
   {
     to: '/routeDecisions',
     label: 'Routing decisions',
