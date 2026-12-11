@@ -66,7 +66,7 @@ function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Da
     decide.mutate({ params: { id: item.approval_id }, body: { decision } });
   const kind = NEED_CLASS_LABEL[item.class];
   return (
-    <li className="flex items-start justify-between gap-3 rounded-lg border bg-card p-3">
+    <li className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-3">
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <Pill tone={kind.tone}>{kind.label}</Pill>
@@ -226,7 +226,7 @@ export function SessionsBoard() {
 
   return (
     <section className="space-y-8">
-      <header className="flex items-start justify-between gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Sessions</h1>
           <p className="text-sm text-muted-foreground">
@@ -234,7 +234,7 @@ export function SessionsBoard() {
             looked
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void navigate('/sessions/handover')}>
             Handover view
           </Button>
