@@ -119,3 +119,56 @@ I want Mycroft to manage multiple forms of data storage, indexing, and retrieval
 Should be able to have something check current documentation, and if it finds newer docs than what's in its training download the docs if possible or point to them if not, and ensure that going forward any agent or model looking for the same info knows to go there first before doing their own search or relying on their trained data. This is particularly important for things like interacting with APIs, app stores, third party platforms etc, or for providing instructions.
 
 
+# Operations: secrets, connections, environments and project kits
+
+Added 2026-12-11 from a survey of how the emagineer repos were set up for agents on styx. The aim is that a session started by Mycroft can do everything a session on styx could do (reach Sentry, the app stores and customer.io, deploy the legacy webservices to Heroku, run Unity builds, control the core test and production servers) without that ability living in one laptop's dotfiles.
+
+## What styx has today
+
+Each of these is real and in use; none of it is managed.
+
+- **Agent setup per repo.** `CLAUDE.md`, `AGENTS.md`, `CONTEXT.md`, `docs/agents/`, between 16 and 42 skills in `.claude/skills`, sub-agent definitions (emagineerRN), hooks (emagineer-unity-client runs six), plugins, and MCP servers (Unity, Figma, Mobbin, GitNexus, Blender, Expo).
+- **Permission rules per repo,** as allow lists in `.claude/settings.local.json`: 18 in core, 75 in webservices, 181 in RN. These are where the real powers sit. Core may `ssh` to the hub servers, run `tofu apply` and `git push origin main:prod`. Webservices may use `heroku`, `aws s3` and `psql`. RN may use `eas`, `adb`, `xcodebuild` and `xcrun`.
+- **Credentials in files.** Service keys in `.env` files (OpenAI, Gemini, Jira, ClickUp, BrickLink, customer.io, Mailchimp, Klaviyo, S3, SES, a GitHub App key). AWS profiles for emagineer and Magic Industries. SSH keys for the hub's production and test servers, Lab1 and a Unity staging deploy key. A Heroku login in `.netrc`. Apple signing certificates, provisioning profiles and an App Store Connect key. Firebase and Google service-account files.
+- **Toolchains.** `heroku`, `aws`, `gh`, `eas`, `expo`, `psql`, `xcodebuild`, `tofu`, `docker`, `kubectl`, and three Unity editor versions.
+
+Not found in the survey, so how they were reached is still to be established: Sentry and Unity Cloud. Neither has a CLI, key or MCP server in the places looked.
+
+## Secrets
+
+Each Mycroft instance has its own secrets store. Mycroft's and Klik's never share one, and a secret never crosses from one instance to the other.
+
+- A secret is a named value or a file (a key, a certificate, a service-account file), held encrypted, and belonging to an organisation and optionally a project and an environment.
+- A session never holds a secret it was not granted. A grant says which secret, for which project or run, and for how long.
+- Wherever possible the model never sees the value. Mycroft's own command wrapper uses the secret on the session's behalf (it runs the deploy, makes the API call) and gives back the result. Where a tool must have it, the value is placed in that one process's environment for that one run, on the node, and removed afterwards.
+- No `.env` file is kept in a repository folder. A node asks for what a run needs when the run starts.
+- Every use is recorded: which secret, which session, which command, when.
+- The store is part of what syncs to ursa for offline work, and stays encrypted in the copy.
+
+## Connections
+
+A connection is Mycroft's record of one outside service an agent may use: what it is, which secret it uses, how it is reached (a CLI, an MCP server, or an API), and which actions are allowed through it. The survey gives the starting list: GitHub, Jira, ClickUp, Heroku, AWS (per organisation), the hub servers over SSH, OpenTofu, Expo/EAS, App Store Connect, Google Play and Firebase, customer.io, Mailchimp, Klaviyo, Sentry, Unity and Unity Cloud, Figma, BrickLink.
+
+A project lists the connections it uses. A session gets only the connections of its project, cut down further by the permissions of the agent or the run.
+
+## Environments
+
+A project declares its environments (development, staging, production) and, for each, what deploying or operating it means: the command or pipeline, the connection it goes through, and who or what may run it. Anything that changes production always asks, through the same approvals queue as a session's permission requests, whatever mode the session is in.
+
+## Project kits
+
+The agent docs, skills, sub-agent definitions, hooks, MCP servers and permission rules a project needs are kept by Mycroft as that project's kit, in versions, and applied to whichever node or sandbox a session lands on. The setup on styx is the seed for each kit, after a clean-up: the allow lists there grew one approval at a time and include one-off commands, and several skills are duplicated across repos.
+
+A kit is where fine-grained permissions live: a kit grants a session what it may do, and an agent template or a single run may be given less.
+
+## Node capabilities
+
+A node reports the toolchains it has (which Unity editors, Xcode, the Android SDK, Blender, a GPU) and the devices attached to it. The router only sends work to a node that has what the work needs, so a Unity build goes to a node with the right editor version.
+
+## Order of work
+
+1. The secrets store, with grants and the usage log.
+2. Project kits, seeded from styx.
+3. Connections, starting with the ones the current work depends on: GitHub, the hub servers, Heroku, AWS, EAS.
+4. Environments and production approvals.
+5. Node capabilities and devices.
