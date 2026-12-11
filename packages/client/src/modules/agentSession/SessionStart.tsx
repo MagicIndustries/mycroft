@@ -83,10 +83,14 @@ export function SessionStart() {
     const folders =
       folderList.data?.status === 200 ? (folderList.data.body.items as ProjectFolder[]) : [];
     return rows.flatMap((project) => {
+      // Whose work it is goes first, so company and personal projects read apart.
+      const name = project.organisation
+        ? `${project.organisation} / ${project.name}`
+        : project.name;
       const own = folders.filter((f) => f.project_id === project.id);
-      if (own.length === 0) return [{ label: `${project.name} · no folder`, project }];
+      if (own.length === 0) return [{ label: `${name} · no folder`, project }];
       return own.map((folder) => ({
-        label: `${project.name} · ${folder.label ?? folder.path}`,
+        label: `${name} · ${folder.label ?? folder.path}`,
         project,
         folder,
       }));

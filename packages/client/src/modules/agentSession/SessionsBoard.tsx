@@ -218,6 +218,8 @@ export function SessionsBoard() {
   const names = [...projects.map((p) => p.name), OTHER].filter((name) =>
     sessions.some((s) => nameOf(s) === name),
   );
+  const organisationOf = (name: string) =>
+    projects.find((p) => p.name === name)?.organisation ?? null;
   const running = sessions.filter((s) => s.state !== 'ended');
   const changed = running.filter(isNew);
 
@@ -275,6 +277,11 @@ export function SessionsBoard() {
         <section key={name} className="space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             {name}
+            {organisationOf(name) ? (
+              <span className="ml-2 font-normal normal-case tracking-normal">
+                · {organisationOf(name)}
+              </span>
+            ) : null}
           </h2>
           <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {sessions
