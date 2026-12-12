@@ -1,0 +1,180 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const session = { id: 5, externalId: 'abc', title: 's', cwd: process.cwd(), project_id: 1 };
+const secretRows = [
+  {
+    id: 1,
+    name: 'cio-read',
+    service: 'customer.io',
+    level: 'read',
+    environment: 'any',
+    description: null,
+    project_id: null,
+    organisation: 'emagineer',
+  },
+  {
+    id: 2,
+    name: 'personal',
+    service: 'x',
+    level: 'read',
+    environment: 'any',
+    description: null,
+    project_id: null,
+    organisation: 'Magic Industries',
+  },
+  {
+    id: 3,
+    name: 'other-project',
+    service: 'x',
+    level: 'read',
+    environment: 'any',
+    description: null,
+    project_id: 9,
+    organisation: null,
+  },
+];
+let grants: { secret_id: number; session_id: number }[] = [];
+let requests: Record<string, unknown>[] = [];
+const reveal = vi.fn();
+
+vi.mock('../agentSession/agentSession.service.js', () => ({
+  agentSessionService: {
+    resolveLive: vi.fn(async (ref: string) => (ref === 'abc' ? session : undefined)),
+    announce: vi.fn(),
+  },
+}));
+vi.mock('../auth/auth.service.js', () => ({
+  authService: { seedSystem: vi.fn(async () => ({ user_id: 1 })) },
+}));
+vi.mock('../project/project.service.js', () => ({
+  projectService: { findById: vi.fn(async () => ({ id: 1, organisation: 'emagineer' })) },
+}));
+vi.mock('../secret/secret.service.js', () => ({
+  secretService: {
+    findAll: vi.fn(async () => secretRows),
+    findById: vi.fn(async (id: number) => secretRows.find((s) => s.id === id)),
+    reveal: (...args: unknown[]) => reveal(...args),
+  },
+}));
+vi.mock('../secretGrant/secretGrant.service.js', () => ({
+  secretGrantService: {
+    findLive: vi.fn(async (secret_id: number, session_id: number) =>
+      grants.find((g) => g.secret_id === secret_id && g.session_id === session_id),
+    ),
+    give: vi.fn(async (grant: { secret_id: number; session_id: number }) => grants.push(grant)),
+  },
+}));
+vi.mock('../accessRequest/accessRequest.service.js', () => ({
+  accessRequestService: {
+    findPending: vi.fn(async () => requests.filter((r) => r['status'] === 'pending')),
+    findById: vi.fn(async (id: number) => requests.find((r) => r['id'] === id)),
+    create: vi.fn(async (data: Record<string, unknown>) => {
+      const row = { id: requests.length + 1, createdAt: new Date(), ...data };
+      requests.push(row);
+      return row;
+    }),
+    update: vi.fn(async (id: number, patch: Record<string, unknown>) =>
+      Object.assign(requests.find((r) => r['id'] === id) ?? {}, patch),
+    ),
+  },
+}));
+
+import { redact, secretAccessService } from './secretAccess.service.js';
+
+const actor = { id: 42, can: () => true };
+
+describe('secretAccessService', () => {
+  beforeEach(() => {
+    grants = [];
+    requests = [];
+    reveal.mockReset();
+  });
+
+  it("shows a session only its own project's and organisation's secrets", async () => {
+    const list = await secretAccessService.list('abc');
+    expect(list?.map((item) => item.secret)).toEqual(['cio-read']);
+    expect(list?.[0]?.granted).toBe(false);
+  });
+
+  it('records a request once, however often it is asked', async () => {
+    await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'check a campaign' });
+    await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'check a campaign' });
+    expect(requests).toHaveLength(1);
+    expect((await secretAccessService.pending())[0]).toMatchObject({
+      session_id: 5,
+      secret: 'cio-read',
+      reason: 'check a campaign',
+    });
+  });
+
+  it('will not take a request for a secret outside the project', async () => {
+    const answer = await secretAccessService.ask({ from: 'abc', secret: 'personal', reason: 'x' });
+    expect(answer?.ok).toBe(false);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('gives a grant when allowed, and none when denied', async () => {
+    await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'r' });
+    const denied = await secretAccessService.decide(
+      1,
+      { decision: 'deny', message: 'Not now.' },
+      actor,
+    );
+    expect(denied).toMatchObject({ status: 'denied', told: expect.stringContaining('Not now.') });
+    expect(grants).toHaveLength(0);
+    expect(await secretAccessService.decide(1, { decision: 'allow' }, actor)).toEqual({
+      error: 'That was already answered.',
+    });
+
+    await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'r' });
+    expect(await secretAccessService.decide(2, { decision: 'allow' }, actor)).toMatchObject({
+      status: 'allowed',
+      session_id: 5,
+    });
+    expect(grants).toEqual([{ secret_id: 1, session_id: 5, reason: 'r' }]);
+  });
+
+  it('refuses to run with a secret that was not granted', async () => {
+    reveal.mockResolvedValue({ error: 'no' });
+    const answer = await secretAccessService.run({
+      from: 'abc',
+      secret: 'cio-read',
+      env: 'CIO_KEY',
+      command: 'echo hi',
+    });
+    expect(answer?.ok).toBe(false);
+  });
+
+  it('runs the command with the value and hands back output without it', async () => {
+    reveal.mockResolvedValue({ value: 's3cr3t-value' });
+    const answer = await secretAccessService.run({
+      from: 'abc',
+      secret: 'cio-read',
+      env: 'CIO_KEY',
+      command: 'echo "key is $CIO_KEY"; echo "db=${DATABASE_URL:-unset}"',
+    });
+    expect(answer).toEqual({ ok: true, text: 'key is [secret cio-read]\ndb=unset' });
+    expect(reveal).toHaveBeenCalledWith(
+      1,
+      { session_id: 5, purpose: expect.stringContaining('echo') },
+      expect.anything(),
+    );
+  });
+
+  it('will not carry a secret in a variable the command depends on', async () => {
+    const answer = await secretAccessService.run({
+      from: 'abc',
+      secret: 'cio-read',
+      env: 'PATH',
+      command: 'ls',
+    });
+    expect(answer?.ok).toBe(false);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+});
+
+describe('redact', () => {
+  it('removes every copy', () => {
+    expect(redact('a KEY b KEY', 'KEY', 'n')).toBe('a [secret n] b [secret n]');
+  });
+});

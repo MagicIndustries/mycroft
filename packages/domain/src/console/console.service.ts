@@ -10,6 +10,7 @@ import { authService } from '../auth/auth.service.js';
 import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
+import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { sessionReadService } from '../sessionRead/sessionRead.service.js';
 import { settingService } from '../setting/setting.service.js';
 import { dayStart, readOperatorSettings } from '@app/shared/setting/operatorSettings.js';
@@ -51,12 +52,13 @@ async function recoverNative(): Promise<void> {
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
     await recoverNative();
-    const [sessions, reads, parked, stored, pending] = await Promise.all([
+    const [sessions, reads, parked, stored, pending, access] = await Promise.all([
       agentSessionService.findBoard(),
       sessionReadService.findForUser(actor.id),
       parkedItemService.findOpen(),
       settingService.forUser(actor.id),
       approvalService.findPending(),
+      secretAccessService.pending(),
     ]);
     // Only an approval whose session is still waiting here can be answered here.
     const approvals = new Map(
@@ -69,6 +71,7 @@ export const consoleService = {
       parked,
       dayStart(new Date(), readOperatorSettings(stored)),
       approvals,
+      access,
     );
     return {
       sessions: sessions.map((s) => ({ ...s, seenAt: seen.get(s.id) ?? null })),

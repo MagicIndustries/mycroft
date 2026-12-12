@@ -18,6 +18,9 @@ const tools = [
   { name: 'send_message', description: 'Send a message to another session (by name) or to the orchestrator ("mycroft").', inputSchema: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'] } },
   { name: 'report_result', description: 'Report the result of a task to Mycroft.', inputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] } },
   { name: 'note_progress', description: 'Record in one line where your work stands, for the operator\'s handover. Call it when you finish a piece of work or are about to stop.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  { name: 'list_access', description: 'List the outside credentials (secrets) Mycroft holds for this project, and which of them this session has been granted. Values are never shown.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'request_access', description: 'Ask the operator for a secret this session has not been granted. Give the secret name from list_access and the reason. Ask for the lowest level that does the job. The answer arrives later as a message.', inputSchema: { type: 'object', properties: { secret: { type: 'string' }, reason: { type: 'string' } }, required: ['secret', 'reason'] } },
+  { name: 'run_with_secret', description: 'Have Mycroft run a shell command in this session\'s folder with a granted secret placed in one environment variable. The value is removed from the output. Use this instead of reading credentials from files.', inputSchema: { type: 'object', properties: { secret: { type: 'string' }, env: { type: 'string', description: 'Environment variable name the command reads, in capitals.' }, command: { type: 'string' } }, required: ['secret', 'env', 'command'] } },
   { name: 'list_sessions', description: 'List sessions known to Mycroft.', inputSchema: { type: 'object', properties: {} } },
 ];
 const me = sessionId;
@@ -28,6 +31,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   if (req.params.name === 'send_message') out = a.to === 'mycroft' ? await post('/reports', { kind: 'message', from: me, text: a.text }) : await post('/messages', { to: a.to, from: me, text: a.text });
   else if (req.params.name === 'report_result') out = await post('/reports', { kind: 'result', from: me, text: a.summary });
   else if (req.params.name === 'note_progress') out = await post('/notes', { from: me, text: String(a.text ?? '').slice(0, 500) });
+  else if (req.params.name === 'list_access') out = await post('/access/list', { from: me });
+  else if (req.params.name === 'request_access') out = await post('/access/requests', { from: me, secret: a.secret, reason: String(a.reason ?? '').slice(0, 500) });
+  else if (req.params.name === 'run_with_secret') out = await post('/access/run', { from: me, secret: a.secret, env: a.env, command: a.command });
   else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions', { headers }).then((r) => r.json());
   else throw new Error('unknown tool');
   return { content: [{ type: 'text', text: JSON.stringify(out) }] };

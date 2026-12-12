@@ -62,6 +62,10 @@
     "SecretUse": {
       "api": "control",
       "audit": "append-only"
+    },
+    "AccessRequest": {
+      "api": "control",
+      "audit": "full"
     }
   },
   "apis": {

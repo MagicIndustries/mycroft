@@ -6,6 +6,7 @@ import type {
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { consoleService } from '../console/console.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
+import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { agentSessionControllerBase as base } from './agentSession.controller.base.js';
 import { agentSessionService as service } from './agentSession.service.js';
 
@@ -24,6 +25,13 @@ export const agentSessionController = {
   parkedDone: (id: number, actor: Actor) => consoleService.parkedDone(id, actor),
   decide: (id: number, input: ApprovalDecide, actor: Actor) =>
     consoleService.decide(id, input, actor),
+  /** Answer a session's request for a secret, and tell the session what was decided. */
+  async decideAccess(id: number, input: ApprovalDecide, actor: Actor) {
+    const result = await secretAccessService.decide(id, input, actor);
+    if (!result || 'error' in result) return result;
+    await bridgeService.sendFromOperator(result.session_id, result.told, actor);
+    return { id: result.id, status: result.status };
+  },
   end: (id: number, actor: Actor) => consoleService.end(id, actor),
   archive: (id: number, actor: Actor) => consoleService.archive(id, actor),
   timeline: (id: number, limit: number) => bridgeService.timeline(id, limit),

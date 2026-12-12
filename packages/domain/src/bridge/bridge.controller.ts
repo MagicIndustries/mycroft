@@ -1,9 +1,12 @@
 import type {
+  BridgeAccessAsk,
+  BridgeAccessRun,
   BridgeHookBody,
   BridgeNote,
   BridgeReport,
   BridgeSend,
 } from '@app/shared/bridge/bridge.schemas.js';
+import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { bridgeService as service } from './bridge.service.js';
 
 export const bridgeController = {
@@ -14,4 +17,7 @@ export const bridgeController = {
   note: (input: BridgeNote) => service.note(input),
   hello: (sessionId: string) => service.hello(sessionId),
   sessions: () => service.sessions(),
+  accessList: (from: string) => secretAccessService.list(from),
+  accessAsk: (input: BridgeAccessAsk) => secretAccessService.ask(input),
+  accessRun: (input: BridgeAccessRun) => secretAccessService.run(input),
 };

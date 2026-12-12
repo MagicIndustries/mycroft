@@ -58,3 +58,36 @@ export type BridgeSend = z.infer<typeof BridgeSendSchema>;
 export type BridgeSendResult = z.infer<typeof BridgeSendResultSchema>;
 export type BridgeReport = z.infer<typeof BridgeReportSchema>;
 export type BridgeSession = z.infer<typeof BridgeSessionSchema>;
+
+/** A session asking what outside access it has. */
+export const BridgeAccessListSchema = z.object({ from: z.string().min(1) });
+
+export const BridgeAccessItemSchema = z.object({
+  secret: z.string(),
+  service: z.string(),
+  level: z.string(),
+  environment: z.string(),
+  description: z.string().nullable(),
+  granted: z.boolean(),
+});
+
+/** A session asking for a secret it does not hold. */
+export const BridgeAccessAskSchema = z.object({
+  from: z.string().min(1),
+  secret: z.string().min(1),
+  reason: z.string().min(1).max(500),
+});
+export type BridgeAccessAsk = z.infer<typeof BridgeAccessAskSchema>;
+
+/** A session asking Mycroft to run a command with a secret it has been granted. */
+export const BridgeAccessRunSchema = z.object({
+  from: z.string().min(1),
+  secret: z.string().min(1),
+  /** The environment variable the command reads the value from. */
+  env: z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'An environment variable name in capitals'),
+  command: z.string().min(1),
+});
+export type BridgeAccessRun = z.infer<typeof BridgeAccessRunSchema>;
+
+export const BridgeAccessAnswerSchema = z.object({ ok: z.boolean(), text: z.string() });
+export type BridgeAccessAnswer = z.infer<typeof BridgeAccessAnswerSchema>;
