@@ -6,6 +6,7 @@ import type {
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { consoleService } from '../console/console.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
+import { workRequestsService } from '../workRequests/workRequests.service.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { agentSessionControllerBase as base } from './agentSession.controller.base.js';
 import { agentSessionService as service } from './agentSession.service.js';
@@ -32,6 +33,9 @@ export const agentSessionController = {
     await bridgeService.sendFromOperator(result.session_id, result.told, actor);
     return { id: result.id, status: result.status };
   },
+  /** Answer a held request for work in another project; the asker is told either way. */
+  decideWork: (id: number, input: ApprovalDecide, actor: Actor) =>
+    workRequestsService.decide(id, input, actor),
   end: (id: number, actor: Actor) => consoleService.end(id, actor),
   archive: (id: number, actor: Actor) => consoleService.archive(id, actor),
   timeline: (id: number, limit: number) => bridgeService.timeline(id, limit),

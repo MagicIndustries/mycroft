@@ -142,6 +142,8 @@ export const NeedItemSchema = z.object({
   approval_id: z.number().int().nullable(),
   /** Set when a session has asked for a secret it does not hold. */
   access_id: z.number().int().nullable(),
+  /** Set when a session has asked for work in a project that wants the operator's yes first. */
+  work_id: z.number().int().nullable(),
 });
 export type NeedItem = z.infer<typeof NeedItemSchema>;
 

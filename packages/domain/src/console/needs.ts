@@ -26,6 +26,7 @@ const REASON = {
   session_idle: 'You parked this until the session went idle',
   next_day: 'You parked this for the next day',
   access: 'Asked for access it was not started with',
+  work: 'Asked for work in another project that waits for your yes',
 } as const;
 
 export interface ParkedNote {
@@ -46,6 +47,14 @@ export interface AccessAsk {
   createdAt: Date;
 }
 
+export interface WorkAsk {
+  id: number;
+  session_id: number;
+  project: string;
+  title: string;
+  createdAt: Date;
+}
+
 export function buildNeeds(
   sessions: AgentSession[],
   parked: ParkedNote[],
@@ -55,6 +64,8 @@ export function buildNeeds(
   approvals: ReadonlyMap<number, number> = new Map(),
   /** Requests for a secret that nobody has answered. */
   access: AccessAsk[] = [],
+  /** Requests for work in another project that wait for the operator. */
+  work: WorkAsk[] = [],
 ): NeedItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const needs: NeedItem[] = [];
@@ -71,6 +82,7 @@ export function buildNeeds(
       parked_id: null,
       approval_id: approvals.get(session.id) ?? null,
       access_id: null,
+      work_id: null,
     });
   }
   for (const item of parked) {
@@ -89,6 +101,7 @@ export function buildNeeds(
       parked_id: item.id,
       approval_id: null,
       access_id: null,
+      work_id: null,
     });
   }
   for (const ask of access) {
@@ -105,6 +118,24 @@ export function buildNeeds(
       parked_id: null,
       approval_id: null,
       access_id: ask.id,
+      work_id: null,
+    });
+  }
+  for (const ask of work) {
+    const session = byId.get(ask.session_id);
+    if (!session) continue;
+    needs.push({
+      key: `w${ask.id}`,
+      class: 'waiting',
+      session_id: session.id,
+      title: session.title,
+      reason: REASON.work,
+      detail: `${ask.project}: ${ask.title}`,
+      since: ask.createdAt,
+      parked_id: null,
+      approval_id: null,
+      access_id: null,
+      work_id: ask.id,
     });
   }
   return needs.sort(

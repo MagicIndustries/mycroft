@@ -13,6 +13,7 @@ import { secretContract } from '@app/shared/secret/secret.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
+import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
 export const modulesContract = {
   agentSessions: agentSessionContract,
@@ -29,4 +30,5 @@ export const modulesContract = {
   sessionEvents: sessionEventContract,
   settings: settingContract,
   users: userContract,
+  workRequests: workRequestContract,
 } as const;

@@ -13,6 +13,7 @@ import { secretRoutes } from './modules/secret/secret.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
+import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
 export const moduleRoutes = [
   ...agentSessionRoutes,
@@ -29,4 +30,5 @@ export const moduleRoutes = [
   ...sessionEventRoutes,
   ...settingRoutes,
   ...userRoutes,
+  ...workRequestRoutes,
 ];

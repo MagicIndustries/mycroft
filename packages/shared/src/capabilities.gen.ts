@@ -21,6 +21,7 @@ import { sessionInstructionCapabilities } from './sessionInstruction/sessionInst
 import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
+import { workRequestCapabilities } from './workRequest/workRequest.capabilities.js';
 
 export const capabilityGroups = [
   accessRequestCapabilities.$group,
@@ -44,4 +45,5 @@ export const capabilityGroups = [
   sessionReadCapabilities.$group,
   settingCapabilities.$group,
   userCapabilities.$group,
+  workRequestCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];

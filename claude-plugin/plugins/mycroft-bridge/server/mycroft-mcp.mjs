@@ -23,6 +23,9 @@ const tools = [
   { name: 'run_with_secret', description: 'Have Mycroft run a shell command in this session\'s folder with a granted secret placed in one environment variable. The value is removed from the output. Use this instead of reading credentials from files.', inputSchema: { type: 'object', properties: { secret: { type: 'string' }, env: { type: 'string', description: 'Environment variable name the command reads, in capitals.' }, command: { type: 'string' } }, required: ['secret', 'env', 'command'] } },
   { name: 'list_parts', description: 'List the instruction parts (rules, notes, skills, agent definitions) Mycroft holds for this session, by name. Rules and notes were given at start; skills and agent definitions are read with get_part.', inputSchema: { type: 'object', properties: {} } },
   { name: 'get_part', description: 'Read one instruction part by name, for example a skill before doing the work it covers.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
+  { name: 'list_projects', description: 'List the other projects Mycroft knows, which you can ask work of with request_work.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'request_work', description: 'Ask for work to be done in ANOTHER project (for example a change to a framework or library this project uses). Use this instead of editing another repo or writing a ticket into it. Mycroft has a session of that project do it and sends you the result as a message. Say exactly what is wanted and why, and what you need back (a version, a tag, a commit).', inputSchema: { type: 'object', properties: { project: { type: 'string', description: 'The project name, from list_projects.' }, title: { type: 'string', description: 'One line saying what is wanted.' }, body: { type: 'string', description: 'The full request.' } }, required: ['project', 'title', 'body'] } },
+  { name: 'finish_work', description: 'Only for a session Mycroft started to do a work request: report how it ended, so the session that asked is told.', inputSchema: { type: 'object', properties: { id: { type: 'number' }, result: { type: 'string', description: 'What changed and what the asker should take (version, tag, branch, commit); or why it was not done.' }, failed: { type: 'boolean' } }, required: ['id', 'result'] } },
   { name: 'list_sessions', description: 'List sessions known to Mycroft.', inputSchema: { type: 'object', properties: {} } },
 ];
 const me = sessionId;
@@ -38,6 +41,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   else if (req.params.name === 'run_with_secret') out = await post('/access/run', { from: me, secret: a.secret, env: a.env, command: a.command });
   else if (req.params.name === 'list_parts') out = await post('/parts/list', { from: me });
   else if (req.params.name === 'get_part') { const r = await post('/parts/read', { from: me, name: a.name }); return { content: [{ type: 'text', text: r.text ?? JSON.stringify(r) }] }; }
+  else if (req.params.name === 'list_projects') out = await post('/work/projects', { from: me });
+  else if (req.params.name === 'request_work') out = await post('/work/requests', { from: me, project: a.project, title: String(a.title ?? '').slice(0, 200), body: a.body });
+  else if (req.params.name === 'finish_work') out = await post('/work/finish', { from: me, id: a.id, result: a.result, failed: a.failed === true });
   else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions', { headers }).then((r) => r.json());
   else throw new Error('unknown tool');
   return { content: [{ type: 'text', text: JSON.stringify(out) }] };

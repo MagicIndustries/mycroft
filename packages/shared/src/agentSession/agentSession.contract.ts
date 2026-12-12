@@ -72,6 +72,13 @@ export const agentSessionContract = c.router({
     body: ApprovalDecideSchema,
     responses: { 200: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },
   },
+  decideWork: {
+    method: 'POST',
+    path: '/console/work/:id',
+    pathParams: sessionId,
+    body: ApprovalDecideSchema,
+    responses: { 200: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },
+  },
   decideAccess: {
     method: 'POST',
     path: '/console/access/:id',

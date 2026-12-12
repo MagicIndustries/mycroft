@@ -104,3 +104,25 @@ export const BridgePartItemSchema = z.object({
 });
 export const BridgePartReadSchema = z.object({ from: z.string().min(1), name: z.string().min(1) });
 export type BridgePartRead = z.infer<typeof BridgePartReadSchema>;
+
+/** A session asking for work in another project, and the session doing it reporting back. */
+export const BridgeWorkProjectsSchema = z.object({ from: z.string().min(1) });
+export const BridgeWorkProjectSchema = z.object({
+  project: z.string(),
+  description: z.string().nullable(),
+  needsApproval: z.boolean(),
+});
+export const BridgeWorkAskSchema = z.object({
+  from: z.string().min(1),
+  project: z.string().min(1),
+  title: z.string().min(1).max(200),
+  body: z.string().min(1),
+});
+export type BridgeWorkAsk = z.infer<typeof BridgeWorkAskSchema>;
+export const BridgeWorkFinishSchema = z.object({
+  from: z.string().min(1),
+  id: z.coerce.number().int(),
+  result: z.string().min(1),
+  failed: z.boolean().optional(),
+});
+export type BridgeWorkFinish = z.infer<typeof BridgeWorkFinishSchema>;

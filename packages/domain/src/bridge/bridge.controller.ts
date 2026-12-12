@@ -1,3 +1,5 @@
+import type { BridgeWorkAsk, BridgeWorkFinish } from '@app/shared/bridge/bridge.schemas.js';
+import { workRequestsService } from '../workRequests/workRequests.service.js';
 import { instructionsService } from '../instructions/instructions.service.js';
 import type {
   BridgeAccessAsk,
@@ -18,6 +20,9 @@ export const bridgeController = {
   note: (input: BridgeNote) => service.note(input),
   hello: (sessionId: string) => service.hello(sessionId),
   sessions: () => service.sessions(),
+  workProjects: (from: string) => workRequestsService.projects(from),
+  workAsk: (input: BridgeWorkAsk) => workRequestsService.ask(input),
+  workFinish: (input: BridgeWorkFinish) => workRequestsService.finish(input),
   partsList: (from: string) => instructionsService.list(from),
   partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),
