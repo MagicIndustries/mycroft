@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import {
   SecretDescribeSchema,
   SecretStoreSchema,
@@ -45,7 +45,15 @@ export function SecretForm() {
     const defaults = SecretDescribeSchema.safeParse(existing.data?.body).data;
     return (
       <section className="space-y-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Edit secret</h1>
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight">Edit secret</h1>
+          <p className="text-sm text-muted-foreground">
+            This changes how the secret is described. The stored value is never shown here.{' '}
+            <Link className="underline" to={`/secrets/${id}/rotate`}>
+              Replace the value
+            </Link>
+          </p>
+        </header>
         <SchemaForm<SecretDescribe>
           schema={SecretDescribeSchema}
           entity="Secret"
