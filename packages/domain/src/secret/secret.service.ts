@@ -4,6 +4,7 @@ import { secrets } from '#providers';
 import type { SecretDescribe, SecretStore } from '@app/shared/secret/secret.schemas.js';
 import { secretGrantService } from '../secretGrant/secretGrant.service.js';
 import { secretUseService } from '../secretUse/secretUse.service.js';
+import { secretRepository as repo } from './secret.repository.js';
 import { secretServiceBase as base } from './secret.service.base.js';
 
 // Owned forever — hodor never touches this file.
@@ -28,6 +29,7 @@ export function summaryOf(row: SecretRow) {
 export const secretService = {
   ...base,
   // -- custom domain methods below --
+  findAll: () => repo.findAll(),
 
   /** Hold a new value and record what it is. */
   async store(input: SecretStore, actor: Actor): Promise<SecretRow | SecretProblem> {

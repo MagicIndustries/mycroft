@@ -140,6 +140,8 @@ export const NeedItemSchema = z.object({
   parked_id: z.number().int().nullable(),
   /** Set when the session is waiting on the console to allow or deny something. */
   approval_id: z.number().int().nullable(),
+  /** Set when a session has asked for a secret it does not hold. */
+  access_id: z.number().int().nullable(),
 });
 export type NeedItem = z.infer<typeof NeedItemSchema>;
 

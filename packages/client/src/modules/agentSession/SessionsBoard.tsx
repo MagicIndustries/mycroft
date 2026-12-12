@@ -61,9 +61,21 @@ function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Da
         type: 'error',
       }),
   });
-  const answer = (decision: 'allow' | 'deny') =>
-    item.approval_id !== null &&
-    decide.mutate({ params: { id: item.approval_id }, body: { decision } });
+  const decideAccess = agentSessionApi.decideAccess.useMutation({
+    onError: (error) =>
+      addNotification({
+        message: serverMessage(error, "Couldn't send your answer"),
+        type: 'error',
+      }),
+  });
+  const answering = decide.isPending || decideAccess.isPending;
+  const canAnswer = item.approval_id !== null || item.access_id !== null;
+  const answer = (decision: 'allow' | 'deny') => {
+    if (item.approval_id !== null)
+      decide.mutate({ params: { id: item.approval_id }, body: { decision } });
+    else if (item.access_id !== null)
+      decideAccess.mutate({ params: { id: item.access_id }, body: { decision } });
+  };
   const kind = NEED_CLASS_LABEL[item.class];
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-3">
@@ -93,17 +105,12 @@ function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Da
           </p>
         ) : null}
       </div>
-      {item.approval_id !== null && canApprove ? (
+      {canAnswer && canApprove ? (
         <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-          <Button size="sm" disabled={decide.isPending} onClick={() => answer('allow')}>
+          <Button size="sm" disabled={answering} onClick={() => answer('allow')}>
             Allow
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={decide.isPending}
-            onClick={() => answer('deny')}
-          >
+          <Button variant="outline" size="sm" disabled={answering} onClick={() => answer('deny')}>
             Deny
           </Button>
         </div>
