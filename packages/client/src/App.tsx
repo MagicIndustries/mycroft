@@ -6,7 +6,9 @@ import {
   FolderGit2,
   FolderTree,
   KeyRound,
+  ArrowLeftRight,
   BookText,
+  Cable,
   MessagesSquare,
   ScrollText,
   Settings,
@@ -20,6 +22,8 @@ import { modelOptionCapabilities } from '@app/shared/modelOption/modelOption.cap
 import { projectCapabilities } from '@app/shared/project/project.capabilities.js';
 import { projectFolderCapabilities } from '@app/shared/projectFolder/projectFolder.capabilities.js';
 import { secretCapabilities } from '@app/shared/secret/secret.capabilities.js';
+import { connectionCapabilities } from '@app/shared/connection/connection.capabilities.js';
+import { workRequestCapabilities } from '@app/shared/workRequest/workRequest.capabilities.js';
 import { instructionPartCapabilities } from '@app/shared/instructionPart/instructionPart.capabilities.js';
 import { routeDecisionCapabilities } from '@app/shared/routeDecision/routeDecision.capabilities.js';
 import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabilities.js';
@@ -104,6 +108,20 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: KeyRound,
     cap: secretCapabilities.read,
+  },
+  {
+    to: '/connections',
+    label: 'Connections',
+    group: 'Console',
+    icon: Cable,
+    cap: connectionCapabilities.read,
+  },
+  {
+    to: '/workRequests',
+    label: 'Work requests',
+    group: 'Console',
+    icon: ArrowLeftRight,
+    cap: workRequestCapabilities.read,
   },
   {
     to: '/instructionParts',

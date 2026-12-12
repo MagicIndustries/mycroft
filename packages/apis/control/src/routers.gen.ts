@@ -5,6 +5,7 @@ import { agentSessionRouter } from './routers/agentSession.router.js';
 import { approvalRouter } from './routers/approval.router.js';
 import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
+import { connectionRouter } from './routers/connection.router.js';
 import { instructionPartRouter } from './routers/instructionPart.router.js';
 import { instructionPartVersionRouter } from './routers/instructionPartVersion.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
@@ -29,6 +30,7 @@ export const routers = [
   approvalRouter,
   authRouter,
   busMessageRouter,
+  connectionRouter,
   instructionPartRouter,
   instructionPartVersionRouter,
   modelOptionRouter,

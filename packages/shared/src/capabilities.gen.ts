@@ -4,6 +4,7 @@ import { accessRequestCapabilities } from './accessRequest/accessRequest.capabil
 import { agentSessionCapabilities } from './agentSession/agentSession.capabilities.js';
 import { approvalCapabilities } from './approval/approval.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
+import { connectionCapabilities } from './connection/connection.capabilities.js';
 import { instructionPartCapabilities } from './instructionPart/instructionPart.capabilities.js';
 import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
@@ -28,6 +29,7 @@ export const capabilityGroups = [
   agentSessionCapabilities.$group,
   approvalCapabilities.$group,
   busMessageCapabilities.$group,
+  connectionCapabilities.$group,
   instructionPartCapabilities.$group,
   instructionPartVersionCapabilities.$group,
   machineCapabilities.$group,

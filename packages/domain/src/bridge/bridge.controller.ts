@@ -1,3 +1,4 @@
+import { connectionsService } from '../connections/connections.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { reportText, setupReport } from '../repoType/setupReport.js';
 import type { BridgeWorkAsk, BridgeWorkFinish } from '@app/shared/bridge/bridge.schemas.js';
@@ -31,6 +32,7 @@ export const bridgeController = {
     if (!session) return null;
     return { ok: true, text: reportText(await setupReport(session.cwd), session.cwd) };
   },
+  connections: (from: string) => connectionsService.list(from),
   partsList: (from: string) => instructionsService.list(from),
   partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),

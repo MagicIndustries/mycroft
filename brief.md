@@ -173,6 +173,8 @@ As built on 2026-12-13: alerts go through a provider with switchable channels (`
 
 A connection is Mycroft's record of one outside service an agent may use: what it is, which secret it uses, how it is reached (a CLI, an MCP server, or an API), and which actions are allowed through it. The survey gives the starting list: GitHub, Jira, ClickUp, Heroku, AWS (per organisation), the hub servers over SSH, OpenTofu, Expo/EAS, App Store Connect, Google Play and Firebase, customer.io, Mailchimp, Klaviyo, Sentry, Unity and Unity Cloud, Figma, BrickLink.
 
+As built on 2026-12-13: a connection records the service, how it is reached (a command and the environment variable its credential goes in) and notes on using it. Its credentials are the secrets recorded for the same service. A session sees the connections of its organisation or project with the `list_connections` tool, asks for a credential, and runs the command through `run_with_secret`; command-line tools Mycroft installs live in `~/.mycroft/tools/bin`, which is put first on that command's path. Customer.io and Sentry are recorded. Not built: MCP and API kinds beyond the record, short-lived credentials, a per-connection list of allowed actions, and a project listing its connections one by one.
+
 A project lists the connections it uses. A session gets only the connections of its project, cut down further by the permissions of the agent or the run.
 
 ## Environments

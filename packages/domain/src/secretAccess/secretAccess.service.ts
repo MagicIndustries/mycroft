@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import { alerts } from '#providers';
 import type {
@@ -220,6 +222,8 @@ export const secretAccessService = {
       const value = process.env[key];
       if (value !== undefined) env[key] = value;
     }
+    // Command-line tools Mycroft installed for its connections are found first.
+    env['PATH'] = `${join(homedir(), '.mycroft', 'tools', 'bin')}:${env['PATH'] ?? ''}`;
     const output = redact(
       await shell(input.command, session.cwd, env),
       revealed.value,

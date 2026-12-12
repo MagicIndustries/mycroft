@@ -60,6 +60,12 @@ export const bridgeRouter = defineRouter(bridgeContract, {
     if (!answer) throw new NotFound('session', body.from);
     return { status: 200, body: answer };
   },
+  connections: async ({ body, request }) => {
+    requireNode(request);
+    const answer = await controller.connections(body.from);
+    if (!answer) throw new NotFound('session', body.from);
+    return { status: 200, body: answer };
+  },
   repoSetup: async ({ body, request }) => {
     requireNode(request);
     const answer = await controller.repoSetup(body.from);
