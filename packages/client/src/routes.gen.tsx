@@ -8,6 +8,7 @@ import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
 import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.routes.js';
+import { secretRoutes } from './modules/secret/secret.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
@@ -22,6 +23,7 @@ export const moduleRoutes = [
   ...projectFolderRoutes,
   ...roleRoutes,
   ...routeDecisionRoutes,
+  ...secretRoutes,
   ...sessionEventRoutes,
   ...settingRoutes,
   ...userRoutes,

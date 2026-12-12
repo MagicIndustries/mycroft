@@ -49,6 +49,19 @@
     "Approval": {
       "api": "control",
       "audit": "full"
+    },
+    "Secret": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "SecretGrant": {
+      "api": "control",
+      "audit": "full"
+    },
+    "SecretUse": {
+      "api": "control",
+      "audit": "append-only"
     }
   },
   "apis": {

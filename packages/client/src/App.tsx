@@ -5,6 +5,7 @@ import {
   Cpu,
   FolderGit2,
   FolderTree,
+  KeyRound,
   MessagesSquare,
   ScrollText,
   Settings,
@@ -17,6 +18,7 @@ import { agentSessionCapabilities } from '@app/shared/agentSession/agentSession.
 import { modelOptionCapabilities } from '@app/shared/modelOption/modelOption.capabilities.js';
 import { projectCapabilities } from '@app/shared/project/project.capabilities.js';
 import { projectFolderCapabilities } from '@app/shared/projectFolder/projectFolder.capabilities.js';
+import { secretCapabilities } from '@app/shared/secret/secret.capabilities.js';
 import { routeDecisionCapabilities } from '@app/shared/routeDecision/routeDecision.capabilities.js';
 import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabilities.js';
 import { roleCapabilities } from '@app/shared/role/role.capabilities.js';
@@ -93,6 +95,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Cpu,
     cap: modelOptionCapabilities.read,
+  },
+  {
+    to: '/secrets',
+    label: 'Secrets',
+    group: 'Console',
+    icon: KeyRound,
+    cap: secretCapabilities.read,
   },
   { to: '/settings', label: 'Your settings', group: 'Console', icon: Settings },
   {

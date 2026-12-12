@@ -1,0 +1,98 @@
+import { useNavigate, useParams } from 'react-router';
+import {
+  SecretDescribeSchema,
+  SecretStoreSchema,
+  type SecretDescribe,
+  type SecretStore,
+} from '@app/shared/secret/secret.schemas.js';
+import { PasswordField } from '../../form/PasswordField.js';
+import { SchemaForm } from '../../ui/SchemaForm.js';
+import { secretApi } from './secret.api.js';
+
+// A new secret is described and given its value once (/secrets/new). Editing
+// (/secrets/:id/edit) changes only the description: the value is never sent
+// back to this screen, and is changed by rotating it.
+
+const HELP = {
+  name: 'What you will call it, for example "customerio-read". Each name is used once.',
+  service: 'The outside service it is for, for example "customer.io" or "heroku".',
+  level: 'How much it can do there. Sessions are given read unless they need more.',
+  environment: 'The one environment it works against, or "any".',
+  organisation: 'Whose it is.',
+  project_id: 'Leave empty for a secret that several projects share.',
+  description: 'What it is allowed to do, and where it was made.',
+  value: 'Stored sealed. It is not shown again after you save.',
+};
+
+export function SecretForm() {
+  const navigate = useNavigate();
+  const { id } = useParams();
+  const isEdit = id !== undefined;
+
+  const existing = secretApi.get.useQuery({
+    queryKey: ['secret', Number(id)],
+    queryData: { params: { id: Number(id) } },
+    enabled: isEdit,
+  });
+
+  const done = (saved: { body: { id: number } }) => void navigate(`/secrets/${saved.body.id}`);
+  const create = secretApi.create.useMutation({ onSuccess: done });
+  const update = secretApi.update.useMutation({ onSuccess: done });
+
+  if (isEdit) {
+    if (existing.isPending) return <p>Loading…</p>;
+    const defaults = SecretDescribeSchema.safeParse(existing.data?.body).data;
+    return (
+      <section className="space-y-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Edit secret</h1>
+        <SchemaForm<SecretDescribe>
+          schema={SecretDescribeSchema}
+          entity="Secret"
+          submitLabel="Save changes"
+          submitting={update.isPending}
+          error={update.isError}
+          serverError={update.error}
+          help={HELP}
+          {...(defaults ? { defaultValues: defaults } : {})}
+          onSubmit={(body) => update.mutate({ params: { id: Number(id) }, body })}
+        />
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">New secret</h1>
+        <p className="text-sm text-muted-foreground">
+          A credential Mycroft holds for an outside service. Make one for each level of access the
+          service lets you create, so a session can be given the least that does its job.
+        </p>
+      </header>
+      <SchemaForm<SecretStore>
+        schema={SecretStoreSchema}
+        entity="Secret"
+        submitLabel="Store secret"
+        submitting={create.isPending}
+        error={create.isError}
+        serverError={create.error}
+        help={HELP}
+        defaultValues={{ level: 'read', environment: 'any' }}
+        overrides={{
+          value: (binding) => (
+            <PasswordField
+              label="Value"
+              required
+              help={HELP.value}
+              value={String(binding.value ?? '')}
+              onChange={binding.onChange}
+              onBlur={binding.onBlur}
+              {...(binding.error ? { error: binding.error } : {})}
+            />
+          ),
+        }}
+        onSubmit={(body) => create.mutate({ body })}
+      />
+    </section>
+  );
+}

@@ -10,6 +10,9 @@ import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabilities.js';
+import { secretCapabilities } from './secret/secret.capabilities.js';
+import { secretGrantCapabilities } from './secretGrant/secretGrant.capabilities.js';
+import { secretUseCapabilities } from './secretUse/secretUse.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
 import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
@@ -26,6 +29,9 @@ export const capabilityGroups = [
   projectFolderCapabilities.$group,
   roleCapabilities.$group,
   routeDecisionCapabilities.$group,
+  secretCapabilities.$group,
+  secretGrantCapabilities.$group,
+  secretUseCapabilities.$group,
   sessionEventCapabilities.$group,
   sessionReadCapabilities.$group,
   settingCapabilities.$group,

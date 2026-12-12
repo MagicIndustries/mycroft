@@ -10,6 +10,9 @@ import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
 import { roleRouter } from './routers/role.router.js';
 import { routeDecisionRouter } from './routers/routeDecision.router.js';
+import { secretRouter } from './routers/secret.router.js';
+import { secretGrantRouter } from './routers/secretGrant.router.js';
+import { secretUseRouter } from './routers/secretUse.router.js';
 import { sessionEventRouter } from './routers/sessionEvent.router.js';
 import { sessionReadRouter } from './routers/sessionRead.router.js';
 import { settingRouter } from './routers/setting.router.js';
@@ -26,6 +29,9 @@ export const routers = [
   projectFolderRouter,
   roleRouter,
   routeDecisionRouter,
+  secretRouter,
+  secretGrantRouter,
+  secretUseRouter,
   sessionEventRouter,
   sessionReadRouter,
   settingRouter,

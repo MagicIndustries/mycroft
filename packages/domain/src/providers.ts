@@ -1,4 +1,7 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createMail, createStorage, env } from '@hodor/core';
+import { createSecrets, instanceKey } from './secret/secretsProvider.js';
 
 /**
  * The composition root for provider seams (spec §3.1): services import
@@ -54,3 +57,21 @@ export const mail = createMail(
         }
       : { default: 'memory', adapters: { memory: { driver: 'memory' } } },
 );
+
+// Where secret values are held. Mycroft keeps each secret's record itself and
+// asks an adapter only for the value, so adapters can be added here (Infisical
+// and Vaultwarden are planned) and a secret moved between them. The built-in
+// adapter seals values under this instance's key: MYCROFT_SECRETS_KEY when
+// set, otherwise a key file made on first use.
+export const secrets = createSecrets({
+  default: env.str('MYCROFT_SECRETS_ADAPTER', 'builtin'),
+  adapters: {
+    builtin: {
+      driver: 'builtin',
+      key: instanceKey({
+        fromEnv: process.env['MYCROFT_SECRETS_KEY'],
+        file: env.str('MYCROFT_SECRETS_KEY_FILE', join(homedir(), '.mycroft', 'secrets.key')),
+      }),
+    },
+  },
+});
