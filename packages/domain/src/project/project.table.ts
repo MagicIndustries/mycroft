@@ -19,6 +19,9 @@ export const project = pgTable('project', {
   requestsNeedApproval: boolean('requests_need_approval').notNull().default(true),
   // Whether the operator is told of requests made of this project and of how they end.
   alertsOnRequests: boolean('alerts_on_requests').notNull().default(true),
+  // Whether the operator is told when this project's repo gains commits on its
+  // main branch or a new tag (see repoChanges/).
+  alertsOnChanges: boolean('alerts_on_changes').notNull().default(false),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

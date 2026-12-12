@@ -12,6 +12,7 @@ import { modelOptionRouter } from './routers/modelOption.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
+import { repoRefRouter } from './routers/repoRef.router.js';
 import { roleRouter } from './routers/role.router.js';
 import { routeDecisionRouter } from './routers/routeDecision.router.js';
 import { secretRouter } from './routers/secret.router.js';
@@ -37,6 +38,7 @@ export const routers = [
   parkedItemRouter,
   projectRouter,
   projectFolderRouter,
+  repoRefRouter,
   roleRouter,
   routeDecisionRouter,
   secretRouter,
