@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BRIDGE_DELIVERY } from '../bridge/bridge.constants.js';
+import { SESSION_PERMISSIONS } from './agentSession.constants.js';
 import { PARKED_ITEM_STATUS, PARKED_ITEM_TRIGGER } from '../parkedItem/parkedItem.constants.js';
 import {
   AgentSessionSchemaBase,
@@ -86,6 +87,8 @@ export const SessionStartSchema = z.object({
   task: z.string().min(1).max(200).optional(),
   /** 'auto', 'default', or the name of a model in the catalogue. */
   model: z.string().min(1).max(80),
+  /** Absent means 'inherit'. Only Claude Code sessions have permissions to ask for. */
+  permissions: z.enum(SESSION_PERMISSIONS).optional(),
   body: z.string().min(1),
 });
 export type SessionStart = z.infer<typeof SessionStartSchema>;
@@ -135,6 +138,8 @@ export const NeedItemSchema = z.object({
   since: z.coerce.date(),
   /** Set for a parked item, so it can be marked done. */
   parked_id: z.number().int().nullable(),
+  /** Set when the session is waiting on the console to allow or deny something. */
+  approval_id: z.number().int().nullable(),
 });
 export type NeedItem = z.infer<typeof NeedItemSchema>;
 
@@ -156,3 +161,15 @@ export const SessionParkSchema = z.object({
   trigger: z.enum(PARKED_ITEM_TRIGGER),
 });
 export type SessionPark = z.infer<typeof SessionParkSchema>;
+
+/** The operator's answer to something a session asked permission to do. */
+export const ApprovalDecideSchema = z.object({
+  decision: z.enum(['allow', 'deny']),
+  /** Told to the session when it is denied. */
+  message: z.string().max(500).optional(),
+});
+export type ApprovalDecide = z.infer<typeof ApprovalDecideSchema>;
+export const ApprovalDecidedSchema = z.object({
+  id: z.number().int(),
+  status: z.string(),
+});

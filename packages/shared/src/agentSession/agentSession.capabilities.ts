@@ -19,5 +19,6 @@ export const agentSessionCapabilities = defineCapabilities('agent-session', {
     start: 'Start a new session in a project',
     end: 'End a session or take an ended one off the board',
     park: 'Park a note on a session to come back to',
+    approve: 'Allow or deny what a session asks permission to do',
   },
 });

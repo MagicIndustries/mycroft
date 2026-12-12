@@ -8,6 +8,7 @@ import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
 import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.contract.js';
+import { secretContract } from '@app/shared/secret/secret.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
@@ -22,6 +23,7 @@ export const modulesContract = {
   projectFolders: projectFolderContract,
   roles: roleContract,
   routeDecisions: routeDecisionContract,
+  secrets: secretContract,
   sessionEvents: sessionEventContract,
   settings: settingContract,
   users: userContract,

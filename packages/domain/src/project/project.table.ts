@@ -6,6 +6,9 @@ export const project = pgTable('project', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
   name: text('name').notNull(),
   description: text('description'),
+  // Whose work it is, in the owner's words ("emagineer", "Magic Industries").
+  // It marks the line between company work and personal work.
+  organisation: text('organisation'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

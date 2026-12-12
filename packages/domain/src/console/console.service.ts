@@ -1,6 +1,11 @@
 import { createSystemActor, type Actor } from '@hodor/core';
-import type { Board, SessionPark } from '@app/shared/agentSession/agentSession.schemas.js';
+import type {
+  ApprovalDecide,
+  Board,
+  SessionPark,
+} from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { approvalService } from '../approval/approval.service.js';
 import { authService } from '../auth/auth.service.js';
 import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
@@ -46,15 +51,25 @@ async function recoverNative(): Promise<void> {
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
     await recoverNative();
-    const [sessions, reads, parked, stored] = await Promise.all([
+    const [sessions, reads, parked, stored, pending] = await Promise.all([
       agentSessionService.findBoard(),
       sessionReadService.findForUser(actor.id),
       parkedItemService.findOpen(),
       settingService.forUser(actor.id),
+      approvalService.findPending(),
     ]);
+    // Only an approval whose session is still waiting here can be answered here.
+    const approvals = new Map(
+      pending.filter((a) => approvalService.isHeld(a.id)).map((a) => [a.session_id, a.id]),
+    );
     const seen = new Map(reads.map((r) => [r.session_id, r.seenAt]));
 
-    const needs = buildNeeds(sessions, parked, dayStart(new Date(), readOperatorSettings(stored)));
+    const needs = buildNeeds(
+      sessions,
+      parked,
+      dayStart(new Date(), readOperatorSettings(stored)),
+      approvals,
+    );
     return {
       sessions: sessions.map((s) => ({ ...s, seenAt: seen.get(s.id) ?? null })),
       needs,
@@ -87,6 +102,22 @@ export const consoleService = {
     const item = await parkedItemService.update(id, { status: 'done' }, actor);
     if (item) await agentSessionService.announce(item.session_id);
     return item;
+  },
+
+  /** Answer what a session asked permission to do. Null when there is no such approval. */
+  async decide(id: number, input: ApprovalDecide, actor: Actor) {
+    const result = await approvalService.decide(
+      id,
+      { decision: input.decision, message: input.message ?? null },
+      actor,
+    );
+    if (!result || 'error' in result) return result;
+    await agentSessionService.update(
+      result.session_id,
+      { needs: 'nothing', needsNote: null, state: 'working' },
+      actor,
+    );
+    return { id: result.id, status: result.status };
   },
 
   /** End a session: stop its process where there is one, and mark it ended. */

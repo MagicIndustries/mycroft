@@ -37,6 +37,9 @@ export const agentSession = pgTable('agent_session', {
   project_id: integer('project_id').references(() => project.id, { onDelete: 'restrict' }),
   task: text('task'),
   model: text('model'),
+  // How it was started to treat permissions; null leaves it to Claude Code's
+  // own setting. Kept so a restart puts the session back in the same mode.
+  permissionMode: text('permission_mode'),
   // Handover: where the work stands and what it wants from the operator,
   // collated when a turn ends. `note` is the session's own line; `handover`
   // holds the facts gathered without asking a model.

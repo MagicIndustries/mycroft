@@ -6,6 +6,8 @@ import { agentSessionContractBase } from './agentSession.contract.base.js';
 import {
   AgentSessionSchema,
   BoardSchema,
+  ApprovalDecideSchema,
+  ApprovalDecidedSchema,
   SessionParkSchema,
   SessionSeenResultSchema,
   SessionSendResultSchema,
@@ -62,6 +64,13 @@ export const agentSessionContract = c.router({
     pathParams: sessionId,
     body: c.noBody(),
     responses: { 200: ParkedItemSchema, 404: errorBody },
+  },
+  decide: {
+    method: 'POST',
+    path: '/console/approvals/:id',
+    pathParams: sessionId,
+    body: ApprovalDecideSchema,
+    responses: { 200: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },
   },
   end: {
     method: 'POST',

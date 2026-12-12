@@ -48,11 +48,12 @@ export const agentSessionService = {
     data: Pick<
       AgentSessionCreate,
       'externalId' | 'title' | 'cwd' | 'kind' | 'launch' | 'state' | 'project_id' | 'task' | 'model'
-    >,
+    > & { permissionMode?: string | null },
     actor: Actor,
   ) {
     return this.create(
       {
+        permissionMode: null,
         ...data,
         machine_id: null,
         lastMessage: null,

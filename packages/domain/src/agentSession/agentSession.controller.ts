@@ -1,5 +1,9 @@
 import type { Actor } from '@hodor/core';
-import type { SessionPark, SessionStart } from '@app/shared/agentSession/agentSession.schemas.js';
+import type {
+  ApprovalDecide,
+  SessionPark,
+  SessionStart,
+} from '@app/shared/agentSession/agentSession.schemas.js';
 import { consoleService } from '../console/console.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { agentSessionControllerBase as base } from './agentSession.controller.base.js';
@@ -18,6 +22,8 @@ export const agentSessionController = {
   seen: (id: number, actor: Actor) => consoleService.seen(id, actor),
   park: (id: number, input: SessionPark, actor: Actor) => consoleService.park(id, input, actor),
   parkedDone: (id: number, actor: Actor) => consoleService.parkedDone(id, actor),
+  decide: (id: number, input: ApprovalDecide, actor: Actor) =>
+    consoleService.decide(id, input, actor),
   end: (id: number, actor: Actor) => consoleService.end(id, actor),
   archive: (id: number, actor: Actor) => consoleService.archive(id, actor),
   timeline: (id: number, limit: number) => bridgeService.timeline(id, limit),

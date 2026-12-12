@@ -37,7 +37,14 @@ export const claudeCode = {
   },
 
   /** Start a new background session in a folder, on the bus. */
-  async start(input: { cwd: string; title: string; prompt: string; model?: string }) {
+  async start(input: {
+    cwd: string;
+    title: string;
+    prompt: string;
+    model?: string;
+    /** Claude Code's --permission-mode; absent leaves it to Claude Code's own setting. */
+    permissionMode?: string;
+  }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
     const settings = process.env['MYCROFT_CLAUDE_SETTINGS'];
@@ -50,6 +57,7 @@ export const claudeCode = {
           '--name',
           input.title,
           ...(input.model ? ['--model', input.model] : []),
+          ...(input.permissionMode ? ['--permission-mode', input.permissionMode] : []),
           '--plugin-dir',
           pluginDir,
           ...(settings ? ['--settings', settings] : []),
@@ -70,7 +78,13 @@ export const claudeCode = {
    * Restart an idle background session with a new prompt. Claude Code gives the
    * resumed session a NEW session id, so the caller matches it back up by name.
    */
-  async resume(input: { externalId: string; cwd: string; title: string; prompt: string }) {
+  async resume(input: {
+    externalId: string;
+    cwd: string;
+    title: string;
+    prompt: string;
+    permissionMode?: string;
+  }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
     try {
@@ -86,6 +100,7 @@ export const claudeCode = {
           input.prompt,
           '--name',
           input.title,
+          ...(input.permissionMode ? ['--permission-mode', input.permissionMode] : []),
           '--plugin-dir',
           pluginDir,
         ],
