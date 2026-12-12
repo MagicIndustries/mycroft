@@ -45,10 +45,10 @@ import { secretService, summaryOf } from './secret.service.js';
 const actor = { id: 42, can: () => true };
 const input = {
   name: 'customerio-read',
-  service: 'customer.io',
+  service_id: 1,
   level: 'read' as const,
-  environment: 'any' as const,
-  organisation: 'emagineer',
+  environment_id: null,
+  organisation_id: 1,
   project_id: null,
   description: null,
   value: 'key-one',

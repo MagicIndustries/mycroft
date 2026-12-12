@@ -6,9 +6,11 @@ import { approvalRouter } from './routers/approval.router.js';
 import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
 import { connectionRouter } from './routers/connection.router.js';
+import { environmentRouter } from './routers/environment.router.js';
 import { instructionPartRouter } from './routers/instructionPart.router.js';
 import { instructionPartVersionRouter } from './routers/instructionPartVersion.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
+import { organisationRouter } from './routers/organisation.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
@@ -18,6 +20,7 @@ import { routeDecisionRouter } from './routers/routeDecision.router.js';
 import { secretRouter } from './routers/secret.router.js';
 import { secretGrantRouter } from './routers/secretGrant.router.js';
 import { secretUseRouter } from './routers/secretUse.router.js';
+import { serviceRouter } from './routers/service.router.js';
 import { sessionEventRouter } from './routers/sessionEvent.router.js';
 import { sessionInstructionRouter } from './routers/sessionInstruction.router.js';
 import { sessionReadRouter } from './routers/sessionRead.router.js';
@@ -32,9 +35,11 @@ export const routers = [
   authRouter,
   busMessageRouter,
   connectionRouter,
+  environmentRouter,
   instructionPartRouter,
   instructionPartVersionRouter,
   modelOptionRouter,
+  organisationRouter,
   parkedItemRouter,
   projectRouter,
   projectFolderRouter,
@@ -44,6 +49,7 @@ export const routers = [
   secretRouter,
   secretGrantRouter,
   secretUseRouter,
+  serviceRouter,
   sessionEventRouter,
   sessionInstructionRouter,
   sessionReadRouter,

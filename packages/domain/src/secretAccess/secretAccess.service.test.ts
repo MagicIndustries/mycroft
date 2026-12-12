@@ -5,34 +5,34 @@ const secretRows = [
   {
     id: 1,
     name: 'cio-read',
-    service: 'customer.io',
+    service_id: 1,
     level: 'read',
-    environment: 'any',
+    environment_id: null,
     description: null,
     project_id: null,
-    organisation: 'emagineer',
+    organisation_id: 1,
     retiredAt: null,
   },
   {
     id: 2,
     name: 'personal',
-    service: 'x',
+    service_id: 2,
     level: 'read',
-    environment: 'any',
+    environment_id: null,
     description: null,
     project_id: null,
-    organisation: 'Magic Industries',
+    organisation_id: 2,
     retiredAt: null,
   },
   {
     id: 3,
     name: 'other-project',
-    service: 'x',
+    service_id: 2,
     level: 'read',
-    environment: 'any',
+    environment_id: null,
     description: null,
     project_id: 9,
-    organisation: null,
+    organisation_id: null,
     retiredAt: null,
   },
 ];
@@ -56,8 +56,26 @@ vi.mock('../auth/auth.service.js', () => ({
   authService: { seedSystem: vi.fn(async () => ({ user_id: 1 })) },
 }));
 vi.mock('../project/project.service.js', () => ({
-  projectService: { findById: vi.fn(async () => ({ id: 1, organisation: 'emagineer' })) },
+  projectService: { findById: vi.fn(async () => ({ id: 1, organisation_id: 1 })) },
   retiredAt: null,
+}));
+vi.mock('../service/service.service.js', () => ({
+  serviceService: {
+    names: vi.fn(
+      async () =>
+        new Map([
+          [1, 'customer.io'],
+          [2, 'x'],
+        ]),
+    ),
+    nameOf: vi.fn(async (id: number) => (id === 1 ? 'customer.io' : 'x')),
+  },
+}));
+vi.mock('../environment/environment.service.js', () => ({
+  environmentService: {
+    names: vi.fn(async () => new Map<number, string>()),
+    nameOf: vi.fn(async () => null),
+  },
 }));
 vi.mock('../secret/secret.service.js', () => ({
   secretService: {

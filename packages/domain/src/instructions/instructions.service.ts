@@ -2,6 +2,7 @@ import { createSystemActor, type Actor } from '@hodor/core';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { instructionPartService } from '../instructionPart/instructionPart.service.js';
+import { organisationService } from '../organisation/organisation.service.js';
 import { projectService } from '../project/project.service.js';
 import { probeFolder } from '../repoType/folderProbe.js';
 import { detectRepoTypes } from '../repoType/repoType.js';
@@ -32,7 +33,7 @@ async function contextOf(session: Session): Promise<SessionContext | null> {
   const project = await projectService.findById(session.project_id);
   if (!project?.assemblesInstructions) return null;
   return {
-    organisation: project.organisation,
+    organisation: await organisationService.nameOf(project.organisation_id),
     repoTypes: detectRepoTypes(probeFolder(session.cwd)),
     project_id: project.id,
   };
@@ -47,7 +48,7 @@ export const instructionsService = {
     const project = await projectService.findById(project_id);
     if (!project?.assemblesInstructions) return '';
     const context = {
-      organisation: project.organisation,
+      organisation: await organisationService.nameOf(project.organisation_id),
       repoTypes: detectRepoTypes(probeFolder(cwd)),
       project_id: project.id,
     };

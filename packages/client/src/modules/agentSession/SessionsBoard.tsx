@@ -9,6 +9,7 @@ import type { Project } from '@app/shared/project/project.schemas.js';
 import { Button } from '../../components/ui/button.js';
 import { cn } from '../../lib/utils.js';
 import type { BoardDensity } from '@app/shared/setting/operatorSettings.js';
+import { useRecordNames } from '../../records/RecordPicker.js';
 import { tsr } from '../../tsr.js';
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
@@ -208,6 +209,7 @@ function SessionCard({
 }
 
 export function SessionsBoard() {
+  const organisationName = useRecordNames('organisation');
   const navigate = useNavigate();
   const canStart = useCan(caps.start);
   const now = useNow();
@@ -235,7 +237,7 @@ export function SessionsBoard() {
     sessions.some((s) => nameOf(s) === name),
   );
   const organisationOf = (name: string) =>
-    projects.find((p) => p.name === name)?.organisation ?? null;
+    organisationName(projects.find((p) => p.name === name)?.organisation_id) || null;
   const running = sessions.filter((s) => s.state !== 'ended');
   const changed = running.filter(isNew);
 

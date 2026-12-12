@@ -3,14 +3,17 @@ import { agentSessionContract } from '@app/shared/agentSession/agentSession.cont
 import { authContract } from '@app/shared/auth/auth.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { connectionContract } from '@app/shared/connection/connection.contract.js';
+import { environmentContract } from '@app/shared/environment/environment.contract.js';
 import { instructionPartContract } from '@app/shared/instructionPart/instructionPart.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
+import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
 import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.contract.js';
 import { secretContract } from '@app/shared/secret/secret.contract.js';
+import { serviceContract } from '@app/shared/service/service.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
@@ -21,14 +24,17 @@ export const modulesContract = {
   auth: authContract,
   busMessages: busMessageContract,
   connections: connectionContract,
+  environments: environmentContract,
   instructionParts: instructionPartContract,
   modelOptions: modelOptionContract,
+  organisations: organisationContract,
   parkedItems: parkedItemContract,
   projects: projectContract,
   projectFolders: projectFolderContract,
   roles: roleContract,
   routeDecisions: routeDecisionContract,
   secrets: secretContract,
+  services: serviceContract,
   sessionEvents: sessionEventContract,
   settings: settingContract,
   users: userContract,

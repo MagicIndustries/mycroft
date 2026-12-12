@@ -4,6 +4,7 @@ import {
   ProjectFolderUpdateSchema,
   type ProjectFolderCreate,
 } from '@app/shared/projectFolder/projectFolder.schemas.js';
+import { recordFields } from '../../records/RecordPicker.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { projectFolderApi } from './projectFolder.api.js';
 
@@ -75,6 +76,7 @@ export function ProjectFolderForm() {
         submitting={pending}
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}
+        overrides={recordFields(['project_id'], {}, ['project_id'])}
         {...(defaults ? { defaultValues: defaults } : {})}
         onSubmit={(body) => {
           if (isEdit) update.mutate({ params: { id: Number(id) }, body });

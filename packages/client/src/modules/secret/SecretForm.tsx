@@ -6,6 +6,7 @@ import {
   type SecretStore,
 } from '@app/shared/secret/secret.schemas.js';
 import { SecretValueField } from './SecretValueField.js';
+import { recordFields } from '../../records/RecordPicker.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { secretApi } from './secret.api.js';
 
@@ -15,15 +16,21 @@ import { secretApi } from './secret.api.js';
 
 const HELP = {
   name: 'What you will call it, for example "customerio-read". Each name is used once.',
-  service: 'The outside service it is for, for example "customer.io" or "heroku".',
+  service_id: 'The outside service it is for.',
   level: 'How much it can do there. Sessions are given read unless they need more.',
-  environment: 'The one environment it works against, or "any".',
-  organisation: 'Whose it is.',
+  environment_id: 'The one environment it works against. Leave empty for any.',
+  organisation_id: 'Whose it is. Only that organisation’s projects may be given it.',
   project_id: 'Leave empty for a secret that several projects share.',
   description: 'What it is allowed to do, and where it was made.',
   value:
     'Stored sealed. It is not shown again after you save. Load a key or certificate from its file.',
 };
+
+const RECORDS = recordFields(
+  ['service_id', 'environment_id', 'organisation_id', 'project_id'],
+  HELP,
+  ['service_id'],
+);
 
 export function SecretForm() {
   const navigate = useNavigate();
@@ -62,6 +69,7 @@ export function SecretForm() {
           error={update.isError}
           serverError={update.error}
           help={HELP}
+          overrides={RECORDS}
           {...(defaults ? { defaultValues: defaults } : {})}
           onSubmit={(body) => update.mutate({ params: { id: Number(id) }, body })}
         />
@@ -86,8 +94,9 @@ export function SecretForm() {
         error={create.isError}
         serverError={create.error}
         help={HELP}
-        defaultValues={{ level: 'read', environment: 'any' }}
+        defaultValues={{ level: 'read' }}
         overrides={{
+          ...RECORDS,
           value: (binding) => (
             <SecretValueField
               label="Value"

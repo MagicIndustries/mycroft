@@ -4,6 +4,7 @@ import {
   InstructionPartUpdateSchema,
   type InstructionPartCreate,
 } from '@app/shared/instructionPart/instructionPart.schemas.js';
+import { recordFields } from '../../records/RecordPicker.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { instructionPartApi } from './instructionPart.api.js';
 
@@ -92,6 +93,7 @@ export function InstructionPartForm() {
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}
         help={HELP}
+        overrides={recordFields(['project_id'], HELP)}
         {...(defaults ? { defaultValues: defaults } : {})}
         onSubmit={(body) => {
           if (isEdit) update.mutate({ params: { id: Number(id) }, body });

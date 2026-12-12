@@ -4,6 +4,3 @@
 
 export const SECRET_LEVEL = ['read', 'write', 'admin'] as const;
 export type SecretLevel = (typeof SECRET_LEVEL)[number];
-
-export const SECRET_ENVIRONMENT = ['any', 'local', 'test', 'staging', 'production'] as const;
-export type SecretEnvironment = (typeof SECRET_ENVIRONMENT)[number];

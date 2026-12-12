@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate, useParams, Link } from 'react-router';
+import { isRecordField, RecordName, recordFieldLabel } from '../../records/RecordPicker.js';
 import {
   WorkRequestSchema,
   type WorkRequest,
@@ -37,6 +38,7 @@ const HIDDEN_FIELDS = ['id', 'createdAt', 'updatedAt', 'deletedAt', 'createdBy',
 
 function fieldValue(field: Field, value: unknown): ReactNode {
   if (value === null || value === undefined) return <Empty />;
+  if (isRecordField(field.name)) return <RecordName field={field.name} id={Number(value)} />;
   if (field.name === 'fromSession_id') {
     return <Link to={`/agentSessions/${String(value)}`}>{String(value)}</Link>;
   }
@@ -94,7 +96,10 @@ export function WorkRequestView() {
       <Section title="Details">
         <ViewFieldGrid>
           {fields.map((field) => (
-            <ViewField key={field.name} label={field.label}>
+            <ViewField
+              key={field.name}
+              label={isRecordField(field.name) ? recordFieldLabel(field.name) : field.label}
+            >
               {fieldValue(field, record[field.name])}
             </ViewField>
           ))}

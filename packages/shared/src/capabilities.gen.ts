@@ -5,10 +5,12 @@ import { agentSessionCapabilities } from './agentSession/agentSession.capabiliti
 import { approvalCapabilities } from './approval/approval.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { connectionCapabilities } from './connection/connection.capabilities.js';
+import { environmentCapabilities } from './environment/environment.capabilities.js';
 import { instructionPartCapabilities } from './instructionPart/instructionPart.capabilities.js';
 import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
+import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
@@ -18,6 +20,7 @@ import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabil
 import { secretCapabilities } from './secret/secret.capabilities.js';
 import { secretGrantCapabilities } from './secretGrant/secretGrant.capabilities.js';
 import { secretUseCapabilities } from './secretUse/secretUse.capabilities.js';
+import { serviceCapabilities } from './service/service.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
 import { sessionInstructionCapabilities } from './sessionInstruction/sessionInstruction.capabilities.js';
 import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
@@ -31,10 +34,12 @@ export const capabilityGroups = [
   approvalCapabilities.$group,
   busMessageCapabilities.$group,
   connectionCapabilities.$group,
+  environmentCapabilities.$group,
   instructionPartCapabilities.$group,
   instructionPartVersionCapabilities.$group,
   machineCapabilities.$group,
   modelOptionCapabilities.$group,
+  organisationCapabilities.$group,
   parkedItemCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
@@ -44,6 +49,7 @@ export const capabilityGroups = [
   secretCapabilities.$group,
   secretGrantCapabilities.$group,
   secretUseCapabilities.$group,
+  serviceCapabilities.$group,
   sessionEventCapabilities.$group,
   sessionInstructionCapabilities.$group,
   sessionReadCapabilities.$group,

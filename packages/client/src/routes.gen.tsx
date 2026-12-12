@@ -3,14 +3,17 @@ import { agentSessionRoutes } from './modules/agentSession/agentSession.routes.j
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { connectionRoutes } from './modules/connection/connection.routes.js';
+import { environmentRoutes } from './modules/environment/environment.routes.js';
 import { instructionPartRoutes } from './modules/instructionPart/instructionPart.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
+import { organisationRoutes } from './modules/organisation/organisation.routes.js';
 import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
 import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.routes.js';
 import { secretRoutes } from './modules/secret/secret.routes.js';
+import { serviceRoutes } from './modules/service/service.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
@@ -21,14 +24,17 @@ export const moduleRoutes = [
   ...authRoutes,
   ...busMessageRoutes,
   ...connectionRoutes,
+  ...environmentRoutes,
   ...instructionPartRoutes,
   ...modelOptionRoutes,
+  ...organisationRoutes,
   ...parkedItemRoutes,
   ...projectRoutes,
   ...projectFolderRoutes,
   ...roleRoutes,
   ...routeDecisionRoutes,
   ...secretRoutes,
+  ...serviceRoutes,
   ...sessionEventRoutes,
   ...settingRoutes,
   ...userRoutes,

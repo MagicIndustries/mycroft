@@ -4,6 +4,7 @@ import {
   ProjectUpdateSchema,
   type ProjectCreate,
 } from '@app/shared/project/project.schemas.js';
+import { recordFields } from '../../records/RecordPicker.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { projectApi } from './project.api.js';
 
@@ -33,8 +34,8 @@ function draftFrom(
 }
 
 const HELP = {
-  organisation:
-    'Whose work it is, for example "emagineer". Secrets, connections and rules marked for an organisation go only to its projects.',
+  organisation_id:
+    'Whose work it is. Secrets, connections and rules marked for an organisation go only to its projects.',
   assemblesInstructions:
     'Give this project’s sessions their rules from Mycroft’s instruction parts when they start. Leave off while the rules are still in the repo’s own files, or sessions get them twice.',
   requestsNeedApproval:
@@ -89,6 +90,7 @@ export function ProjectForm() {
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}
         help={HELP}
+        overrides={recordFields(['organisation_id'], HELP)}
         {...(defaults ? { defaultValues: defaults } : {})}
         onSubmit={(body) => {
           if (isEdit) update.mutate({ params: { id: Number(id) }, body });
