@@ -91,3 +91,16 @@ export type BridgeAccessRun = z.infer<typeof BridgeAccessRunSchema>;
 
 export const BridgeAccessAnswerSchema = z.object({ ok: z.boolean(), text: z.string() });
 export type BridgeAccessAnswer = z.infer<typeof BridgeAccessAnswerSchema>;
+
+/** A session asking which instruction parts it can read, and for one of them. */
+export const BridgePartsListSchema = z.object({ from: z.string().min(1) });
+export const BridgePartItemSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  kind: z.string(),
+  layer: z.string(),
+  summary: z.string().nullable(),
+  version: z.number().int(),
+});
+export const BridgePartReadSchema = z.object({ from: z.string().min(1), name: z.string().min(1) });
+export type BridgePartRead = z.infer<typeof BridgePartReadSchema>;

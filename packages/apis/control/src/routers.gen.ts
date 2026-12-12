@@ -5,6 +5,8 @@ import { agentSessionRouter } from './routers/agentSession.router.js';
 import { approvalRouter } from './routers/approval.router.js';
 import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
+import { instructionPartRouter } from './routers/instructionPart.router.js';
+import { instructionPartVersionRouter } from './routers/instructionPartVersion.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { projectRouter } from './routers/project.router.js';
@@ -15,6 +17,7 @@ import { secretRouter } from './routers/secret.router.js';
 import { secretGrantRouter } from './routers/secretGrant.router.js';
 import { secretUseRouter } from './routers/secretUse.router.js';
 import { sessionEventRouter } from './routers/sessionEvent.router.js';
+import { sessionInstructionRouter } from './routers/sessionInstruction.router.js';
 import { sessionReadRouter } from './routers/sessionRead.router.js';
 import { settingRouter } from './routers/setting.router.js';
 import { userRouter } from './routers/user.router.js';
@@ -25,6 +28,8 @@ export const routers = [
   approvalRouter,
   authRouter,
   busMessageRouter,
+  instructionPartRouter,
+  instructionPartVersionRouter,
   modelOptionRouter,
   parkedItemRouter,
   projectRouter,
@@ -35,6 +40,7 @@ export const routers = [
   secretGrantRouter,
   secretUseRouter,
   sessionEventRouter,
+  sessionInstructionRouter,
   sessionReadRouter,
   settingRouter,
   userRouter,

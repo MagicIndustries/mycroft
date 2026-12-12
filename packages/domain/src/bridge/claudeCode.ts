@@ -44,6 +44,8 @@ export const claudeCode = {
     model?: string;
     /** Claude Code's --permission-mode; absent leaves it to Claude Code's own setting. */
     permissionMode?: string;
+    /** A file of rules to work under, added to the end of Claude Code's own system prompt. */
+    rulesFile?: string;
   }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
@@ -58,6 +60,7 @@ export const claudeCode = {
           input.title,
           ...(input.model ? ['--model', input.model] : []),
           ...(input.permissionMode ? ['--permission-mode', input.permissionMode] : []),
+          ...(input.rulesFile ? ['--append-system-prompt-file', input.rulesFile] : []),
           '--plugin-dir',
           pluginDir,
           ...(settings ? ['--settings', settings] : []),
@@ -84,6 +87,7 @@ export const claudeCode = {
     title: string;
     prompt: string;
     permissionMode?: string;
+    rulesFile?: string;
   }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
@@ -101,6 +105,7 @@ export const claudeCode = {
           '--name',
           input.title,
           ...(input.permissionMode ? ['--permission-mode', input.permissionMode] : []),
+          ...(input.rulesFile ? ['--append-system-prompt-file', input.rulesFile] : []),
           '--plugin-dir',
           pluginDir,
         ],

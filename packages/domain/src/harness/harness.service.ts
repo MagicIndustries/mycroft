@@ -24,6 +24,8 @@ export interface HarnessRun {
   model: string;
   /** Project name and task, for the model's instructions. */
   project?: string;
+  /** The rules Mycroft holds for this session's project, assembled; empty when there are none. */
+  rules?: string;
   bus: Bus;
   /** Mail that arrived for the session while it worked; null when there is none. */
   takeMail(): Promise<string | null>;
@@ -46,6 +48,7 @@ const instructions = (run: HarnessRun) =>
     `Your working folder is ${run.session.cwd}. File paths you give to tools are relative to it, and you cannot reach outside it.`,
     'You can list folders, read files and write files. You cannot run commands or tests: if the work needs that, say so in your answer instead of guessing at the result.',
     'Look at the files before you answer a question about them. When you are done, answer in plain words: what you did or found, and anything left undone.',
+    run.rules ? `\n${run.rules}` : '',
   ]
     .filter(Boolean)
     .join('\n');

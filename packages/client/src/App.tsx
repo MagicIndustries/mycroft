@@ -6,6 +6,7 @@ import {
   FolderGit2,
   FolderTree,
   KeyRound,
+  BookText,
   MessagesSquare,
   ScrollText,
   Settings,
@@ -19,6 +20,7 @@ import { modelOptionCapabilities } from '@app/shared/modelOption/modelOption.cap
 import { projectCapabilities } from '@app/shared/project/project.capabilities.js';
 import { projectFolderCapabilities } from '@app/shared/projectFolder/projectFolder.capabilities.js';
 import { secretCapabilities } from '@app/shared/secret/secret.capabilities.js';
+import { instructionPartCapabilities } from '@app/shared/instructionPart/instructionPart.capabilities.js';
 import { routeDecisionCapabilities } from '@app/shared/routeDecision/routeDecision.capabilities.js';
 import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabilities.js';
 import { roleCapabilities } from '@app/shared/role/role.capabilities.js';
@@ -102,6 +104,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: KeyRound,
     cap: secretCapabilities.read,
+  },
+  {
+    to: '/instructionParts',
+    label: 'Instructions',
+    group: 'Console',
+    icon: BookText,
+    cap: instructionPartCapabilities.read,
   },
   { to: '/settings', label: 'Your settings', group: 'Console', icon: Settings },
   {

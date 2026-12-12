@@ -198,7 +198,22 @@ Skills, hooks, MCP servers and permission rules are parts in the same way. A ses
 
 The repos are then cleaned: `CLAUDE.md`, `AGENTS.md`, `CONTEXT.md`, `docs/agents/`, `.claude/skills`, hooks and local allow lists are taken into Mycroft as parts (after removing duplicates and one-off entries) and removed from the repo. What stays in a repo is what people and build tools need whether or not an agent is present: the README, how to build and test, and the code's own documentation. For anyone working in a repo without Mycroft, Mycroft can write out the assembled rules as a file marked as generated.
 
-How each harness takes the assembled parts is still to be settled. Mycroft's own harness simply builds its prompt from them. For Claude Code sessions the options are start-up flags, the bridge plugin's session-start hook, and a plugin folder made for the session; which of these carries skills and hooks reliably has to be tested, not assumed.
+How each harness takes the assembled parts, as built and tested on 2026-12-13:
+
+- Mycroft's own harness adds them to the prompt it builds.
+- A Claude Code session that Mycroft starts or restarts is given them in a file added to the end of its system prompt (`--append-system-prompt-file`), written under `~/.mycroft/rules/`, outside any repo. A test session answered correctly from a rule given this way.
+- The bridge plugin's session-start hook does not carry them: about 20,000 characters sent that way reached the model cut off after roughly the first 10,000. The hook is kept only for sessions Mycroft did not start: short rules go in full, and longer ones are replaced by an instruction to read them through the `list_parts` and `get_part` tools.
+- Skills and agent definitions are listed by name and read with `get_part`. They are not yet installed as Claude Code's own skills or sub-agents, and a skill's other files (scripts, references) are not taken. Hooks, MCP servers and permission rules are not parts yet.
+
+A project is switched to this with its `assemblesInstructions` setting, which stays off while the rules are still in the repo's own files, so that a session is not given them twice.
+
+## Work that crosses repos
+
+On styx a session that needed a change in another repo wrote a ticket into that repo, the owner then switched sessions to have it picked up, and the answer came back as another ticket. Mycroft carries this itself.
+
+A work request is a record: which session asked, for which project, what is wanted and why, its state, and the result. Mycroft routes it to a session of the target project (starting one if none is running), and when that work is done the result goes back to the session that asked, which carries on. A session never edits another project's repo to get this done.
+
+Each project has a policy for requests made of it: done on request, or held for the operator's permission first. Each project also has an alert setting: whether the operator is told of requests made of it, and of changes made to it (for example a new release of hodor or hodor-registry). Both are part of the wider logging and telemetry configuration, by project and by repo.
 
 ## Repo set-up recipes
 
@@ -216,7 +231,8 @@ A node reports the toolchains it has (which Unity editors, Xcode, the Android SD
 2. Escalation records and alerts.
 3. Parts and their assembly for a session; project kits seeded from styx; the repos cleaned.
 4. Repo set-up recipes, starting with the types in use.
-5. Connections, starting with the ones the current work depends on: GitHub, the hub servers, Heroku, AWS, EAS. New scoped credentials are made per `docs/access/`.
-6. Environments and production approvals.
-7. Node capabilities and devices.
-8. The Infisical and Vaultwarden adapters, when the homelab is back.
+5. Work requests between projects, with each project's policy and alert setting.
+6. Connections, starting with the ones the current work depends on: GitHub, the hub servers, Heroku, AWS, EAS. New scoped credentials are made per `docs/access/`.
+7. Environments and production approvals.
+8. Node capabilities and devices.
+9. The Infisical and Vaultwarden adapters, when the homelab is back.

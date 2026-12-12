@@ -7,6 +7,7 @@ export const ProjectSchemaBase = z.object({
   name: z.string(),
   description: z.string().nullable(),
   organisation: z.string().nullable(),
+  assemblesInstructions: z.boolean().default(false),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

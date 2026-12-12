@@ -10,6 +10,9 @@ import {
   BridgeAccessAskSchema,
   BridgeAccessItemSchema,
   BridgeAccessListSchema,
+  BridgePartItemSchema,
+  BridgePartReadSchema,
+  BridgePartsListSchema,
   BridgeAccessRunSchema,
   BridgeReportResultSchema,
   BridgeReportSchema,
@@ -69,6 +72,18 @@ export const bridgeContract = c.router({
     method: 'POST',
     path: '/bridge/access/run',
     body: BridgeAccessRunSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  partsList: {
+    method: 'POST',
+    path: '/bridge/parts/list',
+    body: BridgePartsListSchema,
+    responses: { 200: z.array(BridgePartItemSchema), 401: errorBody, 404: errorBody },
+  },
+  partRead: {
+    method: 'POST',
+    path: '/bridge/parts/read',
+    body: BridgePartReadSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
   sessions: {

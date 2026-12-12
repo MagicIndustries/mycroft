@@ -1,3 +1,4 @@
+import { instructionsService } from '../instructions/instructions.service.js';
 import type {
   BridgeAccessAsk,
   BridgeAccessRun,
@@ -17,6 +18,8 @@ export const bridgeController = {
   note: (input: BridgeNote) => service.note(input),
   hello: (sessionId: string) => service.hello(sessionId),
   sessions: () => service.sessions(),
+  partsList: (from: string) => instructionsService.list(from),
+  partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),
   accessAsk: (input: BridgeAccessAsk) => secretAccessService.ask(input),
   accessRun: (input: BridgeAccessRun) => secretAccessService.run(input),
