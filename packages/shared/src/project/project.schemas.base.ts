@@ -10,6 +10,7 @@ export const ProjectSchemaBase = z.object({
   assemblesInstructions: z.boolean().default(false),
   requestsNeedApproval: z.boolean().default(true),
   alertsOnRequests: z.boolean().default(true),
+  alertsOnChanges: z.boolean().default(false),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 // are used is decided in #providers. Sending never throws: a channel that is
 // down must not stop the work that raised the alert.
 
-export const ALERT_KINDS = ['access', 'work', 'permission'] as const;
+export const ALERT_KINDS = ['access', 'work', 'permission', 'change'] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export interface Alert {

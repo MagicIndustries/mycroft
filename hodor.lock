@@ -89,6 +89,10 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "RepoRef": {
+      "api": "control",
+      "audit": "timestamps"
     }
   },
   "apis": {

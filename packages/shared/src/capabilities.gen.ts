@@ -12,6 +12,7 @@ import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
+import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabilities.js';
 import { secretCapabilities } from './secret/secret.capabilities.js';
@@ -37,6 +38,7 @@ export const capabilityGroups = [
   parkedItemCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
+  repoRefCapabilities.$group,
   roleCapabilities.$group,
   routeDecisionCapabilities.$group,
   secretCapabilities.$group,
