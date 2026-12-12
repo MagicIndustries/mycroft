@@ -15,13 +15,20 @@ import { connectionApi } from './connection.api.js';
 interface ConnectionRow {
   id: number;
   name: string;
+  service: string;
+  kind: string;
+  command: string | null;
+  organisation: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 const columns: Column<ConnectionRow>[] = [
-  { key: 'id', header: 'ID', sortable: true },
   { key: 'name', header: 'Name', sortable: true },
+  { key: 'service', header: 'Service' },
+  { key: 'kind', header: 'Reached by' },
+  { key: 'command', header: 'Command' },
+  { key: 'organisation', header: 'Organisation' },
   // -- more columns here --
   {
     key: 'createdAt',
@@ -39,7 +46,7 @@ const columns: Column<ConnectionRow>[] = [
 
 const COPY = {
   delete: {
-    title: 'Delete this record?',
+    title: 'Delete this connection?',
     message: 'This removes the record for good. It cannot be undone.',
     label: 'Delete',
   },

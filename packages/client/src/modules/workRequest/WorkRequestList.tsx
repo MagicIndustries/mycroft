@@ -15,13 +15,22 @@ import { workRequestApi } from './workRequest.api.js';
 interface WorkRequestRow {
   id: number;
   title: string;
+  state: string;
+  result: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 const columns: Column<WorkRequestRow>[] = [
   { key: 'id', header: 'ID', sortable: true },
-  { key: 'title', header: 'Title', sortable: true },
+  { key: 'title', header: 'What was asked', sortable: true },
+  { key: 'state', header: 'State' },
+  {
+    key: 'result',
+    header: 'Result',
+    render: (r) =>
+      r.result && r.result.length > 90 ? `${r.result.slice(0, 90)}…` : (r.result ?? ''),
+  },
   // -- more columns here --
   {
     key: 'createdAt',
@@ -39,7 +48,7 @@ const columns: Column<WorkRequestRow>[] = [
 
 const COPY = {
   delete: {
-    title: 'Delete this record?',
+    title: 'Delete this request?',
     message: 'This removes the record for good. It cannot be undone.',
     label: 'Delete',
   },
@@ -77,19 +86,15 @@ export function WorkRequestList() {
     addNotification({ message: serverMessage(error, fallback), type: 'error' });
   };
   const remove = workRequestApi.remove.useMutation({
-    onSuccess: saved('WorkRequest deleted'),
+    onSuccess: saved('Request deleted'),
     onError: failed("Couldn't delete work request"),
   });
 
   const open = (row: WorkRequestRow) => void navigate(`/workRequests/${row.id}`);
-  const edit = (row: WorkRequestRow) => void navigate(`/workRequests/${row.id}/edit`);
-  const duplicate = (row: WorkRequestRow) => void navigate(`/workRequests/new?from=${row.id}`);
 
   const actions = (): RowAction<WorkRequestRow>[] => {
     return [
       { label: 'View', onSelect: open },
-      { label: 'Edit', onSelect: edit },
-      { label: 'Duplicate', onSelect: duplicate },
       {
         label: 'Delete',
         destructive: true,
@@ -100,7 +105,7 @@ export function WorkRequestList() {
 
   return (
     <AdminListScreen<WorkRequestRow>
-      title="WorkRequests"
+      title="Work requests"
       columns={columns}
       rows={list.data?.body.items as WorkRequestRow[] | undefined}
       total={list.data?.body.total ?? 0}
@@ -109,8 +114,6 @@ export function WorkRequestList() {
       onPage={setPage}
       isPending={list.isPending}
       isError={list.isError}
-      onAdd={() => void navigate('/workRequests/new')}
-      addLabel="New workRequest"
       onSearch={(value) => {
         setQ(value);
         setPage(1);

@@ -67,12 +67,12 @@ export function ConnectionForm() {
   return (
     <section className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">
-        {isEdit ? 'Edit connection' : 'New Connection'}
+        {isEdit ? 'Edit connection' : 'New connection'}
       </h1>
       <SchemaForm<ConnectionCreate>
         schema={ConnectionCreateSchema}
         entity="Connection"
-        submitLabel={isEdit ? 'Save changes' : 'Create connection'}
+        submitLabel={isEdit ? 'Save changes' : 'Add connection'}
         submitting={pending}
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}

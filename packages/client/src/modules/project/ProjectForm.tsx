@@ -32,6 +32,18 @@ function draftFrom(
   return draft as Partial<ProjectCreate>;
 }
 
+const HELP = {
+  organisation:
+    'Whose work it is, for example "emagineer". Secrets, connections and rules marked for an organisation go only to its projects.',
+  assemblesInstructions:
+    'Give this project’s sessions their rules from Mycroft’s instruction parts when they start. Leave off while the rules are still in the repo’s own files, or sessions get them twice.',
+  requestsNeedApproval:
+    'When another project’s session asks for work here, hold the request for your yes. Off means it is done on request.',
+  alertsOnRequests: 'Tell you when work is asked of this project, and when it ends.',
+  alertsOnChanges:
+    'Tell you when this project’s repo gains commits on its main branch or a new tag.',
+};
+
 export function ProjectForm() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -76,6 +88,7 @@ export function ProjectForm() {
         submitting={pending}
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}
+        help={HELP}
         {...(defaults ? { defaultValues: defaults } : {})}
         onSubmit={(body) => {
           if (isEdit) update.mutate({ params: { id: Number(id) }, body });

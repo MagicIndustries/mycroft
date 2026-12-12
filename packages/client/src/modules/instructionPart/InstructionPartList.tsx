@@ -89,7 +89,7 @@ export function InstructionPartList() {
     addNotification({ message: serverMessage(error, fallback), type: 'error' });
   };
   const remove = instructionPartApi.remove.useMutation({
-    onSuccess: saved('InstructionPart deleted'),
+    onSuccess: saved('Part deleted'),
     onError: failed("Couldn't delete instruction part"),
   });
 
@@ -113,7 +113,7 @@ export function InstructionPartList() {
 
   return (
     <AdminListScreen<InstructionPartRow>
-      title="InstructionParts"
+      title="Instructions"
       columns={columns}
       rows={list.data?.body.items as InstructionPartRow[] | undefined}
       total={list.data?.body.total ?? 0}
@@ -123,7 +123,7 @@ export function InstructionPartList() {
       isPending={list.isPending}
       isError={list.isError}
       onAdd={() => void navigate('/instructionParts/new')}
-      addLabel="New instructionPart"
+      addLabel="New part"
       onSearch={(value) => {
         setQ(value);
         setPage(1);
