@@ -119,3 +119,104 @@ I want Mycroft to manage multiple forms of data storage, indexing, and retrieval
 Should be able to have something check current documentation, and if it finds newer docs than what's in its training download the docs if possible or point to them if not, and ensure that going forward any agent or model looking for the same info knows to go there first before doing their own search or relying on their trained data. This is particularly important for things like interacting with APIs, app stores, third party platforms etc, or for providing instructions.
 
 
+# Operations: secrets, connections, environments and project kits
+
+Added 2026-12-11 from a survey of how the emagineer repos were set up for agents on styx. The aim is that a session started by Mycroft can do everything a session on styx could do (reach Sentry, the app stores and customer.io, deploy the legacy webservices to Heroku, run Unity builds, control the core test and production servers) without that ability living in one laptop's dotfiles.
+
+## What styx has today
+
+Each of these is real and in use; none of it is managed.
+
+- **Agent setup per repo.** `CLAUDE.md`, `AGENTS.md`, `CONTEXT.md`, `docs/agents/`, between 16 and 42 skills in `.claude/skills`, sub-agent definitions (emagineerRN), hooks (emagineer-unity-client runs six), plugins, and MCP servers (Unity, Figma, Mobbin, GitNexus, Blender, Expo).
+- **Permission rules per repo,** as allow lists in `.claude/settings.local.json`: 18 in core, 75 in webservices, 181 in RN. These are where the real powers sit. Core may `ssh` to the hub servers, run `tofu apply` and `git push origin main:prod`. Webservices may use `heroku`, `aws s3` and `psql`. RN may use `eas`, `adb`, `xcodebuild` and `xcrun`.
+- **Credentials in files.** Service keys in `.env` files (OpenAI, Gemini, Jira, ClickUp, BrickLink, customer.io, Mailchimp, Klaviyo, S3, SES, a GitHub App key). AWS profiles for emagineer and Magic Industries. SSH keys for the hub's production and test servers, Lab1 and a Unity staging deploy key. A Heroku login in `.netrc`. Apple signing certificates, provisioning profiles and an App Store Connect key. Firebase and Google service-account files.
+- **Toolchains.** `heroku`, `aws`, `gh`, `eas`, `expo`, `psql`, `xcodebuild`, `tofu`, `docker`, `kubectl`, and three Unity editor versions.
+
+Sentry and Unity Cloud were reached with credentials in `.env` files (`SENTRY_DSN`; `UNITY_BUILD_API_KEY_ID` and `UNITY_BUILD_API_SECRET`), and the agents called those services directly. A DSN only lets an app send events, so reading Sentry issues needs a separate token.
+
+## Secrets
+
+Each Mycroft instance has its own secrets store. Mycroft's and Klik's never share one, and a secret never crosses from one instance to the other.
+
+- A secret is a named value or a file (a key, a certificate, a service-account file), held encrypted, and belonging to an organisation and optionally a project and an environment.
+- A session never holds a secret it was not granted. A grant says which secret, for which project or run, and for how long.
+- Wherever possible the model never sees the value. Mycroft's own command wrapper uses the secret on the session's behalf (it runs the deploy, makes the API call) and gives back the result. Where a tool must have it, the value is placed in that one process's environment for that one run, on the node, and removed afterwards.
+- No `.env` file is kept in a repository folder. A node asks for what a run needs when the run starts.
+- Every use is recorded: which secret, which session, which command, when.
+- The store is part of what syncs to ursa for offline work, and stays encrypted in the copy.
+
+### Secrets provider
+
+Where the values are kept is switchable, in the usual Hodor way: one secrets provider, several adapters, chosen in configuration and never at the call site.
+
+- Mycroft always keeps the record of a secret itself: its name, what it is for, its scope, its access level, who was granted it and every use. The adapter is asked only to store, fetch and delete a value by a reference.
+- Adapters planned: a built-in one (values encrypted in Mycroft's own database), Infisical, and Vaultwarden. The homelab that runs Infisical and Vaultwarden is offline, so the built-in adapter comes first and the others are added when there is something to test them against.
+- Each secret records which adapter holds it, so an instance can use more than one at once, and a secret can be moved from one adapter to another without anything that uses it changing.
+- An adapter says what it can do beyond the basics (keep versions, rotate, issue short-lived values), and Mycroft uses those where they exist.
+
+### Access levels and least privilege
+
+Mycroft holds more than one credential for a service where the service allows it: for example a read-only customer.io key, and one or more keys that can write, each as narrow as the service can make it. `docs/access/` records, per service, which levels the service really supports and how each credential is made.
+
+- A secret has a level: read, write (there may be several kinds of write), or admin.
+- A session is handed the lowest level that does the job. Read is the default. A kit may grant more for a project; an agent template or a single run may be given less.
+- Access is given when a session, sandbox or node is started, from its project's kit, or later on request.
+- Where a service can issue short-lived credentials (AWS roles, GitHub App tokens), Mycroft holds the long-lived one and gives sessions only short-lived ones.
+
+### Escalation
+
+A request for more than a session was started with is an escalation: a higher level of a secret, a connection its project does not have, a production environment, or a permission outside its kit. Every escalation is recorded (who asked, for what, the reason given, what was decided and by whom) and raises an alert to the operator, whether it is then allowed, denied, or allowed automatically by a rule. A session that keeps asking is shown as such.
+
+## Connections
+
+A connection is Mycroft's record of one outside service an agent may use: what it is, which secret it uses, how it is reached (a CLI, an MCP server, or an API), and which actions are allowed through it. The survey gives the starting list: GitHub, Jira, ClickUp, Heroku, AWS (per organisation), the hub servers over SSH, OpenTofu, Expo/EAS, App Store Connect, Google Play and Firebase, customer.io, Mailchimp, Klaviyo, Sentry, Unity and Unity Cloud, Figma, BrickLink.
+
+A project lists the connections it uses. A session gets only the connections of its project, cut down further by the permissions of the agent or the run.
+
+## Environments
+
+The usual ladder is: local development; a test server; staging, which mirrors production and is kept unchanged while user acceptance tests run (staging is optional); then production. A project declares which of these it has and, for each, what deploying or operating it means: the command or pipeline, the connection it goes through, and who or what may run it. Anything that changes production always asks, through the same approvals queue as a session's permission requests, whatever mode the session is in. Staging refuses changes while it is marked as frozen for acceptance tests. Secrets and connections are scoped to an environment, so a session working on the test server holds nothing that reaches production.
+
+## Project kits
+
+The agent docs, skills, sub-agent definitions, hooks, MCP servers and permission rules a project needs are kept by Mycroft as that project's kit, in versions, and applied to whichever node or sandbox a session lands on. The setup on styx is the seed for each kit, after a clean-up: the allow lists there grew one approval at a time and include one-off commands, and several skills are duplicated across repos.
+
+A kit is where fine-grained permissions live: a kit grants a session what it may do, and an agent template or a single run may be given less.
+
+### Instructions are assembled, not kept in the repo
+
+The rules an agent works under are held in Mycroft as separate parts, each with versions, and put together for each session when it starts:
+
+1. the instance's own rules (how any agent here behaves);
+2. the organisation's rules (emagineer, Magic Industries);
+3. the rules for the type of repo (a Hodor app's constitution, a Unity project, an Expo app);
+4. the project's rules and domain notes;
+5. the role or agent template (reviewer, implementer, release);
+6. anything added for this one run.
+
+Skills, hooks, MCP servers and permission rules are parts in the same way. A session is given the assembled result through its harness at start, and can ask Mycroft for a further part (a skill, a rule) while it runs; nothing is written into the repo for this. Mycroft records which version of each part a session ran with.
+
+The repos are then cleaned: `CLAUDE.md`, `AGENTS.md`, `CONTEXT.md`, `docs/agents/`, `.claude/skills`, hooks and local allow lists are taken into Mycroft as parts (after removing duplicates and one-off entries) and removed from the repo. What stays in a repo is what people and build tools need whether or not an agent is present: the README, how to build and test, and the code's own documentation. For anyone working in a repo without Mycroft, Mycroft can write out the assembled rules as a file marked as generated.
+
+How each harness takes the assembled parts is still to be settled. Mycroft's own harness simply builds its prompt from them. For Claude Code sessions the options are start-up flags, the bridge plugin's session-start hook, and a plugin folder made for the session; which of these carries skills and hooks reliably has to be tested, not assumed.
+
+## Repo set-up recipes
+
+Mycroft knows how to make a checkout runnable. It recognises the type of a repo from its files (`package.json` and its lockfile, `src-tauri/`, `Gemfile`, `ProjectSettings/`, `app.json` with Expo, `pyproject.toml`, Gradle files), and each type has one set-up routine: which toolchain and version, how to install dependencies, which services to start, which secrets to ask for, and how to check that it worked. A project's kit holds only its exceptions. `docs/repo-setup.md` is the survey of the current repos that the recipes start from.
+
+A recipe needs things of a node (a Rust toolchain for Tauri, a Unity editor version, Xcode), which is matched against the node's reported capabilities below.
+
+## Node capabilities
+
+A node reports the toolchains it has (which Unity editors, Xcode, the Android SDK, Blender, a GPU) and the devices attached to it. The router only sends work to a node that has what the work needs, so a Unity build goes to a node with the right editor version.
+
+## Order of work
+
+1. The secrets provider with the built-in adapter, the record of each secret with its level and scope, grants, and the usage log.
+2. Escalation records and alerts.
+3. Parts and their assembly for a session; project kits seeded from styx; the repos cleaned.
+4. Repo set-up recipes, starting with the types in use.
+5. Connections, starting with the ones the current work depends on: GitHub, the hub servers, Heroku, AWS, EAS. New scoped credentials are made per `docs/access/`.
+6. Environments and production approvals.
+7. Node capabilities and devices.
+8. The Infisical and Vaultwarden adapters, when the homelab is back.
