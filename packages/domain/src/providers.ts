@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createMail, createStorage, env } from '@hodor/core';
+import { createAlerts } from './alert/alertsProvider.js';
 import { createSecrets, instanceKey } from './secret/secretsProvider.js';
 
 /**
@@ -74,4 +75,21 @@ export const secrets = createSecrets({
       }),
     },
   },
+});
+
+// How the operator is told that something wants them when they are not looking
+// at the console. MYCROFT_ALERTS is a comma-separated list of channels: "log"
+// (the server's output) and "macos" (a notification on this Mac). The default
+// is both on a Mac. Neither reaches a phone; a channel that does is still to
+// be added here.
+export const alerts = createAlerts({
+  channels: env
+    // Under test nothing is sent anywhere unless a test asks for it.
+    .str(
+      'MYCROFT_ALERTS',
+      process.env['VITEST'] ? '' : process.platform === 'darwin' ? 'log,macos' : 'log',
+    )
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean),
 });

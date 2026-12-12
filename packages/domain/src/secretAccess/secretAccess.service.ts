@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createSystemActor, type Actor } from '@hodor/core';
+import { alerts } from '#providers';
 import type {
   BridgeAccessAnswer,
   BridgeAccessAsk,
@@ -124,6 +125,11 @@ export const secretAccessService = {
         },
         await systemActor(),
       );
+      await alerts.send({
+        kind: 'access',
+        title: `${session.title} asks for ${secret.name}`,
+        body: `${secret.service}, ${secret.level}, ${secret.environment}. Its reason: ${input.reason}`,
+      });
       await agentSessionService.announce(session.id);
     }
     return {

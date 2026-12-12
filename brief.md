@@ -167,6 +167,8 @@ Mycroft holds more than one credential for a service where the service allows it
 
 A request for more than a session was started with is an escalation: a higher level of a secret, a connection its project does not have, a production environment, or a permission outside its kit. Every escalation is recorded (who asked, for what, the reason given, what was decided and by whom) and raises an alert to the operator, whether it is then allowed, denied, or allowed automatically by a rule. A session that keeps asking is shown as such.
 
+As built on 2026-12-13: alerts go through a provider with switchable channels (`MYCROFT_ALERTS`). Two channels exist, the server's log and a notification on the Mac Mycroft runs on; neither reaches a phone. Alerts are raised when a session asks for a secret, when a session asks another project for work and when that work ends (unless the target project has alerts turned off), and when a background session is blocked on a permission. Still to do: a channel that reaches a phone, a record of each alert sent, and showing a session that keeps asking.
+
 ## Connections
 
 A connection is Mycroft's record of one outside service an agent may use: what it is, which secret it uses, how it is reached (a CLI, an MCP server, or an API), and which actions are allowed through it. The survey gives the starting list: GitHub, Jira, ClickUp, Heroku, AWS (per organisation), the hub servers over SSH, OpenTofu, Expo/EAS, App Store Connect, Google Play and Firebase, customer.io, Mailchimp, Klaviyo, Sentry, Unity and Unity Cloud, Figma, BrickLink.
