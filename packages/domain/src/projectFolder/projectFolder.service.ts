@@ -8,6 +8,7 @@ export const projectFolderService = {
   ...base,
   // -- custom domain methods below --
   findForProject: (projectId: number) => repo.findForProject(projectId),
+  findAll: () => repo.findAll(),
 
   /** The folder a path is in or under: the deepest one, when folders nest. */
   async findContaining(path: string) {
