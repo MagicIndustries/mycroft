@@ -10,6 +10,8 @@ import { authService } from '../auth/auth.service.js';
 import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
+import { projectService } from '../project/project.service.js';
+import { workRequestService } from '../workRequest/workRequest.service.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { sessionReadService } from '../sessionRead/sessionRead.service.js';
 import { settingService } from '../setting/setting.service.js';
@@ -52,14 +54,30 @@ async function recoverNative(): Promise<void> {
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
     await recoverNative();
-    const [sessions, reads, parked, stored, pending, access] = await Promise.all([
+    const [sessions, reads, parked, stored, pending, access, held, projects] = await Promise.all([
       agentSessionService.findBoard(),
       sessionReadService.findForUser(actor.id),
       parkedItemService.findOpen(),
       settingService.forUser(actor.id),
       approvalService.findPending(),
       secretAccessService.pending(),
+      workRequestService.findHeld(),
+      projectService.findAll(),
     ]);
+    const projectName = new Map(projects.map((p) => [p.id, p.name]));
+    const work = held.flatMap((request) =>
+      request.fromSession_id === null
+        ? []
+        : [
+            {
+              id: request.id,
+              session_id: request.fromSession_id,
+              project: projectName.get(request.toProject_id) ?? 'a project',
+              title: request.title,
+              createdAt: request.createdAt,
+            },
+          ],
+    );
     // Only an approval whose session is still waiting here can be answered here.
     const approvals = new Map(
       pending.filter((a) => approvalService.isHeld(a.id)).map((a) => [a.session_id, a.id]),
@@ -72,6 +90,7 @@ export const consoleService = {
       dayStart(new Date(), readOperatorSettings(stored)),
       approvals,
       access,
+      work,
     );
     return {
       sessions: sessions.map((s) => ({ ...s, seenAt: seen.get(s.id) ?? null })),

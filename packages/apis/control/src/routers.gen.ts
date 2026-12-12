@@ -21,6 +21,7 @@ import { sessionInstructionRouter } from './routers/sessionInstruction.router.js
 import { sessionReadRouter } from './routers/sessionRead.router.js';
 import { settingRouter } from './routers/setting.router.js';
 import { userRouter } from './routers/user.router.js';
+import { workRequestRouter } from './routers/workRequest.router.js';
 
 export const routers = [
   accessRequestRouter,
@@ -44,4 +45,5 @@ export const routers = [
   sessionReadRouter,
   settingRouter,
   userRouter,
+  workRequestRouter,
 ] as const satisfies readonly HodorRouter[];

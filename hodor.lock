@@ -79,6 +79,11 @@
     "SessionInstruction": {
       "api": "control",
       "audit": "append-only"
+    },
+    "WorkRequest": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

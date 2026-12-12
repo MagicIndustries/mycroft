@@ -13,6 +13,12 @@ export const project = pgTable('project', {
   // start, assembled from instruction parts. Off while the rules still live in
   // the repo's own files, so a session is not given them twice.
   assemblesInstructions: boolean('assembles_instructions').notNull().default(false),
+  // Work that other projects' sessions ask of this one (see workRequests/).
+  // When set, a request waits for the operator's yes before any session is
+  // started on it; when clear, it is done on request.
+  requestsNeedApproval: boolean('requests_need_approval').notNull().default(true),
+  // Whether the operator is told of requests made of this project and of how they end.
+  alertsOnRequests: boolean('alerts_on_requests').notNull().default(true),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });
