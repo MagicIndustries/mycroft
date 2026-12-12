@@ -78,6 +78,12 @@ export const bridgeContract = c.router({
     body: BridgeAccessRunSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
+  repoSetup: {
+    method: 'POST',
+    path: '/bridge/repo/setup',
+    body: BridgePartsListSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
   partsList: {
     method: 'POST',
     path: '/bridge/parts/list',

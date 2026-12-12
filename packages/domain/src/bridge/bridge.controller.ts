@@ -1,3 +1,5 @@
+import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { reportText, setupReport } from '../repoType/setupReport.js';
 import type { BridgeWorkAsk, BridgeWorkFinish } from '@app/shared/bridge/bridge.schemas.js';
 import { workRequestsService } from '../workRequests/workRequests.service.js';
 import { instructionsService } from '../instructions/instructions.service.js';
@@ -23,6 +25,12 @@ export const bridgeController = {
   workProjects: (from: string) => workRequestsService.projects(from),
   workAsk: (input: BridgeWorkAsk) => workRequestsService.ask(input),
   workFinish: (input: BridgeWorkFinish) => workRequestsService.finish(input),
+  /** What the session's folder needs to be runnable, and what this machine lacks for it. */
+  async repoSetup(from: string) {
+    const session = await agentSessionService.resolveLive(from);
+    if (!session) return null;
+    return { ok: true, text: reportText(await setupReport(session.cwd), session.cwd) };
+  },
   partsList: (from: string) => instructionsService.list(from),
   partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),

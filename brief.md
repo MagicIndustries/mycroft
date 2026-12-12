@@ -221,6 +221,8 @@ Each project has a policy for requests made of it: done on request, or held for 
 
 Mycroft knows how to make a checkout runnable. It recognises the type of a repo from its files (`package.json` and its lockfile, `src-tauri/`, `Gemfile`, `ProjectSettings/`, `app.json` with Expo, `pyproject.toml`, Gradle files), and each type has one set-up routine: which toolchain and version, how to install dependencies, which services to start, which secrets to ask for, and how to check that it worked. A project's kit holds only its exceptions. `docs/repo-setup.md` is the survey of the current repos that the recipes start from.
 
+As built on 2026-12-13: the routines are in code (`repoType/recipe.ts`), worked out from a folder's files, and `repoType/machineTools.ts` looks for the tools they name on the machine Mycroft runs on. `scripts/repo-setup.ts` reports, for every project folder, what it needs and what is missing; a session gets the same for its own folder with the `repo_setup` tool. Mycroft reports and does not install anything. A project's own exceptions (the survey lists them) are not in the recipes yet, and a machine's tools are looked for on demand, not stored on its record.
+
 A recipe needs things of a node (a Rust toolchain for Tauri, a Unity editor version, Xcode), which is matched against the node's reported capabilities below.
 
 ## Node capabilities
