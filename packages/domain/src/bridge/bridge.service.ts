@@ -30,6 +30,7 @@ import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import type { Bus } from '../harness/tools.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
+import { alerts } from '#providers';
 import { instructionsService } from '../instructions/instructions.service.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
@@ -364,6 +365,11 @@ export const bridgeService = {
         actor,
       );
       if (session.launch !== 'background') return {};
+      await alerts.send({
+        kind: 'permission',
+        title: `${session.title} is blocked until you allow something`,
+        body: asking,
+      });
       const approval = await approvalService.open(
         { session_id: session.id, tool, input: body['tool_input'] },
         actor,

@@ -1,4 +1,5 @@
 import { createSystemActor, type Actor } from '@hodor/core';
+import { alerts } from '#providers';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
@@ -62,8 +63,15 @@ async function finishAs(
       { state, result, finishedAt: new Date(), toSession_id },
       actor,
     )) ?? request;
+  const project = await projectService.findById(request.toProject_id);
+  // A request the operator declined is not news to them.
+  if (project?.alertsOnRequests && state !== 'declined')
+    await alerts.send({
+      kind: 'work',
+      title: `Request #${request.id} to ${project.name} ${state === 'done' ? 'is done' : 'failed'}`,
+      body: `${request.title}. ${result}`,
+    });
   if (request.fromSession_id) {
-    const project = await projectService.findById(request.toProject_id);
     const how =
       state === 'done' ? 'is done' : state === 'declined' ? 'was declined' : 'could not be done';
     await bridgeService.sendFromOperator(
@@ -123,6 +131,12 @@ export const workRequestsService = {
       },
       actor,
     );
+    if (target.alertsOnRequests)
+      await alerts.send({
+        kind: 'work',
+        title: `${session.title} asks ${target.name} for work`,
+        body: `${input.title}. ${held ? 'It waits for your yes.' : 'It is being done on request.'}`,
+      });
     if (held) {
       await agentSessionService.announce(session.id);
       return {

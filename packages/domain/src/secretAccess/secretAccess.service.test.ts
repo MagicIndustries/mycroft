@@ -40,6 +40,12 @@ let grants: { secret_id: number; session_id: number }[] = [];
 let requests: Record<string, unknown>[] = [];
 const reveal = vi.fn();
 
+const alerted: { kind: string; title: string }[] = [];
+vi.mock('#providers', () => ({
+  alerts: {
+    send: vi.fn(async (alert: { kind: string; title: string }) => void alerted.push(alert)),
+  },
+}));
 vi.mock('../agentSession/agentSession.service.js', () => ({
   agentSessionService: {
     resolveLive: vi.fn(async (ref: string) => (ref === 'abc' ? session : undefined)),
@@ -101,9 +107,12 @@ describe('secretAccessService', () => {
   });
 
   it('records a request once, however often it is asked', async () => {
+    alerted.length = 0;
     await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'check a campaign' });
     await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'check a campaign' });
     expect(requests).toHaveLength(1);
+    // The operator is alerted once: when the request is first recorded.
+    expect(alerted.filter((a) => a.kind === 'access')).toHaveLength(1);
     expect((await secretAccessService.pending())[0]).toMatchObject({
       session_id: 5,
       secret: 'cio-read',
