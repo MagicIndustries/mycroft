@@ -235,12 +235,14 @@ A node reports the toolchains it has (which Unity editors, Xcode, the Android SD
 
 ## Order of work
 
-1. The secrets provider with the built-in adapter, the record of each secret with its level and scope, grants, and the usage log.
-2. Escalation records and alerts.
-3. Parts and their assembly for a session; project kits seeded from styx; the repos cleaned.
-4. Repo set-up recipes, starting with the types in use.
-5. Work requests between projects, with each project's policy and alert setting.
-6. Connections, starting with the ones the current work depends on: GitHub, the hub servers, Heroku, AWS, EAS. New scoped credentials are made per `docs/access/`.
-7. Environments and production approvals.
-8. Node capabilities and devices.
-9. The Infisical and Vaultwarden adapters, when the homelab is back.
+Where each step stands on 2026-12-13. "Built" means merged and used at least once for real; what each still lacks is said in its own section above.
+
+1. **Built.** The secrets provider with the built-in adapter, the record of each secret with its level and scope, grants, and the usage log.
+2. **Partly built.** Escalation records and alerts: requests for secrets and for work are recorded and alerted, on this Mac only. No channel reaches a phone, and connections, production environments and permissions outside a kit are not yet escalations.
+3. **Partly built.** Parts and their assembly for a session: built, and the four main emagineer repos' rules, notes, skills and agent definitions are taken in as parts. Not done: hooks, MCP servers and permission rules as parts; skills installed as Claude Code's own; the repos cleaned (no project has `assemblesInstructions` on yet).
+4. **Partly built.** Repo set-up recipes: the routines and the check of what a machine lacks are built. Projects' own exceptions are not in them, and nothing is installed by Mycroft.
+5. **Built.** Work requests between projects, with each project's policy and alert setting, and alerts on changes to watched repos.
+6. **Started.** Connections: the record and the session tools are built; Customer.io and Sentry are recorded. GitHub, the hub servers, Heroku, AWS and EAS are not, and no short-lived credentials are issued.
+7. **Not started.** Environments and production approvals.
+8. **Not started.** Node capabilities and devices (a machine's tools are looked for on demand, for the set-up report only).
+9. **Not started.** The Infisical and Vaultwarden adapters, when the homelab is back.
