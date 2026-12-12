@@ -34,6 +34,10 @@ export const secretController = {
   },
   async rotate(id: number, value: string, actor: Actor) {
     const row = await service.rotate(id, value, actor);
+    return !row || 'error' in row ? row : summaryOf(row);
+  },
+  async retire(id: number, actor: Actor) {
+    const row = await service.retire(id, actor);
     return row ? summaryOf(row) : undefined;
   },
   remove: (id: number, actor: Actor) => service.remove(id, actor),

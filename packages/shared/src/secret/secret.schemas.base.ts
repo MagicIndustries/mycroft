@@ -15,6 +15,7 @@ export const SecretSchemaBase = z.object({
   provider: z.string(),
   ref: z.string(),
   rotatedAt: z.coerce.date().nullable(),
+  retiredAt: z.coerce.date().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
