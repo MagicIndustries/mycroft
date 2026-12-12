@@ -34,7 +34,7 @@ export const connectionRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(connection[query.sortBy]) : desc(connection[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${connection.name}) like ${match}`, sql`lower(${connection.service}) like ${match}`, sql`lower(${connection.kind}) like ${match}`, sql`lower(${connection.command}) like ${match}`, sql`lower(${connection.envVar}) like ${match}`, sql`lower(${connection.organisation}) like ${match}`, sql`lower(${connection.notes}) like ${match}`)
+      ? or(sql`lower(${connection.name}) like ${match}`, sql`lower(${connection.kind}) like ${match}`, sql`lower(${connection.command}) like ${match}`, sql`lower(${connection.envVar}) like ${match}`, sql`lower(${connection.notes}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(connection).where(listWhere)

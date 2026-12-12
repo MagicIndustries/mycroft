@@ -2,6 +2,9 @@ import type { ReactElement } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import {
   Activity,
+  Building2,
+  Layers,
+  Plug,
   Cpu,
   FolderGit2,
   FolderTree,
@@ -30,6 +33,9 @@ import { busMessageCapabilities } from '@app/shared/busMessage/busMessage.capabi
 import { roleCapabilities } from '@app/shared/role/role.capabilities.js';
 import { sessionEventCapabilities } from '@app/shared/sessionEvent/sessionEvent.capabilities.js';
 import { userCapabilities } from '@app/shared/user/user.capabilities.js';
+import { organisationCapabilities } from '@app/shared/organisation/organisation.capabilities.js';
+import { serviceCapabilities } from '@app/shared/service/service.capabilities.js';
+import { environmentCapabilities } from '@app/shared/environment/environment.capabilities.js';
 import { useAuth } from './auth.js';
 import { useActor } from './modules/auth/Guarded.js';
 import { moduleRoutes } from './routes.gen.js';
@@ -152,11 +158,32 @@ const NAV: NavItem[] = [
     icon: ScrollText,
     cap: sessionEventCapabilities.read,
   },
-  { to: '/users', label: 'Users', group: 'Identity', icon: Users, cap: userCapabilities.read },
+  {
+    to: '/organisations',
+    label: 'Organisations',
+    group: 'Admin',
+    icon: Building2,
+    cap: organisationCapabilities.read,
+  },
+  {
+    to: '/services',
+    label: 'Services',
+    group: 'Admin',
+    icon: Plug,
+    cap: serviceCapabilities.read,
+  },
+  {
+    to: '/environments',
+    label: 'Environments',
+    group: 'Admin',
+    icon: Layers,
+    cap: environmentCapabilities.read,
+  },
+  { to: '/users', label: 'Users', group: 'Admin', icon: Users, cap: userCapabilities.read },
   {
     to: '/roles',
     label: 'Roles',
-    group: 'Identity',
+    group: 'Admin',
     icon: ShieldCheck,
     cap: roleCapabilities.read,
   },

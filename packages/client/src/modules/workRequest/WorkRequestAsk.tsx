@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { z } from 'zod';
 import type { Project } from '@app/shared/project/project.schemas.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
+import { useRecordNames } from '../../records/RecordPicker.js';
 import { tsr } from '../../tsr.js';
 import { agentSessionApi } from '../agentSession/agentSession.api.js';
 
@@ -22,9 +23,6 @@ const HELP = {
   body: 'The full request: what, why, and what you need back (a version, a tag, a commit).',
 };
 
-const label = (project: Project) =>
-  project.organisation ? `${project.organisation} / ${project.name}` : project.name;
-
 export function WorkRequestAsk() {
   const navigate = useNavigate();
   const { addNotification } = useNotification();
@@ -32,6 +30,14 @@ export function WorkRequestAsk() {
     queryKey: ['projects', 'all'],
     queryData: { query: { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'asc' } },
   });
+  const organisationName = useRecordNames('organisation');
+  const label = useCallback(
+    (project: Project) => {
+      const organisation = organisationName(project.organisation_id);
+      return organisation ? `${organisation} / ${project.name}` : project.name;
+    },
+    [organisationName],
+  );
   const rows = useMemo(
     () => (projects.data?.status === 200 ? (projects.data.body.items as Project[]) : []),
     [projects.data],
@@ -61,7 +67,7 @@ export function WorkRequestAsk() {
       title: z.string().min(1).max(200),
       body: z.string().min(1),
     });
-  }, [rows]);
+  }, [rows, label]);
 
   if (projects.isPending) return <p>Loading…</p>;
   if (schema === null) return <p>There are no projects yet.</p>;

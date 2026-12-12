@@ -6,6 +6,7 @@ import { useNotification, serverMessage } from '../../ui/Toasts.js';
 import { AdminListScreen } from '../../ui/AdminListScreen.js';
 import type { Column, RowAction } from '../../ui/DataTable.js';
 import { useListQuery } from '../../ui/listQuery.js';
+import { useRecordNames } from '../../records/RecordPicker.js';
 import { connectionApi } from './connection.api.js';
 
 // Owned thin screen (requires the ui block): a small composition over the
@@ -15,20 +16,26 @@ import { connectionApi } from './connection.api.js';
 interface ConnectionRow {
   id: number;
   name: string;
-  service: string;
+  service_id: number;
   kind: string;
   command: string | null;
-  organisation: string | null;
+  organisation_id: number | null;
   createdAt: string;
   updatedAt: string;
 }
 
-const columns: Column<ConnectionRow>[] = [
+type NameOf = (id: number | null | undefined) => string;
+
+const columnsWith = (service: NameOf, organisation: NameOf): Column<ConnectionRow>[] => [
   { key: 'name', header: 'Name', sortable: true },
-  { key: 'service', header: 'Service' },
+  { key: 'service_id', header: 'Service', render: (r) => service(r.service_id) },
   { key: 'kind', header: 'Reached by' },
   { key: 'command', header: 'Command' },
-  { key: 'organisation', header: 'Organisation' },
+  {
+    key: 'organisation_id',
+    header: 'Organisation',
+    render: (r) => organisation(r.organisation_id),
+  },
   // -- more columns here --
   {
     key: 'createdAt',
@@ -53,6 +60,7 @@ const COPY = {
 } as const;
 
 export function ConnectionList() {
+  const columns = columnsWith(useRecordNames('service'), useRecordNames('organisation'));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { addNotification } = useNotification();

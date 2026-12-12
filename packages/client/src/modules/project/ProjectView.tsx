@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import { isRecordField, RecordName, recordFieldLabel } from '../../records/RecordPicker.js';
 import { ProjectSchema, type Project } from '@app/shared/project/project.schemas.js';
 import { fieldsFromSchema, type Field } from '../../ui/fields.js';
 import {
@@ -33,6 +34,7 @@ const HIDDEN_FIELDS = ['id', 'createdAt', 'updatedAt', 'deletedAt', 'createdBy',
 
 function fieldValue(field: Field, value: unknown): ReactNode {
   if (value === null || value === undefined) return <Empty />;
+  if (isRecordField(field.name)) return <RecordName field={field.name} id={Number(value)} />;
   if (field.input === 'json') {
     return <pre className="whitespace-pre-wrap text-[13px]">{JSON.stringify(value, null, 2)}</pre>;
   }
@@ -77,7 +79,10 @@ export function ProjectView() {
       <Section title="Details">
         <ViewFieldGrid>
           {fields.map((field) => (
-            <ViewField key={field.name} label={field.label}>
+            <ViewField
+              key={field.name}
+              label={isRecordField(field.name) ? recordFieldLabel(field.name) : field.label}
+            >
               {fieldValue(field, record[field.name])}
             </ViewField>
           ))}

@@ -12,6 +12,7 @@ import type { Project } from '@app/shared/project/project.schemas.js';
 import type { ProjectFolder } from '@app/shared/projectFolder/projectFolder.schemas.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
+import { useRecordNames } from '../../records/RecordPicker.js';
 import { tsr } from '../../tsr.js';
 import { agentSessionApi } from './agentSession.api.js';
 
@@ -79,14 +80,14 @@ export function SessionStart() {
   });
   // One choice per place a session can work: each folder of each project, and
   // each project that has no folder.
+  const organisationName = useRecordNames('organisation');
   const places = useMemo((): Place[] => {
     const folders =
       folderList.data?.status === 200 ? (folderList.data.body.items as ProjectFolder[]) : [];
     return rows.flatMap((project) => {
       // Whose work it is goes first, so company and personal projects read apart.
-      const name = project.organisation
-        ? `${project.organisation} / ${project.name}`
-        : project.name;
+      const organisation = organisationName(project.organisation_id);
+      const name = organisation ? `${organisation} / ${project.name}` : project.name;
       const own = folders.filter((f) => f.project_id === project.id);
       if (own.length === 0) return [{ label: `${name} · no folder`, project }];
       return own.map((folder) => ({
@@ -95,7 +96,7 @@ export function SessionStart() {
         folder,
       }));
     });
-  }, [rows, folderList.data]);
+  }, [rows, folderList.data, organisationName]);
 
   const start = agentSessionApi.start.useMutation({
     onSuccess: (result) => {

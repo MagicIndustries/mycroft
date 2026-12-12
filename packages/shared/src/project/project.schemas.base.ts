@@ -6,7 +6,7 @@ export const ProjectSchemaBase = z.object({
   id: z.number().int(),
   name: z.string(),
   description: z.string().nullable(),
-  organisation: z.string().nullable(),
+  organisation_id: z.number().int().nullable(),
   assemblesInstructions: z.boolean().default(false),
   requestsNeedApproval: z.boolean().default(true),
   alertsOnRequests: z.boolean().default(true),

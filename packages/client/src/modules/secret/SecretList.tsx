@@ -6,6 +6,7 @@ import { useNotification, serverMessage } from '../../ui/Toasts.js';
 import { AdminListScreen } from '../../ui/AdminListScreen.js';
 import type { Column, RowAction } from '../../ui/DataTable.js';
 import { useListQuery } from '../../ui/listQuery.js';
+import { useRecordNames } from '../../records/RecordPicker.js';
 import { secretApi } from './secret.api.js';
 
 // Owned thin screen (requires the ui block): a small composition over the
@@ -15,10 +16,10 @@ import { secretApi } from './secret.api.js';
 interface SecretRow {
   id: number;
   name: string;
-  service: string;
+  service_id: number;
   level: string;
-  environment: string;
-  organisation: string | null;
+  environment_id: number | null;
+  organisation_id: number | null;
   provider: string;
   rotatedAt: string | null;
   retiredAt: string | null;
@@ -26,12 +27,26 @@ interface SecretRow {
   updatedAt: string;
 }
 
-const columns: Column<SecretRow>[] = [
+type NameOf = (id: number | null | undefined) => string;
+
+const columnsWith = (
+  service: NameOf,
+  environment: NameOf,
+  organisation: NameOf,
+): Column<SecretRow>[] => [
   { key: 'name', header: 'Name', sortable: true },
-  { key: 'service', header: 'Service' },
+  { key: 'service_id', header: 'Service', render: (r) => service(r.service_id) },
   { key: 'level', header: 'Level' },
-  { key: 'environment', header: 'Environment' },
-  { key: 'organisation', header: 'Organisation', render: (r) => r.organisation ?? '' },
+  {
+    key: 'environment_id',
+    header: 'Environment',
+    render: (r) => environment(r.environment_id) || 'any',
+  },
+  {
+    key: 'organisation_id',
+    header: 'Organisation',
+    render: (r) => organisation(r.organisation_id),
+  },
   { key: 'provider', header: 'Held by' },
   {
     key: 'rotatedAt',
@@ -68,6 +83,11 @@ const COPY = {
 } as const;
 
 export function SecretList() {
+  const columns = columnsWith(
+    useRecordNames('service'),
+    useRecordNames('environment'),
+    useRecordNames('organisation'),
+  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { addNotification } = useNotification();

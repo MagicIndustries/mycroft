@@ -6,11 +6,11 @@ import { CONNECTION_KIND } from './connection.constants.js';
 export const ConnectionSchemaBase = z.object({
   id: z.number().int(),
   name: z.string(),
-  service: z.string(),
   kind: z.enum(CONNECTION_KIND),
   command: z.string().nullable(),
   envVar: z.string().nullable(),
-  organisation: z.string().nullable(),
+  organisation_id: z.number().int().nullable(),
+  service_id: z.number().int(),
   project_id: z.number().int().nullable(),
   notes: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --

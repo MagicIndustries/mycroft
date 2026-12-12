@@ -34,7 +34,7 @@ export const secretRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(secret[query.sortBy]) : desc(secret[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${secret.name}) like ${match}`, sql`lower(${secret.service}) like ${match}`, sql`lower(${secret.level}) like ${match}`, sql`lower(${secret.environment}) like ${match}`, sql`lower(${secret.organisation}) like ${match}`, sql`lower(${secret.description}) like ${match}`, sql`lower(${secret.provider}) like ${match}`, sql`lower(${secret.ref}) like ${match}`)
+      ? or(sql`lower(${secret.name}) like ${match}`, sql`lower(${secret.level}) like ${match}`, sql`lower(${secret.description}) like ${match}`, sql`lower(${secret.provider}) like ${match}`, sql`lower(${secret.ref}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(secret).where(listWhere)

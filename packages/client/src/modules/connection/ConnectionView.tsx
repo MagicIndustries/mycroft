@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { useNavigate, useParams, Link } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
+import { isRecordField, RecordName, recordFieldLabel } from '../../records/RecordPicker.js';
 import { ConnectionSchema, type Connection } from '@app/shared/connection/connection.schemas.js';
 import { fieldsFromSchema, type Field } from '../../ui/fields.js';
 import {
@@ -33,9 +34,7 @@ const HIDDEN_FIELDS = ['id', 'createdAt', 'updatedAt', 'deletedAt', 'createdBy',
 
 function fieldValue(field: Field, value: unknown): ReactNode {
   if (value === null || value === undefined) return <Empty />;
-  if (field.name === 'project_id') {
-    return <Link to={`/projects/${String(value)}`}>{String(value)}</Link>;
-  }
+  if (isRecordField(field.name)) return <RecordName field={field.name} id={Number(value)} />;
   if (field.input === 'json') {
     return <pre className="whitespace-pre-wrap text-[13px]">{JSON.stringify(value, null, 2)}</pre>;
   }
@@ -80,7 +79,10 @@ export function ConnectionView() {
       <Section title="Details">
         <ViewFieldGrid>
           {fields.map((field) => (
-            <ViewField key={field.name} label={field.label}>
+            <ViewField
+              key={field.name}
+              label={isRecordField(field.name) ? recordFieldLabel(field.name) : field.label}
+            >
               {fieldValue(field, record[field.name])}
             </ViewField>
           ))}

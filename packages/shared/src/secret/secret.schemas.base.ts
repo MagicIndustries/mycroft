@@ -1,15 +1,15 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
-import { SECRET_ENVIRONMENT, SECRET_LEVEL } from './secret.constants.js';
+import { SECRET_LEVEL } from './secret.constants.js';
 
 export const SecretSchemaBase = z.object({
   id: z.number().int(),
   name: z.string(),
-  service: z.string(),
   level: z.enum(SECRET_LEVEL),
-  environment: z.enum(SECRET_ENVIRONMENT),
-  organisation: z.string().nullable(),
+  organisation_id: z.number().int().nullable(),
+  service_id: z.number().int(),
+  environment_id: z.number().int().nullable(),
   project_id: z.number().int().nullable(),
   description: z.string().nullable(),
   provider: z.string(),

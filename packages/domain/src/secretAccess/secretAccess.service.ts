@@ -12,6 +12,8 @@ import { accessRequestService } from '../accessRequest/accessRequest.service.js'
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { projectService } from '../project/project.service.js';
+import { environmentService } from '../environment/environment.service.js';
+import { serviceService } from '../service/service.service.js';
 import { secretService } from '../secret/secret.service.js';
 import { secretGrantService } from '../secretGrant/secretGrant.service.js';
 
@@ -48,12 +50,12 @@ async function visibleTo(session: Session): Promise<Secret[]> {
   const project = session.project_id
     ? await projectService.findById(session.project_id)
     : undefined;
-  const organisation = project?.organisation ?? null;
+  const organisation_id = project?.organisation_id ?? null;
   return (await secretService.findAll()).filter(
     (secret) =>
       secret.retiredAt === null &&
       (secret.project_id === null || secret.project_id === session.project_id) &&
-      (secret.organisation === null || secret.organisation === organisation),
+      (secret.organisation_id === null || secret.organisation_id === organisation_id),
   );
 }
 
@@ -86,12 +88,14 @@ export const secretAccessService = {
     const session = await agentSessionService.resolveLive(from);
     if (!session) return null;
     const secrets = await visibleTo(session);
+    const services = await serviceService.names();
+    const environments = await environmentService.names();
     return Promise.all(
       secrets.map(async (secret) => ({
         secret: secret.name,
-        service: secret.service,
+        service: services.get(secret.service_id ?? 0) ?? 'unnamed',
         level: secret.level,
-        environment: secret.environment,
+        environment: environments.get(secret.environment_id ?? 0) ?? 'any',
         description: secret.description,
         granted: (await secretGrantService.findLive(secret.id, session.id)) !== undefined,
       })),
@@ -130,7 +134,7 @@ export const secretAccessService = {
       await alerts.send({
         kind: 'access',
         title: `${session.title} asks for ${secret.name}`,
-        body: `${secret.service}, ${secret.level}, ${secret.environment}. Its reason: ${input.reason}`,
+        body: `${(await serviceService.nameOf(secret.service_id)) ?? 'unnamed'}, ${secret.level}, ${(await environmentService.nameOf(secret.environment_id)) ?? 'any environment'}. Its reason: ${input.reason}`,
       });
       await agentSessionService.announce(session.id);
     }

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import { isRecordField, RecordName, recordFieldLabel } from '../../records/RecordPicker.js';
 import {
   AgentSessionSchema,
   type AgentSession,
@@ -38,6 +39,7 @@ const HIDDEN_FIELDS = ['id', 'createdAt', 'updatedAt', 'deletedAt', 'createdBy',
 
 function fieldValue(field: Field, value: unknown): ReactNode {
   if (value === null || value === undefined) return <Empty />;
+  if (isRecordField(field.name)) return <RecordName field={field.name} id={Number(value)} />;
   if (field.input === 'json') {
     return <pre className="whitespace-pre-wrap text-[13px]">{JSON.stringify(value, null, 2)}</pre>;
   }
@@ -84,13 +86,19 @@ export function AgentSessionView() {
         <ViewFieldGrid>
           {fields.map((field) =>
             field.input === 'switch' ? (
-              <ViewField key={field.name} label={field.label}>
+              <ViewField
+                key={field.name}
+                label={isRecordField(field.name) ? recordFieldLabel(field.name) : field.label}
+              >
                 <Pill tone={record[field.name] ? 'success' : 'muted'}>
                   {record[field.name] ? 'Yes' : 'No'}
                 </Pill>
               </ViewField>
             ) : (
-              <ViewField key={field.name} label={field.label}>
+              <ViewField
+                key={field.name}
+                label={isRecordField(field.name) ? recordFieldLabel(field.name) : field.label}
+              >
                 {fieldValue(field, record[field.name])}
               </ViewField>
             ),

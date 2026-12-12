@@ -1,6 +1,7 @@
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { connectionService } from '../connection/connection.service.js';
 import { projectService } from '../project/project.service.js';
+import { serviceService } from '../service/service.service.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { describeConnection } from './describe.js';
 
@@ -18,18 +19,26 @@ export const connectionsService = {
     const project = session.project_id
       ? await projectService.findById(session.project_id)
       : undefined;
-    const organisation = project?.organisation ?? null;
+    const organisation_id = project?.organisation_id ?? null;
     const connections = (await connectionService.findAll()).filter(
       (connection) =>
         (connection.project_id === null || connection.project_id === session.project_id) &&
-        (connection.organisation === null || connection.organisation === organisation),
+        (connection.organisation_id === null || connection.organisation_id === organisation_id),
     );
     if (connections.length === 0)
       return { ok: true, text: 'Mycroft has no connections recorded for this project.' };
     const secrets = (await secretAccessService.list(from)) ?? [];
+    const services = await serviceService.names();
     return {
       ok: true,
-      text: connections.map((c) => describeConnection(c, secrets)).join('\n\n'),
+      text: connections
+        .map((c) =>
+          describeConnection(
+            { ...c, service: services.get(c.service_id ?? 0) ?? 'unnamed' },
+            secrets,
+          ),
+        )
+        .join('\n\n'),
     };
   },
 };

@@ -32,15 +32,17 @@ export type SecretQuery = z.infer<typeof SecretQuerySchema>;
 export const SecretSummarySchema = SecretSchemaBase.omit({ ref: true });
 export type SecretSummary = z.infer<typeof SecretSummarySchema>;
 
-const described = SecretSchemaBase.pick({
-  level: true,
-  environment: true,
-  organisation: true,
-  project_id: true,
-  description: true,
-}).extend({
+// In the order the form asks for them.
+const described = z.object({
   name: z.string().trim().min(1, 'Give it a name'),
-  service: z.string().trim().min(1, 'Say which service it is for'),
+  service_id: z.number({ error: 'Say which service it is for' }).int().positive(),
+  ...SecretSchemaBase.pick({
+    level: true,
+    environment_id: true,
+    organisation_id: true,
+    project_id: true,
+    description: true,
+  }).shape,
 });
 
 /** A new secret: its description and, once only, its value. */

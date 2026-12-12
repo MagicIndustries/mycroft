@@ -4,6 +4,7 @@ import {
   ConnectionUpdateSchema,
   type ConnectionCreate,
 } from '@app/shared/connection/connection.schemas.js';
+import { recordFields } from '../../records/RecordPicker.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { connectionApi } from './connection.api.js';
 
@@ -31,6 +32,13 @@ function draftFrom(
   if (source.name) draft.name = `${String(source.name)} - copy`;
   return draft as Partial<ConnectionCreate>;
 }
+
+const HELP = {
+  service_id:
+    'The outside service this reaches. Credentials recorded for the same service are offered with it.',
+  organisation_id: 'Leave empty for a connection every project may use.',
+  project_id: 'Only for a connection that belongs to one project.',
+};
 
 export function ConnectionForm() {
   const navigate = useNavigate();
@@ -76,6 +84,10 @@ export function ConnectionForm() {
         submitting={pending}
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}
+        help={HELP}
+        overrides={recordFields(['service_id', 'organisation_id', 'project_id'], HELP, [
+          'service_id',
+        ])}
         {...(defaults ? { defaultValues: defaults } : {})}
         onSubmit={(body) => {
           if (isEdit) update.mutate({ params: { id: Number(id) }, body });
