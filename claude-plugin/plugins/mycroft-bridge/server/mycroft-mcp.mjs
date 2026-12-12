@@ -27,6 +27,7 @@ const tools = [
   { name: 'request_work', description: 'Ask for work to be done in ANOTHER project (for example a change to a framework or library this project uses). Use this instead of editing another repo or writing a ticket into it. Mycroft has a session of that project do it and sends you the result as a message. Say exactly what is wanted and why, and what you need back (a version, a tag, a commit).', inputSchema: { type: 'object', properties: { project: { type: 'string', description: 'The project name, from list_projects.' }, title: { type: 'string', description: 'One line saying what is wanted.' }, body: { type: 'string', description: 'The full request.' } }, required: ['project', 'title', 'body'] } },
   { name: 'finish_work', description: 'Only for a session Mycroft started to do a work request: report how it ended, so the session that asked is told.', inputSchema: { type: 'object', properties: { id: { type: 'number' }, result: { type: 'string', description: 'What changed and what the asker should take (version, tag, branch, commit); or why it was not done.' }, failed: { type: 'boolean' } }, required: ['id', 'result'] } },
   { name: 'repo_setup', description: 'How to make this folder runnable (toolchain, install, checks) and which of the tools it needs are missing on this machine. Call it before installing dependencies or when a build tool is not found.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_connections', description: 'List the outside services (for example customer.io, Sentry) this project may use through Mycroft: the command for each, which credentials exist at which level, and how to use them. Call it before touching an outside service.', inputSchema: { type: 'object', properties: {} } },
   { name: 'list_sessions', description: 'List sessions known to Mycroft.', inputSchema: { type: 'object', properties: {} } },
 ];
 const me = sessionId;
@@ -46,6 +47,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   else if (req.params.name === 'request_work') out = await post('/work/requests', { from: me, project: a.project, title: String(a.title ?? '').slice(0, 200), body: a.body });
   else if (req.params.name === 'finish_work') out = await post('/work/finish', { from: me, id: a.id, result: a.result, failed: a.failed === true });
   else if (req.params.name === 'repo_setup') { const r = await post('/repo/setup', { from: me }); return { content: [{ type: 'text', text: r.text ?? JSON.stringify(r) }] }; }
+  else if (req.params.name === 'list_connections') { const r = await post('/connections/list', { from: me }); return { content: [{ type: 'text', text: r.text ?? JSON.stringify(r) }] }; }
   else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions', { headers }).then((r) => r.json());
   else throw new Error('unknown tool');
   return { content: [{ type: 'text', text: JSON.stringify(out) }] };

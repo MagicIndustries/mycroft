@@ -84,6 +84,11 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "Connection": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {
