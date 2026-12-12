@@ -177,3 +177,11 @@ export const ApprovalDecidedSchema = z.object({
   id: z.number().int(),
   status: z.string(),
 });
+
+/** The operator asking a project for work from the console. */
+export const WorkAskSchema = z.object({
+  project_id: z.number().int(),
+  title: z.string().min(1).max(200),
+  body: z.string().min(1),
+});
+export type WorkAsk = z.infer<typeof WorkAskSchema>;

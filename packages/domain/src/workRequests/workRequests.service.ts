@@ -153,6 +153,34 @@ export const workRequestsService = {
       : { ok: false, text: sent.result ?? 'It could not be started.' };
   },
 
+  /**
+   * The operator asks a project for work from the console. Nothing is held:
+   * the person who would be asked for a yes is the one asking.
+   */
+  async askAsOperator(input: { project_id: number; title: string; body: string }, actor: Actor) {
+    const target = await projectService.findById(input.project_id);
+    if (!target) return undefined;
+    const request = await workRequestService.create(
+      {
+        fromSession_id: null,
+        fromProject_id: null,
+        toProject_id: target.id,
+        title: input.title,
+        body: input.body,
+        state: 'held',
+        toSession_id: null,
+        result: null,
+        decidedAt: new Date(),
+        finishedAt: null,
+      },
+      actor,
+    );
+    const sent = await dispatch(request, actor);
+    return sent.state === 'working'
+      ? { id: sent.id, status: sent.state as string }
+      : { error: sent.result ?? 'It could not be started.' };
+  },
+
   /** Requests that wait for the operator. */
   pending: () => workRequestService.findHeld(),
 

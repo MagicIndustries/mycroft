@@ -34,6 +34,8 @@ export const agentSessionController = {
     return { id: result.id, status: result.status };
   },
   /** Answer a held request for work in another project; the asker is told either way. */
+  askWork: (input: { project_id: number; title: string; body: string }, actor: Actor) =>
+    workRequestsService.askAsOperator(input, actor),
   decideWork: (id: number, input: ApprovalDecide, actor: Actor) =>
     workRequestsService.decide(id, input, actor),
   end: (id: number, actor: Actor) => consoleService.end(id, actor),

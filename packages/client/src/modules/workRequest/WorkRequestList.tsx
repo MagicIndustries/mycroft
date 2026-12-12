@@ -114,6 +114,8 @@ export function WorkRequestList() {
       onPage={setPage}
       isPending={list.isPending}
       isError={list.isError}
+      onAdd={() => void navigate('/workRequests/new')}
+      addLabel="Ask for work"
       onSearch={(value) => {
         setQ(value);
         setPage(1);

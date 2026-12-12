@@ -8,6 +8,7 @@ import {
   BoardSchema,
   ApprovalDecideSchema,
   ApprovalDecidedSchema,
+  WorkAskSchema,
   SessionParkSchema,
   SessionSeenResultSchema,
   SessionSendResultSchema,
@@ -71,6 +72,13 @@ export const agentSessionContract = c.router({
     pathParams: sessionId,
     body: ApprovalDecideSchema,
     responses: { 200: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },
+  },
+  askWork: {
+    method: 'POST',
+    path: '/console/work',
+    body: WorkAskSchema,
+    // 409: no session could be started for it (an untrusted folder, most often).
+    responses: { 201: ApprovalDecidedSchema, 404: errorBody, 409: errorBody, 422: errorBody },
   },
   decideWork: {
     method: 'POST',

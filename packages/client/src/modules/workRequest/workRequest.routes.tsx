@@ -2,6 +2,7 @@ import { Route } from 'react-router';
 import { workRequestCapabilities as caps } from '@app/shared/workRequest/workRequest.capabilities.js';
 import { Guarded } from '../auth/Guarded.js';
 import { WorkRequestList } from './WorkRequestList.js';
+import { WorkRequestAsk } from './WorkRequestAsk.js';
 import { WorkRequestForm } from './WorkRequestForm.js';
 import { WorkRequestView } from './WorkRequestView.js';
 
@@ -31,7 +32,7 @@ export const workRequestRoutes = [
     path="/workRequests/new"
     element={
       <Guarded cap={caps.create} fallback={denied}>
-        <WorkRequestForm />
+        <WorkRequestAsk />
       </Guarded>
     }
   />,

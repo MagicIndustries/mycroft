@@ -109,6 +109,14 @@ export const agentSessionRouter = defineRouter(agentSessionContract, {
     if ('error' in result) throw new Conflict(result.error);
     return { status: 200, body: result };
   },
+  askWork: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.start)) throw new Forbidden();
+    const result = await controller.askWork(body, actor);
+    if (!result) throw new NotFound('project', body.project_id);
+    if ('error' in result) throw new Conflict(result.error);
+    return { status: 201, body: result };
+  },
   decideWork: async ({ params, body, request }) => {
     const actor = actorOf(request);
     if (!actor.can(caps.approve)) throw new Forbidden();
