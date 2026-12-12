@@ -5,7 +5,7 @@ import {
   type SecretDescribe,
   type SecretStore,
 } from '@app/shared/secret/secret.schemas.js';
-import { PasswordField } from '../../form/PasswordField.js';
+import { SecretValueField } from './SecretValueField.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { secretApi } from './secret.api.js';
 
@@ -21,7 +21,8 @@ const HELP = {
   organisation: 'Whose it is.',
   project_id: 'Leave empty for a secret that several projects share.',
   description: 'What it is allowed to do, and where it was made.',
-  value: 'Stored sealed. It is not shown again after you save.',
+  value:
+    'Stored sealed. It is not shown again after you save. Load a key or certificate from its file.',
 };
 
 export function SecretForm() {
@@ -80,14 +81,13 @@ export function SecretForm() {
         defaultValues={{ level: 'read', environment: 'any' }}
         overrides={{
           value: (binding) => (
-            <PasswordField
+            <SecretValueField
               label="Value"
-              required
               help={HELP.value}
               value={String(binding.value ?? '')}
               onChange={binding.onChange}
               onBlur={binding.onBlur}
-              {...(binding.error ? { error: binding.error } : {})}
+              error={binding.error}
             />
           ),
         }}

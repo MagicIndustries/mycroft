@@ -19,6 +19,7 @@ export type SecretProblem = { error: string };
 type SecretRow = NonNullable<Awaited<ReturnType<typeof base.findById>>>;
 
 const NAME_TAKEN = 'Another secret already has that name.';
+const RETIRED = 'That secret has been retired; its value is gone.';
 
 /** The record without the adapter's reference, which is all that leaves the domain by default. */
 export function summaryOf(row: SecretRow) {
@@ -39,7 +40,7 @@ export const secretService = {
     const ref = await adapter.put(value, { name: input.name });
     try {
       return await base.create(
-        { ...described, provider: adapter.name, ref, rotatedAt: null },
+        { ...described, provider: adapter.name, ref, rotatedAt: null, retiredAt: null },
         actor,
       );
     } catch (error) {
@@ -64,9 +65,15 @@ export const secretService = {
   },
 
   /** Replace the value. Whoever holds the old one keeps a value that no longer matches. */
-  async rotate(id: number, value: string, actor: Actor, now = new Date()) {
+  async rotate(
+    id: number,
+    value: string,
+    actor: Actor,
+    now = new Date(),
+  ): Promise<SecretRow | SecretProblem | undefined> {
     const row = await base.findById(id);
     if (!row) return undefined;
+    if (row.retiredAt) return { error: RETIRED };
     const ref = await secrets.adapter(row.provider).replace(row.ref, value, { name: row.name });
     const updated = await base.update(id, { ref, rotatedAt: now }, actor);
     await events.emit('secret.rotated', { id, actor: actor.id });
@@ -77,7 +84,7 @@ export const secretService = {
   async move(id: number, provider: string, actor: Actor) {
     const row = await base.findById(id);
     if (!row) return undefined;
-    if (row.provider === provider) return row;
+    if (row.provider === provider || row.retiredAt) return row;
     const from = secrets.adapter(row.provider);
     const to = secrets.adapter(provider);
     const ref = await to.put(await from.get(row.ref), { name: row.name });
@@ -86,12 +93,27 @@ export const secretService = {
     return updated;
   },
 
+  /**
+   * Give up a secret's value and keep its record. This is how a secret that
+   * has been granted or used is put away: its usage log still says what it was.
+   */
+  async retire(id: number, actor: Actor, now = new Date()) {
+    const row = await base.findById(id);
+    if (!row) return undefined;
+    if (row.retiredAt) return row;
+    await secrets
+      .adapter(row.provider)
+      .remove(row.ref)
+      .catch(() => {});
+    return base.update(id, { ref: '', retiredAt: now }, actor);
+  },
+
   /** Forget a secret: the record, and the value its adapter holds. */
   async remove(id: number, actor: Actor) {
     const row = await base.findById(id);
     if (!row) return false;
     const removed = await base.remove(id, actor);
-    if (removed)
+    if (removed && !row.retiredAt)
       await secrets
         .adapter(row.provider)
         .remove(row.ref)
@@ -112,8 +134,9 @@ export const secretService = {
     const row = await base.findById(id);
     if (!row) return undefined;
     const granted =
-      use.session_id === null ||
-      (await secretGrantService.findLive(id, use.session_id)) !== undefined;
+      !row.retiredAt &&
+      (use.session_id === null ||
+        (await secretGrantService.findLive(id, use.session_id)) !== undefined);
     await secretUseService.create(
       {
         secret_id: id,
@@ -123,6 +146,7 @@ export const secretService = {
       },
       actor,
     );
+    if (row.retiredAt) return { error: RETIRED };
     if (!granted) return { error: 'This session has not been granted that secret.' };
     return { value: await secrets.adapter(row.provider).get(row.ref) };
   },

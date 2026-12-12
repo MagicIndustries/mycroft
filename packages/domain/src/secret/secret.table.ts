@@ -16,6 +16,8 @@ export const secret = pgTable('secret', {
   provider: text('provider').notNull(),
   ref: text('ref').notNull(),
   rotatedAt: timestamp('rotated_at', { withTimezone: true, mode: 'date' }),
+  // When its value was given up: the record stays for the usage log, the value is gone.
+  retiredAt: timestamp('retired_at', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

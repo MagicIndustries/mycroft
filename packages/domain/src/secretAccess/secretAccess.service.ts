@@ -48,6 +48,7 @@ async function visibleTo(session: Session): Promise<Secret[]> {
   const organisation = project?.organisation ?? null;
   return (await secretService.findAll()).filter(
     (secret) =>
+      secret.retiredAt === null &&
       (secret.project_id === null || secret.project_id === session.project_id) &&
       (secret.organisation === null || secret.organisation === organisation),
   );

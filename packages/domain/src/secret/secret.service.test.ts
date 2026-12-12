@@ -112,7 +112,7 @@ describe('secretService', () => {
   it('returns the new value after a rotation', async () => {
     const row = await stored();
     const rotated = await secretService.rotate(row.id, 'key-two', actor, new Date('2026-12-12'));
-    expect(rotated?.rotatedAt).toEqual(new Date('2026-12-12'));
+    expect(rotated).toMatchObject({ rotatedAt: new Date('2026-12-12') });
     expect(
       await secretService.reveal(row.id, { session_id: null, purpose: 'check' }, actor),
     ).toEqual({ value: 'key-two' });
@@ -133,5 +133,16 @@ describe('secretService', () => {
     expect(await secretService.describe(row.id, { name: 'customerio-write' }, actor)).toEqual({
       error: 'Another secret already has that name.',
     });
+  });
+
+  it('gives up the value of a retired secret and keeps its record', async () => {
+    const row = await stored();
+    const retired = await secretService.retire(row.id, actor, new Date('2026-12-12'));
+    expect(retired).toMatchObject({ ref: '', retiredAt: new Date('2026-12-12') });
+    expect(
+      await secretService.reveal(row.id, { session_id: null, purpose: 'check' }, actor),
+    ).toEqual({ error: 'That secret has been retired; its value is gone.' });
+    expect(uses.at(-1)).toMatchObject({ outcome: 'refused' });
+    expect(await secretService.rotate(row.id, 'again', actor)).toHaveProperty('error');
   });
 });

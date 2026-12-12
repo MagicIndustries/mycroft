@@ -3,5 +3,4 @@
 export interface SecretEvents {
   'secret.created': { id: number; actor?: number };
   'secret.removed': { id: number; actor?: number };
-  'secret.rotated': { id: number; actor?: number };
 }

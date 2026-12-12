@@ -55,6 +55,14 @@ export const secretRouter = defineRouter(secretContract, {
     if (!actor.can(caps.update)) throw new Forbidden();
     const row = await controller.rotate(params.id, body.value, actor);
     if (!row) throw new NotFound('secret', params.id);
+    if ('error' in row) throw new Conflict(row.error);
+    return { status: 200, body: row };
+  },
+  retire: async ({ params, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.delete)) throw new Forbidden();
+    const row = await controller.retire(params.id, actor);
+    if (!row) throw new NotFound('secret', params.id);
     return { status: 200, body: row };
   },
   remove: async ({ params, request }) => {

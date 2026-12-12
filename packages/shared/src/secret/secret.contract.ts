@@ -49,6 +49,13 @@ export const secretContract = c.router({
     path: '/secrets/:id/rotate',
     pathParams: id,
     body: SecretRotateSchema,
-    responses: { 200: SecretSummarySchema, 404: errorBody, 422: errorBody },
+    responses: { 200: SecretSummarySchema, 404: errorBody, 409: errorBody, 422: errorBody },
+  },
+  retire: {
+    method: 'POST',
+    path: '/secrets/:id/retire',
+    pathParams: id,
+    body: c.noBody(),
+    responses: { 200: SecretSummarySchema, 404: errorBody },
   },
 });

@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from 'react-router';
 import { SecretRotateSchema, type SecretRotate } from '@app/shared/secret/secret.schemas.js';
-import { PasswordField } from '../../form/PasswordField.js';
+import { SecretValueField } from './SecretValueField.js';
 import { SchemaForm } from '../../ui/SchemaForm.js';
 import { secretApi } from './secret.api.js';
 
@@ -40,13 +40,12 @@ export function SecretRotateScreen() {
         serverError={rotate.error}
         overrides={{
           value: (binding) => (
-            <PasswordField
+            <SecretValueField
               label="New value"
-              required
               value={String(binding.value ?? '')}
               onChange={binding.onChange}
               onBlur={binding.onBlur}
-              {...(binding.error ? { error: binding.error } : {})}
+              error={binding.error}
             />
           ),
         }}

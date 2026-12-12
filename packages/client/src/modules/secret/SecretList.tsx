@@ -21,6 +21,7 @@ interface SecretRow {
   organisation: string | null;
   provider: string;
   rotatedAt: string | null;
+  retiredAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -35,7 +36,12 @@ const columns: Column<SecretRow>[] = [
   {
     key: 'rotatedAt',
     header: 'Rotated',
-    render: (r) => (r.rotatedAt ? new Date(r.rotatedAt).toLocaleDateString() : 'Never'),
+    render: (r) =>
+      r.retiredAt
+        ? `Retired ${new Date(r.retiredAt).toLocaleDateString()}`
+        : r.rotatedAt
+          ? new Date(r.rotatedAt).toLocaleDateString()
+          : 'Never',
   },
   // -- more columns here --
   {
@@ -47,10 +53,16 @@ const columns: Column<SecretRow>[] = [
 ];
 
 const COPY = {
+  retire: {
+    title: 'Retire this secret?',
+    message:
+      'Mycroft gives up the value and keeps the record and its usage log. No session can use it again. The credential itself still works until you revoke it at the service.',
+    label: 'Retire',
+  },
   delete: {
     title: 'Delete this secret?',
     message:
-      'Mycroft forgets the value for good. The credential itself still works until you revoke it at the service.',
+      'Mycroft forgets the value and the record for good. A secret that has been granted or used cannot be deleted; retire it instead.',
     label: 'Delete',
   },
 } as const;
@@ -64,7 +76,9 @@ export function SecretList() {
     sortDir: 'asc',
   });
   const [q, setQ] = useState('');
-  const [confirm, setConfirm] = useState<{ kind: 'delete'; row: SecretRow } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'delete' | 'retire'; row: SecretRow } | null>(
+    null,
+  );
 
   const listQuery = { ...query, ...(q !== '' ? { q } : {}) };
   const list = secretApi.list.useQuery({
@@ -91,6 +105,11 @@ export function SecretList() {
     onError: failed("Couldn't delete secret"),
   });
 
+  const retire = secretApi.retire.useMutation({
+    onSuccess: saved('Secret retired'),
+    onError: failed("Couldn't retire secret"),
+  });
+
   const open = (row: SecretRow) => void navigate(`/secrets/${row.id}`);
   const edit = (row: SecretRow) => void navigate(`/secrets/${row.id}/edit`);
   const rotate = (row: SecretRow) => void navigate(`/secrets/${row.id}/rotate`);
@@ -100,6 +119,7 @@ export function SecretList() {
       { label: 'View', onSelect: open },
       { label: 'Edit', onSelect: edit },
       { label: 'Rotate', onSelect: rotate },
+      { label: 'Retire', onSelect: (r) => setConfirm({ kind: 'retire', row: r }) },
       {
         label: 'Delete',
         destructive: true,
@@ -137,7 +157,8 @@ export function SecretList() {
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
             const id = confirm.row.id;
-            remove.mutate({ params: { id } });
+            if (confirm.kind === 'retire') retire.mutate({ params: { id } });
+            else remove.mutate({ params: { id } });
           }}
         />
       ) : null}

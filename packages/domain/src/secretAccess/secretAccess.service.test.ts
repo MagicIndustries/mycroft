@@ -11,6 +11,7 @@ const secretRows = [
     description: null,
     project_id: null,
     organisation: 'emagineer',
+    retiredAt: null,
   },
   {
     id: 2,
@@ -21,6 +22,7 @@ const secretRows = [
     description: null,
     project_id: null,
     organisation: 'Magic Industries',
+    retiredAt: null,
   },
   {
     id: 3,
@@ -31,6 +33,7 @@ const secretRows = [
     description: null,
     project_id: 9,
     organisation: null,
+    retiredAt: null,
   },
 ];
 let grants: { secret_id: number; session_id: number }[] = [];
@@ -48,6 +51,7 @@ vi.mock('../auth/auth.service.js', () => ({
 }));
 vi.mock('../project/project.service.js', () => ({
   projectService: { findById: vi.fn(async () => ({ id: 1, organisation: 'emagineer' })) },
+  retiredAt: null,
 }));
 vi.mock('../secret/secret.service.js', () => ({
   secretService: {
