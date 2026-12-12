@@ -108,6 +108,11 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "PartProposal": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

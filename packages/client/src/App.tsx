@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import {
   Activity,
+  GitPullRequestArrow,
   Building2,
   Layers,
   Plug,
@@ -36,6 +37,7 @@ import { userCapabilities } from '@app/shared/user/user.capabilities.js';
 import { organisationCapabilities } from '@app/shared/organisation/organisation.capabilities.js';
 import { serviceCapabilities } from '@app/shared/service/service.capabilities.js';
 import { environmentCapabilities } from '@app/shared/environment/environment.capabilities.js';
+import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.capabilities.js';
 import { useAuth } from './auth.js';
 import { useActor } from './modules/auth/Guarded.js';
 import { moduleRoutes } from './routes.gen.js';
@@ -135,6 +137,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: BookText,
     cap: instructionPartCapabilities.read,
+  },
+  {
+    to: '/partProposals',
+    label: 'Proposed changes',
+    group: 'Console',
+    icon: GitPullRequestArrow,
+    cap: partProposalCapabilities.read,
   },
   { to: '/settings', label: 'Your settings', group: 'Console', icon: Settings },
   {

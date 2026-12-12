@@ -144,6 +144,8 @@ export const NeedItemSchema = z.object({
   access_id: z.number().int().nullable(),
   /** Set when a session has asked for work in a project that wants the operator's yes first. */
   work_id: z.number().int().nullable(),
+  /** Set when a session has proposed a change to an instruction part. */
+  proposal_id: z.number().int().nullable(),
 });
 export type NeedItem = z.infer<typeof NeedItemSchema>;
 

@@ -8,6 +8,7 @@ import { instructionPartRoutes } from './modules/instructionPart/instructionPart
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
 import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
+import { partProposalRoutes } from './modules/partProposal/partProposal.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
@@ -29,6 +30,7 @@ export const moduleRoutes = [
   ...modelOptionRoutes,
   ...organisationRoutes,
   ...parkedItemRoutes,
+  ...partProposalRoutes,
   ...projectRoutes,
   ...projectFolderRoutes,
   ...roleRoutes,

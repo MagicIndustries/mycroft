@@ -36,7 +36,9 @@ function draftFrom(
 const HELP = {
   name: 'What sessions call it, for example "hodor-constitution". Each name is used once.',
   title: 'A few words saying what it is.',
-  kind: 'Rules and notes are given to a session in full when it starts. Skills and agent definitions are listed, and read when wanted.',
+  kind: 'Rules and notes are given to a session in full when it starts. Skills, agent definitions and playbooks are listed, and read when wanted. A playbook says how one thing is done here: a deployment, a release, work with an outside service.',
+  service_id: 'For a playbook about an outside service.',
+  environment_id: 'For a playbook that is for one environment only.',
   layer:
     'Which sessions get it: all of them (instance), one organisation, one type of repo, one project, or a role.',
   scope:
@@ -93,7 +95,7 @@ export function InstructionPartForm() {
         error={create.isError || update.isError}
         serverError={create.error ?? update.error}
         help={HELP}
-        overrides={recordFields(['project_id'], HELP)}
+        overrides={recordFields(['project_id', 'service_id', 'environment_id'], HELP)}
         {...(defaults ? { defaultValues: defaults } : {})}
         onSubmit={(body) => {
           if (isEdit) update.mutate({ params: { id: Number(id) }, body });

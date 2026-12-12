@@ -12,6 +12,7 @@ import { instructionPartVersionRouter } from './routers/instructionPartVersion.r
 import { modelOptionRouter } from './routers/modelOption.router.js';
 import { organisationRouter } from './routers/organisation.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
+import { partProposalRouter } from './routers/partProposal.router.js';
 import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
 import { repoRefRouter } from './routers/repoRef.router.js';
@@ -41,6 +42,7 @@ export const routers = [
   modelOptionRouter,
   organisationRouter,
   parkedItemRouter,
+  partProposalRouter,
   projectRouter,
   projectFolderRouter,
   repoRefRouter,
