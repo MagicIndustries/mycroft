@@ -106,6 +106,17 @@ export const BridgePartReadSchema = z.object({ from: z.string().min(1), name: z.
 export type BridgePartRead = z.infer<typeof BridgePartReadSchema>;
 
 /** A session asking for work in another project, and the session doing it reporting back. */
+export const BridgePartProposeSchema = z.object({
+  from: z.string().min(1),
+  name: z.string().trim().min(1).max(200),
+  body: z.string().min(1),
+  /** Why: what was wrong or missing, and how the session found out. */
+  note: z.string().min(1).max(2000),
+  title: z.string().max(200).optional(),
+  summary: z.string().max(500).optional(),
+  kind: z.enum(['rule', 'notes', 'reference', 'skill', 'agent', 'playbook']).optional(),
+});
+export type BridgePartPropose = z.infer<typeof BridgePartProposeSchema>;
 export const BridgeWorkProjectsSchema = z.object({ from: z.string().min(1) });
 export const BridgeWorkProjectSchema = z.object({
   project: z.string(),

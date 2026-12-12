@@ -27,6 +27,7 @@ const REASON = {
   next_day: 'You parked this for the next day',
   access: 'Asked for access it was not started with',
   work: 'Asked for work in another project that waits for your yes',
+  proposal: 'Proposed a change to the instructions that waits for your yes',
 } as const;
 
 export interface ParkedNote {
@@ -55,6 +56,14 @@ export interface WorkAsk {
   createdAt: Date;
 }
 
+export interface ProposalAsk {
+  id: number;
+  session_id: number;
+  name: string;
+  note: string;
+  createdAt: Date;
+}
+
 export function buildNeeds(
   sessions: AgentSession[],
   parked: ParkedNote[],
@@ -66,6 +75,8 @@ export function buildNeeds(
   access: AccessAsk[] = [],
   /** Requests for work in another project that wait for the operator. */
   work: WorkAsk[] = [],
+  /** Proposed changes to instruction parts that wait for the operator. */
+  proposals: ProposalAsk[] = [],
 ): NeedItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const needs: NeedItem[] = [];
@@ -83,6 +94,7 @@ export function buildNeeds(
       approval_id: approvals.get(session.id) ?? null,
       access_id: null,
       work_id: null,
+      proposal_id: null,
     });
   }
   for (const item of parked) {
@@ -102,6 +114,7 @@ export function buildNeeds(
       approval_id: null,
       access_id: null,
       work_id: null,
+      proposal_id: null,
     });
   }
   for (const ask of access) {
@@ -119,6 +132,7 @@ export function buildNeeds(
       approval_id: null,
       access_id: ask.id,
       work_id: null,
+      proposal_id: null,
     });
   }
   for (const ask of work) {
@@ -136,6 +150,25 @@ export function buildNeeds(
       approval_id: null,
       access_id: null,
       work_id: ask.id,
+      proposal_id: null,
+    });
+  }
+  for (const ask of proposals) {
+    const session = byId.get(ask.session_id);
+    if (!session) continue;
+    needs.push({
+      key: `r${ask.id}`,
+      class: 'waiting',
+      session_id: session.id,
+      title: session.title,
+      reason: REASON.proposal,
+      detail: `${ask.name}: ${ask.note}`,
+      since: ask.createdAt,
+      parked_id: null,
+      approval_id: null,
+      access_id: null,
+      work_id: null,
+      proposal_id: ask.id,
     });
   }
   return needs.sort(

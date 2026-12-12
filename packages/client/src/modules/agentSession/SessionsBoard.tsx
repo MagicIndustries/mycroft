@@ -76,8 +76,20 @@ function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Da
         type: 'error',
       }),
   });
-  const answering = decide.isPending || decideAccess.isPending || decideWork.isPending;
-  const canAnswer = item.approval_id !== null || item.access_id !== null || item.work_id !== null;
+  const decideProposal = agentSessionApi.decideProposal.useMutation({
+    onError: (error) =>
+      addNotification({
+        message: serverMessage(error, "Couldn't send your answer"),
+        type: 'error',
+      }),
+  });
+  const answering =
+    decide.isPending || decideAccess.isPending || decideWork.isPending || decideProposal.isPending;
+  const canAnswer =
+    item.approval_id !== null ||
+    item.access_id !== null ||
+    item.work_id !== null ||
+    item.proposal_id !== null;
   const answer = (decision: 'allow' | 'deny') => {
     if (item.approval_id !== null)
       decide.mutate({ params: { id: item.approval_id }, body: { decision } });
@@ -85,6 +97,8 @@ function NeedRow({ item, first, now }: { item: NeedItem; first: boolean; now: Da
       decideAccess.mutate({ params: { id: item.access_id }, body: { decision } });
     else if (item.work_id !== null)
       decideWork.mutate({ params: { id: item.work_id }, body: { decision } });
+    else if (item.proposal_id !== null)
+      decideProposal.mutate({ params: { id: item.proposal_id }, body: { decision } });
   };
   const kind = NEED_CLASS_LABEL[item.class];
   return (

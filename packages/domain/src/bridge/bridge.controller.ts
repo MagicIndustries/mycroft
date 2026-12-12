@@ -1,7 +1,12 @@
 import { connectionsService } from '../connections/connections.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { reportText, setupReport } from '../repoType/setupReport.js';
-import type { BridgeWorkAsk, BridgeWorkFinish } from '@app/shared/bridge/bridge.schemas.js';
+import type {
+  BridgePartPropose,
+  BridgeWorkAsk,
+  BridgeWorkFinish,
+} from '@app/shared/bridge/bridge.schemas.js';
+import { proposalsService } from '../proposals/proposals.service.js';
 import { workRequestsService } from '../workRequests/workRequests.service.js';
 import { instructionsService } from '../instructions/instructions.service.js';
 import type {
@@ -23,6 +28,7 @@ export const bridgeController = {
   note: (input: BridgeNote) => service.note(input),
   hello: (sessionId: string) => service.hello(sessionId),
   sessions: () => service.sessions(),
+  partPropose: (input: BridgePartPropose) => proposalsService.propose(input),
   workProjects: (from: string) => workRequestsService.projects(from),
   workAsk: (input: BridgeWorkAsk) => workRequestsService.ask(input),
   workFinish: (input: BridgeWorkFinish) => workRequestsService.finish(input),

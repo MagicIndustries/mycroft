@@ -11,6 +11,7 @@ import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import { projectService } from '../project/project.service.js';
+import { partProposalService } from '../partProposal/partProposal.service.js';
 import { workRequestService } from '../workRequest/workRequest.service.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { sessionReadService } from '../sessionRead/sessionRead.service.js';
@@ -54,16 +55,18 @@ async function recoverNative(): Promise<void> {
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
     await recoverNative();
-    const [sessions, reads, parked, stored, pending, access, held, projects] = await Promise.all([
-      agentSessionService.findBoard(),
-      sessionReadService.findForUser(actor.id),
-      parkedItemService.findOpen(),
-      settingService.forUser(actor.id),
-      approvalService.findPending(),
-      secretAccessService.pending(),
-      workRequestService.findHeld(),
-      projectService.findAll(),
-    ]);
+    const [sessions, reads, parked, stored, pending, access, held, proposed, projects] =
+      await Promise.all([
+        agentSessionService.findBoard(),
+        sessionReadService.findForUser(actor.id),
+        parkedItemService.findOpen(),
+        settingService.forUser(actor.id),
+        approvalService.findPending(),
+        secretAccessService.pending(),
+        workRequestService.findHeld(),
+        partProposalService.findHeld(),
+        projectService.findAll(),
+      ]);
     const projectName = new Map(projects.map((p) => [p.id, p.name]));
     const work = held.flatMap((request) =>
       request.fromSession_id === null
@@ -91,6 +94,19 @@ export const consoleService = {
       approvals,
       access,
       work,
+      proposed.flatMap((proposal) =>
+        proposal.fromSession_id === null
+          ? []
+          : [
+              {
+                id: proposal.id,
+                session_id: proposal.fromSession_id,
+                name: proposal.name,
+                note: proposal.note,
+                createdAt: proposal.createdAt,
+              },
+            ],
+      ),
     );
     return {
       sessions: sessions.map((s) => ({ ...s, seenAt: seen.get(s.id) ?? null })),

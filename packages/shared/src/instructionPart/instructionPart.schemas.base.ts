@@ -11,6 +11,8 @@ export const InstructionPartSchemaBase = z.object({
   layer: z.enum(INSTRUCTION_PART_LAYER),
   scope: z.string().nullable(),
   project_id: z.number().int().nullable(),
+  service_id: z.number().int().nullable(),
+  environment_id: z.number().int().nullable(),
   summary: z.string().nullable(),
   body: z.string(),
   version: z.number().int().default(1),

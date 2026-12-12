@@ -12,6 +12,7 @@ import { machineCapabilities } from './machine/machine.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
+import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
@@ -41,6 +42,7 @@ export const capabilityGroups = [
   modelOptionCapabilities.$group,
   organisationCapabilities.$group,
   parkedItemCapabilities.$group,
+  partProposalCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
   repoRefCapabilities.$group,

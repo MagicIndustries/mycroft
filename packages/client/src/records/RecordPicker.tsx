@@ -28,7 +28,6 @@ interface Kind {
   /** The query key its lists are held under, so a new one shows up everywhere. */
   key: string;
   schema: z.ZodType;
-  // biome-ignore lint/suspicious/noExplicitAny: each model's client slice has its own row type
   api: any;
   sortBy: string;
 }
@@ -141,7 +140,6 @@ export function RecordPicker({ kind, value, onChange, ...chrome }: RecordPickerP
       <DialogFrame open={draft !== null} onClose={() => setDraft(null)} title={`New ${spec.noun}`}>
         {/* A submit inside the dialog must not reach the form this field sits
             in: React events travel up through a portal to the parent form. */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: only stops the event; it handles nothing */}
         <div onSubmit={(event) => event.stopPropagation()}>
           {draft !== null ? (
             <SchemaForm
@@ -193,7 +191,6 @@ export function recordFields(
       if (!kind) throw new Error(`No record kind is known for the field ${name}`);
       return [
         name,
-        // biome-ignore lint/suspicious/noExplicitAny: the binding's value type is the form's own
         (binding: FieldBinding<any>) => (
           <RecordPicker
             kind={kind}

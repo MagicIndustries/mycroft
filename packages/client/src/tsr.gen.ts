@@ -8,6 +8,7 @@ import { instructionPartContract } from '@app/shared/instructionPart/instruction
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
+import { partProposalContract } from '@app/shared/partProposal/partProposal.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
@@ -29,6 +30,7 @@ export const modulesContract = {
   modelOptions: modelOptionContract,
   organisations: organisationContract,
   parkedItems: parkedItemContract,
+  partProposals: partProposalContract,
   projects: projectContract,
   projectFolders: projectFolderContract,
   roles: roleContract,

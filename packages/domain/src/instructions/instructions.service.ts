@@ -28,15 +28,29 @@ async function systemActor(): Promise<Actor> {
 }
 
 /** What the session is, or null when its project does not take its rules from Mycroft. */
-async function contextOf(session: Session): Promise<SessionContext | null> {
+async function contextOf(session: Session, always = false): Promise<SessionContext | null> {
   if (!session.project_id) return null;
   const project = await projectService.findById(session.project_id);
-  if (!project?.assemblesInstructions) return null;
+  if (!project || (!always && !project.assemblesInstructions)) return null;
   return {
     organisation: await organisationService.nameOf(project.organisation_id),
     repoTypes: detectRepoTypes(probeFolder(session.cwd)),
     project_id: project.id,
   };
+}
+
+/**
+ * The parts a session can read by name. A project whose rules still live in
+ * its repo (`assemblesInstructions` off) is not given Mycroft's copies of
+ * them, so it is not told them twice; playbooks exist only here, so it can
+ * always read those.
+ */
+async function readable(session: Session) {
+  const context = await contextOf(session, true);
+  if (!context) return [];
+  const project = await projectService.findById(context.project_id ?? 0);
+  const parts = partsOnRequest(await instructionPartService.findLive(), context);
+  return project?.assemblesInstructions ? parts : parts.filter((part) => part.kind === 'playbook');
 }
 
 export const instructionsService = {
@@ -83,9 +97,7 @@ export const instructionsService = {
   async list(from: string) {
     const session = await agentSessionService.resolveLive(from);
     if (!session) return null;
-    const context = await contextOf(session);
-    if (!context) return [];
-    return partsOnRequest(await instructionPartService.findLive(), context).map((part) => ({
+    return (await readable(session)).map((part) => ({
       name: part.name,
       title: part.title,
       kind: part.kind,
@@ -99,12 +111,7 @@ export const instructionsService = {
   async read(from: string, name: string): Promise<{ ok: boolean; text: string } | null> {
     const session = await agentSessionService.resolveLive(from);
     if (!session) return null;
-    const context = await contextOf(session);
-    const part = context
-      ? partsOnRequest(await instructionPartService.findLive(), context).find(
-          (candidate) => candidate.name === name,
-        )
-      : undefined;
+    const part = (await readable(session)).find((candidate) => candidate.name === name);
     if (!part)
       return { ok: false, text: 'There is no part of that name for this session. See list_parts.' };
     await sessionInstructionService.create(
