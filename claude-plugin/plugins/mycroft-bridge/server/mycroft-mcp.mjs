@@ -21,6 +21,8 @@ const tools = [
   { name: 'list_access', description: 'List the outside credentials (secrets) Mycroft holds for this project, and which of them this session has been granted. Values are never shown.', inputSchema: { type: 'object', properties: {} } },
   { name: 'request_access', description: 'Ask the operator for a secret this session has not been granted. Give the secret name from list_access and the reason. Ask for the lowest level that does the job. The answer arrives later as a message.', inputSchema: { type: 'object', properties: { secret: { type: 'string' }, reason: { type: 'string' } }, required: ['secret', 'reason'] } },
   { name: 'run_with_secret', description: 'Have Mycroft run a shell command in this session\'s folder with a granted secret placed in one environment variable. The value is removed from the output. Use this instead of reading credentials from files.', inputSchema: { type: 'object', properties: { secret: { type: 'string' }, env: { type: 'string', description: 'Environment variable name the command reads, in capitals.' }, command: { type: 'string' } }, required: ['secret', 'env', 'command'] } },
+  { name: 'list_parts', description: 'List the instruction parts (rules, notes, skills, agent definitions) Mycroft holds for this session, by name. Rules and notes were given at start; skills and agent definitions are read with get_part.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'get_part', description: 'Read one instruction part by name, for example a skill before doing the work it covers.', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
   { name: 'list_sessions', description: 'List sessions known to Mycroft.', inputSchema: { type: 'object', properties: {} } },
 ];
 const me = sessionId;
@@ -34,6 +36,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   else if (req.params.name === 'list_access') out = await post('/access/list', { from: me });
   else if (req.params.name === 'request_access') out = await post('/access/requests', { from: me, secret: a.secret, reason: String(a.reason ?? '').slice(0, 500) });
   else if (req.params.name === 'run_with_secret') out = await post('/access/run', { from: me, secret: a.secret, env: a.env, command: a.command });
+  else if (req.params.name === 'list_parts') out = await post('/parts/list', { from: me });
+  else if (req.params.name === 'get_part') { const r = await post('/parts/read', { from: me, name: a.name }); return { content: [{ type: 'text', text: r.text ?? JSON.stringify(r) }] }; }
   else if (req.params.name === 'list_sessions') out = await fetch(BRIDGE + '/sessions', { headers }).then((r) => r.json());
   else throw new Error('unknown tool');
   return { content: [{ type: 'text', text: JSON.stringify(out) }] };

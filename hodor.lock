@@ -66,6 +66,19 @@
     "AccessRequest": {
       "api": "control",
       "audit": "full"
+    },
+    "InstructionPart": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "InstructionPartVersion": {
+      "api": "control",
+      "audit": "append-only"
+    },
+    "SessionInstruction": {
+      "api": "control",
+      "audit": "append-only"
     }
   },
   "apis": {

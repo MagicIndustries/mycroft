@@ -4,6 +4,8 @@ import { accessRequestCapabilities } from './accessRequest/accessRequest.capabil
 import { agentSessionCapabilities } from './agentSession/agentSession.capabilities.js';
 import { approvalCapabilities } from './approval/approval.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
+import { instructionPartCapabilities } from './instructionPart/instructionPart.capabilities.js';
+import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
@@ -15,6 +17,7 @@ import { secretCapabilities } from './secret/secret.capabilities.js';
 import { secretGrantCapabilities } from './secretGrant/secretGrant.capabilities.js';
 import { secretUseCapabilities } from './secretUse/secretUse.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
+import { sessionInstructionCapabilities } from './sessionInstruction/sessionInstruction.capabilities.js';
 import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
@@ -24,6 +27,8 @@ export const capabilityGroups = [
   agentSessionCapabilities.$group,
   approvalCapabilities.$group,
   busMessageCapabilities.$group,
+  instructionPartCapabilities.$group,
+  instructionPartVersionCapabilities.$group,
   machineCapabilities.$group,
   modelOptionCapabilities.$group,
   parkedItemCapabilities.$group,
@@ -35,6 +40,7 @@ export const capabilityGroups = [
   secretGrantCapabilities.$group,
   secretUseCapabilities.$group,
   sessionEventCapabilities.$group,
+  sessionInstructionCapabilities.$group,
   sessionReadCapabilities.$group,
   settingCapabilities.$group,
   userCapabilities.$group,

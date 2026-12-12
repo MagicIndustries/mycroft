@@ -60,6 +60,18 @@ export const bridgeRouter = defineRouter(bridgeContract, {
     if (!answer) throw new NotFound('session', body.from);
     return { status: 200, body: answer };
   },
+  partsList: async ({ body, request }) => {
+    requireNode(request);
+    const items = await controller.partsList(body.from);
+    if (!items) throw new NotFound('session', body.from);
+    return { status: 200, body: items };
+  },
+  partRead: async ({ body, request }) => {
+    requireNode(request);
+    const answer = await controller.partRead(body.from, body.name);
+    if (!answer) throw new NotFound('session', body.from);
+    return { status: 200, body: answer };
+  },
   sessions: async ({ request }) => {
     requireNode(request);
     return { status: 200, body: await controller.sessions() };

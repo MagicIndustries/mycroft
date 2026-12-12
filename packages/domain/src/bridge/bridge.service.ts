@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
@@ -30,6 +30,7 @@ import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import type { Bus } from '../harness/tools.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
+import { instructionsService } from '../instructions/instructions.service.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { routingService } from '../routing/routing.service.js';
@@ -137,6 +138,35 @@ const pendingStarts = new Map<
   string,
   { project_id: number; task: string | null; model: string; permissionMode: string | null }
 >();
+
+// Sessions whose rules Mycroft put in their system prompt when starting them, by title.
+const rulesByFlag = new Set<string>();
+
+// OBSERVED, not measured to the character: on 2026-12-13 a SessionStart hook's
+// additionalContext of about 20,000 characters reached the model cut off after
+// roughly the first 10,000. Anything longer than this is not sent that way.
+const HOOK_CONTEXT_LIMIT = 8_000;
+
+/** Rules for a session Mycroft did not start: in full if they fit a hook's answer, else a pointer. */
+function hookRules(rules: string): string {
+  if (rules.length <= HOOK_CONTEXT_LIMIT) return rules;
+  return 'Mycroft holds the rules and notes for this project, and they are too long to give here. Before any other work, call the mycroft list_parts tool, then read every part of kind "rule" and "notes" with get_part, and work under them.';
+}
+
+/**
+ * Write a session's rules where Claude Code can be pointed at them, outside any
+ * repo. Null when its project does not take its rules from Mycroft.
+ */
+async function rulesFileFor(project_id: number, cwd: string, title: string) {
+  const rules = await instructionsService.forFolder(project_id, cwd);
+  if (!rules) return null;
+  const dir = join(homedir(), '.mycroft', 'rules');
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `${title.replace(/[^A-Za-z0-9._-]/g, '_')}.md`);
+  await writeFile(file, rules, { mode: 0o600 });
+  rulesByFlag.add(title);
+  return file;
+}
 
 // What Claude Code calls the mode in which it asks before anything not already allowed.
 const ASK_MODE = 'default';
@@ -386,10 +416,20 @@ export const bridgeService = {
     }
 
     await agentSessionService.update(session.id, seen, actor);
-    if (event === 'SessionStart')
+    if (event === 'SessionStart') {
+      // A project whose rules Mycroft holds has them given here, at start.
+      // Recorded here whichever way they reach the session. One Mycroft started
+      // already has them in its system prompt (see rulesFileFor); only a
+      // session started elsewhere is given them through this hook.
+      const rules = await instructionsService.atStart(session);
+      const context = rules && !rulesByFlag.has(session.title) ? hookRules(rules) : '';
       return {
-        hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: NOTE_HINT },
+        hookSpecificOutput: {
+          hookEventName: 'SessionStart',
+          additionalContext: context ? `${NOTE_HINT}\n\n${context}` : NOTE_HINT,
+        },
       };
+    }
     return {};
   },
 
@@ -493,10 +533,12 @@ export const bridgeService = {
     } else {
       const permissionMode = input.permissions === 'ask' ? ASK_MODE : null;
       pendingStarts.set(title, { project_id: project.id, task, model: ran, permissionMode });
+      const rulesFile = await rulesFileFor(project.id, cwd, title);
       started = await claudeCode.start({
         cwd,
         title,
         prompt: input.body,
+        ...(rulesFile ? { rulesFile } : {}),
         ...(permissionMode ? { permissionMode } : {}),
         ...(option ? { model: option.modelRef } : {}),
       });
@@ -652,10 +694,14 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
   if (agent?.kind !== 'background') return 'queued';
   const messages = await busMessageService.findQueuedFor(target.id);
   waking.add(target.id);
+  const rulesFile = target.project_id
+    ? await rulesFileFor(target.project_id, target.cwd, target.title)
+    : null;
   const woke = await claudeCode.resume({
     externalId: target.externalId,
     cwd: target.cwd,
     title: target.title,
+    ...(rulesFile ? { rulesFile } : {}),
     prompt: `${await render(messages)}\n${AFTER_RESTART}`,
     ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
   });
@@ -720,6 +766,7 @@ async function runNative(session: Session, prompt: string): Promise<void> {
     endpoint: option.endpoint,
     model: option.modelRef,
     ...(project ? { project: project.name } : {}),
+    rules: await instructionsService.atStart(session),
     bus,
     takeMail: async () => {
       const fresh = await agentSessionService.findById(session.id);
