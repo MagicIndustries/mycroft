@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import {
   Activity,
+  Gavel,
   Rocket,
   Target,
   GitPullRequestArrow,
@@ -42,6 +43,7 @@ import { environmentCapabilities } from '@app/shared/environment/environment.cap
 import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.capabilities.js';
 import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabilities.js';
 import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
+import { decisionCapabilities } from '@app/shared/decision/decision.capabilities.js';
 import { useAuth } from './auth.js';
 import { useActor } from './modules/auth/Guarded.js';
 import { moduleRoutes } from './routes.gen.js';
@@ -148,6 +150,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Rocket,
     cap: deploymentCapabilities.read,
+  },
+  {
+    to: '/decisions',
+    label: 'Decisions',
+    group: 'Console',
+    icon: Gavel,
+    cap: decisionCapabilities.read,
   },
   {
     to: '/partProposals',

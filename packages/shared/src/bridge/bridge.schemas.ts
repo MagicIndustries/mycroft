@@ -128,6 +128,16 @@ export const BridgeDeployStatusSchema = z.object({
   from: z.string().min(1),
   id: z.coerce.number().int(),
 });
+export const BridgeDecisionSchema = z.object({
+  from: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  kind: z.enum(['architecture', 'rule', 'product', 'process', 'assumption']),
+  decision: z.string().min(1),
+  context: z.string().optional(),
+  consequences: z.string().optional(),
+  source: z.string().max(500).optional(),
+});
+export type BridgeDecision = z.infer<typeof BridgeDecisionSchema>;
 export const BridgeWorkProjectsSchema = z.object({ from: z.string().min(1) });
 export const BridgeWorkProjectSchema = z.object({
   project: z.string(),

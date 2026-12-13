@@ -3,6 +3,7 @@ import { agentSessionContract } from '@app/shared/agentSession/agentSession.cont
 import { authContract } from '@app/shared/auth/auth.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { connectionContract } from '@app/shared/connection/connection.contract.js';
+import { decisionContract } from '@app/shared/decision/decision.contract.js';
 import { deploymentContract } from '@app/shared/deployment/deployment.contract.js';
 import { deployTargetContract } from '@app/shared/deployTarget/deployTarget.contract.js';
 import { environmentContract } from '@app/shared/environment/environment.contract.js';
@@ -27,6 +28,7 @@ export const modulesContract = {
   auth: authContract,
   busMessages: busMessageContract,
   connections: connectionContract,
+  decisions: decisionContract,
   deployments: deploymentContract,
   deployTargets: deployTargetContract,
   environments: environmentContract,

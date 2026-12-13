@@ -74,7 +74,17 @@ export function ProjectView() {
           renderUser={(userId) => <UserChipById userId={userId} />}
         />
       }
-      actions={<Button onClick={() => void navigate(`/projects/${row.id}/edit`)}>Edit</Button>}
+      actions={
+        <>
+          <Button
+            variant="outline"
+            onClick={() => void navigate(`/decisions?project=${row.id}&review=any`)}
+          >
+            Decision log
+          </Button>
+          <Button onClick={() => void navigate(`/projects/${row.id}/edit`)}>Edit</Button>
+        </>
+      }
     >
       <Section title="Details">
         <ViewFieldGrid>
