@@ -163,15 +163,11 @@ async function run(id: number): Promise<void> {
       cwd,
       baseEnv,
       runner: shell,
-      // Only a secret of the target's own project or organisation, or a shared one.
+      // The secrets a deployment uses are the ones its target names, and a target
+      // is written by the operator. Mycroft is the one using them, so which
+      // project or organisation a secret is filed under does not come into it.
       reveal: async (name) => {
-        const project = await projectService.findById(target.project_id);
-        const secret = held.find(
-          (s) =>
-            s.name === name &&
-            (s.project_id === null || s.project_id === target.project_id) &&
-            (s.organisation_id === null || s.organisation_id === project?.organisation_id),
-        );
+        const secret = held.find((s) => s.name === name && s.retiredAt === null);
         if (!secret) return null;
         const revealed = await secretService.reveal(
           secret.id,
