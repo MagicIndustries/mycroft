@@ -1,0 +1,4 @@
+# The folder release.sh works in, under the deploy user's home (DEPLOY_DIR).
+app_box_dir: app
+# The user that deploys: the one the deploy logs in as.
+app_box_user: "{{ ansible_user }}"

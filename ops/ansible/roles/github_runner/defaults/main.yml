@@ -1,0 +1,9 @@
+# The user jobs run as, and where the runner lives.
+github_runner_user: runner
+github_runner_dir: /opt/actions-runner
+# The repo or organisation the runner serves, e.g. https://github.com/emagineer-tech
+github_runner_url: ""
+# A registration token from that repo's or organisation's runner settings. It
+# lasts an hour and is given by Mycroft at run time; never written in a file here.
+github_runner_token: ""
+github_runner_labels: self-hosted

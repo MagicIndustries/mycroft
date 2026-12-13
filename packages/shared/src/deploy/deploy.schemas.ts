@@ -43,3 +43,22 @@ export const ReleaseScriptSettingsSchema = z.object({
   /** The secret holding a token that can read the private packages the build installs. */
   npmTokenSecret: z.string().min(1, 'Name the secret that holds the packages token'),
 });
+
+export const AnsibleSettingsSchema = z.object({
+  /** The folder in the fetched code that holds ansible.cfg and the roles. */
+  dir: z.string().min(1).default('ops/ansible'),
+  /** The playbook to run, relative to that folder. */
+  playbook: z.string().min(1, 'Say which playbook'),
+  /** The inventory, relative to that folder (or an absolute path on this machine). */
+  inventory: z.string().min(1, 'Say which inventory'),
+  /** The hosts or groups to keep to; all the playbook names when empty. */
+  limit: z.string().default(''),
+  /** Report what would change and change nothing. */
+  check: z.boolean().default(false),
+  /** Variables given to the playbook as written here. Never a secret. */
+  vars: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+  /** Playbook variable → the name of the secret whose value it is given. */
+  secretVars: z.record(z.string(), z.string()).default({}),
+  /** The secret holding the private key that may log in to the hosts; this user's own keys when empty. */
+  sshKeySecret: z.string().default(''),
+});

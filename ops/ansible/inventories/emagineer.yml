@@ -1,0 +1,20 @@
+# emagineer's machines. No secrets here: keys and tokens are given to a run by
+# Mycroft from its secrets store.
+all:
+  children:
+    app_boxes:
+      # One box per environment, each running a Hodor app's container stack.
+      # Created by OpenTofu in emagineer-core/infra; kept in a known state from here.
+      hosts:
+        core_test:
+          ansible_host: hubadmintest.emagineer.world
+        core_prod:
+          ansible_host: admin.emagineer.world
+      vars:
+        # ASSUMED, not confirmed: the Ubuntu image's own user. The deploy
+        # workflows take it from the DEPLOY_USER_* GitHub secrets.
+        ansible_user: ubuntu
+    ci_runners:
+      # Machines that run GitHub Actions jobs for emagineer and hodor repos.
+      # None yet: add one to try self-hosted checks against GitHub's runners.
+      hosts: {}

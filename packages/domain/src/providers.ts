@@ -2,7 +2,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createMail, createStorage, env } from '@hodor/core';
 import { createAlerts } from './alert/alertsProvider.js';
-import { createDeployments, releaseScriptAdapter, scriptAdapter } from './deploy/deployProvider.js';
+import {
+  ansibleAdapter,
+  createDeployments,
+  releaseScriptAdapter,
+  scriptAdapter,
+} from './deploy/deployProvider.js';
 import { createSecrets, instanceKey } from './secret/secretsProvider.js';
 
 /**
@@ -96,6 +101,8 @@ export const alerts = createAlerts({
 });
 
 // How things are put where they run. One provider; each way of deploying is an
-// adapter, chosen per target by the target's own record. Ansible and the app
-// stores' build services are adapters still to be added here.
-export const deployments = createDeployments({ adapters: [releaseScriptAdapter, scriptAdapter] });
+// adapter, chosen per target by the target's own record. The app stores' build
+// services are adapters still to be added here.
+export const deployments = createDeployments({
+  adapters: [releaseScriptAdapter, scriptAdapter, ansibleAdapter],
+});

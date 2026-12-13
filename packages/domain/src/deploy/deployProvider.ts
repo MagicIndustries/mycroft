@@ -1,4 +1,5 @@
 import {
+  AnsibleSettingsSchema,
   ReleaseScriptSettingsSchema,
   ScriptSettingsSchema,
 } from '@app/shared/deploy/deploy.schemas.js';
@@ -244,6 +245,55 @@ export const releaseScriptAdapter: DeployAdapter = {
           `(docker image rm ${q(tag('app'))} ${q(tag('edge'))} >/dev/null 2>&1 || true)`,
         ].join('; '),
       },
+    ];
+  },
+};
+
+// ---------------------------------------------------------------------------
+// ansible: bring machines to a known state with a playbook from the fetched
+// code. For machines (app boxes, CI runners, nodes), not for releasing an app.
+
+export const ansibleAdapter: DeployAdapter = {
+  name: 'ansible',
+  describes: 'Fetches the code and runs one of its Ansible playbooks against an inventory.',
+  plan(settings, release) {
+    const parsed = AnsibleSettingsSchema.safeParse(settings);
+    if (!parsed.success) return problems(parsed.error);
+    const s = parsed.data;
+    // A secret reaches the playbook through the environment and a lookup, so
+    // its value is never part of a command line.
+    const secretNames = Object.entries(s.secretVars);
+    const secrets = Object.fromEntries(
+      secretNames.map(([, secret], index) => [`MYCROFT_VAR_${index}`, secret]),
+    );
+    const args = [
+      `-i ${q(s.inventory)}`,
+      q(s.playbook),
+      ...(s.limit ? [`--limit ${q(s.limit)}`] : []),
+      ...(s.check ? ['--check', '--diff'] : []),
+      ...(s.sshKeySecret ? ['--private-key "$KEY"'] : []),
+      ...Object.entries(s.vars).map(([name, value]) => `-e ${q(`${name}=${String(value)}`)}`),
+      ...secretNames.map(
+        ([name], index) => `-e ${q(`${name}={{ lookup("env", "MYCROFT_VAR_${index}") }}`)}`,
+      ),
+    ];
+    return [
+      fetchStep(release),
+      ...(s.sshKeySecret
+        ? [
+            {
+              title: 'Load the login key',
+              command: `umask 077 && printf '%s\\n' "$DEPLOY_SSH_KEY" > deploy_key`,
+              secrets: { DEPLOY_SSH_KEY: s.sshKeySecret },
+            },
+          ]
+        : []),
+      {
+        title: `Run ${s.playbook}${s.check ? ' (changing nothing)' : ''}`,
+        command: `KEY="$PWD/deploy_key"; cd ${q(`src/${s.dir}`)} && ANSIBLE_FORCE_COLOR=0 ansible-playbook ${args.join(' ')}`,
+        secrets,
+      },
+      ...(s.sshKeySecret ? [{ title: 'Tidy up', always: true, command: 'rm -f deploy_key' }] : []),
     ];
   },
 };

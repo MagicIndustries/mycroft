@@ -1,0 +1,2 @@
+# The Node line the Hodor repos build with (their CI uses 22).
+dev_toolchain_node_major: 22

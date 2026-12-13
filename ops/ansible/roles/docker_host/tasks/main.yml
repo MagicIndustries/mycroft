@@ -1,0 +1,56 @@
+# Docker Engine and the compose plugin from Docker's own apt repository, on
+# Ubuntu or Debian. The same result as the first-boot script in
+# emagineer-core/infra/modules/app-instance, but safe to run again at any time.
+- name: Packages needed to add a repository
+  ansible.builtin.apt:
+    # python3-debian is what the repository module below needs on the machine.
+    name: [ca-certificates, curl, python3-debian]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Folder for repository keys
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Docker's repository key
+  ansible.builtin.get_url:
+    url: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg"
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Docker's apt repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: [stable]
+    signed_by: /etc/apt/keyrings/docker.asc
+  register: docker_repository
+
+- name: Docker Engine and plugins
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+    update_cache: "{{ docker_repository is changed }}"
+
+- name: Docker running, and started at boot
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Users who may run docker
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users | default([ansible_user]) }}"
