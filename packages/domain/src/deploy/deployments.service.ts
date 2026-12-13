@@ -156,6 +156,8 @@ async function run(id: number): Promise<void> {
     const baseEnv = Object.fromEntries(
       PASSED_ON.flatMap((key) => (process.env[key] ? [[key, process.env[key] as string]] : [])),
     );
+    // Command-line tools Mycroft installed for itself (ansible among them) are found first.
+    baseEnv['PATH'] = `${join(homedir(), '.mycroft', 'tools', 'bin')}:${baseEnv['PATH'] ?? ''}`;
     const held = await secretService.findAll();
     const result = await deployments.run(plan, {
       cwd,

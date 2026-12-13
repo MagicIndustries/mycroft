@@ -2,5 +2,5 @@
 // schema imports, so both the deployTarget table and the schema layer can
 // depend on it. Add a value here and both sides pick it up.
 
-export const DEPLOY_TARGET_ADAPTER = ['releaseScript', 'script'] as const;
+export const DEPLOY_TARGET_ADAPTER = ['releaseScript', 'script', 'ansible'] as const;
 export type DeployTargetAdapter = (typeof DEPLOY_TARGET_ADAPTER)[number];

@@ -1,0 +1,37 @@
+# What a box needs before a Hodor app's first release: Docker, and the folder
+# the deploy ships into. The app's own .env.prod is put there by a person; it
+# holds secrets and is never written by this role.
+- name: Docker
+  ansible.builtin.import_role:
+    name: docker_host
+  vars:
+    docker_users: ["{{ app_box_user }}"]
+
+- name: The deploy user's record
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ app_box_user }}"
+
+- name: The deploy user's home
+  ansible.builtin.set_fact:
+    app_box_home: "{{ ansible_facts['getent_passwd'][app_box_user][4] }}"
+
+- name: The app's folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ app_box_user }}"
+    mode: "0750"
+  loop:
+    - "{{ app_box_home }}/{{ app_box_dir }}"
+    - "{{ app_box_home }}/{{ app_box_dir }}/deploy"
+
+- name: Whether the app's environment file is there
+  ansible.builtin.stat:
+    path: "{{ app_box_home }}/{{ app_box_dir }}/.env.prod"
+  register: app_box_env
+
+- name: Say so when it is missing
+  ansible.builtin.debug:
+    msg: "No .env.prod on this box yet: a release will fail until a person puts one in {{ app_box_dir }}/."
+  when: not app_box_env.stat.exists

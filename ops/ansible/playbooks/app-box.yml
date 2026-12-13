@@ -1,0 +1,7 @@
+# Bring a Hodor app's box to the state a release expects.
+#   ansible-playbook playbooks/app-box.yml --limit core_test
+- name: A Hodor app's box
+  hosts: app_boxes
+  become: true
+  roles:
+    - app_box

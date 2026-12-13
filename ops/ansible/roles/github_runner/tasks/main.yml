@@ -1,0 +1,81 @@
+# A self-hosted GitHub Actions runner as a service. With no URL and token it
+# installs the runner and stops short of registering it.
+- name: The user jobs run as
+  ansible.builtin.user:
+    name: "{{ github_runner_user }}"
+    shell: /bin/bash
+    groups: docker
+    append: true
+
+- name: The runner's folder
+  ansible.builtin.file:
+    path: "{{ github_runner_dir }}"
+    state: directory
+    owner: "{{ github_runner_user }}"
+    mode: "0755"
+
+- name: The newest runner release
+  ansible.builtin.uri:
+    url: https://api.github.com/repos/actions/runner/releases/latest
+    return_content: true
+  register: github_runner_release
+  when: github_runner_version is not defined
+
+- name: Which version and build to fetch
+  ansible.builtin.set_fact:
+    github_runner_resolved: "{{ github_runner_version | default(github_runner_release.json.tag_name | default('') | regex_replace('^v', '')) }}"
+    github_runner_arch: "{{ {'x86_64': 'x64', 'aarch64': 'arm64'}[ansible_facts['architecture']] }}"
+
+- name: The runner itself
+  ansible.builtin.unarchive:
+    src: "https://github.com/actions/runner/releases/download/v{{ github_runner_resolved }}/actions-runner-linux-{{ github_runner_arch }}-{{ github_runner_resolved }}.tar.gz"
+    dest: "{{ github_runner_dir }}"
+    remote_src: true
+    owner: "{{ github_runner_user }}"
+    creates: "{{ github_runner_dir }}/config.sh"
+
+- name: Libraries the runner needs
+  ansible.builtin.shell:
+    cmd: ./bin/installdependencies.sh && touch .dependencies-installed
+    chdir: "{{ github_runner_dir }}"
+    creates: "{{ github_runner_dir }}/.dependencies-installed"
+
+- name: Register it
+  become: true
+  become_user: "{{ github_runner_user }}"
+  ansible.builtin.command:
+    cmd: >-
+      ./config.sh --unattended --replace
+      --url {{ github_runner_url }}
+      --token {{ github_runner_token }}
+      --name {{ inventory_hostname }}
+      --labels {{ github_runner_labels }}
+    chdir: "{{ github_runner_dir }}"
+    creates: "{{ github_runner_dir }}/.runner"
+  no_log: true
+  when: github_runner_url | length > 0 and github_runner_token | length > 0
+
+- name: Whether it is registered
+  ansible.builtin.stat:
+    path: "{{ github_runner_dir }}/.runner"
+  register: github_runner_registered
+
+- name: Install it as a service
+  ansible.builtin.command:
+    cmd: "./svc.sh install {{ github_runner_user }}"
+    chdir: "{{ github_runner_dir }}"
+    creates: "{{ github_runner_dir }}/.service"
+  when: github_runner_registered.stat.exists
+
+- name: Start the service
+  ansible.builtin.command:
+    cmd: ./svc.sh start
+    chdir: "{{ github_runner_dir }}"
+  register: github_runner_start
+  changed_when: "'active (running)' not in github_runner_start.stdout"
+  when: github_runner_registered.stat.exists
+
+- name: Say so when it was not registered
+  ansible.builtin.debug:
+    msg: "The runner is installed but not registered: run again with github_runner_url and github_runner_token."
+  when: not github_runner_registered.stat.exists

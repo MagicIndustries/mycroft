@@ -1,0 +1,9 @@
+# Toby's own machines, for his project work. Empty until he names them. The
+# homelab's Proxmox playbooks are separate and will be redone here later.
+all:
+  children:
+    ci_runners:
+      hosts: {}
+    nodes:
+      # Machines that run agent sessions for Mycroft.
+      hosts: {}

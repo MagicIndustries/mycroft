@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ansibleAdapter,
   createDeployments,
   releaseScriptAdapter,
   scriptAdapter,
@@ -53,6 +54,30 @@ describe('the releaseScript adapter', () => {
     const pinned = releaseScriptAdapter.plan({ ...box, hostKey: 'ssh-ed25519 AAAA' }, release);
     expect(JSON.stringify(pinned)).toContain('StrictHostKeyChecking=yes');
     expect(JSON.stringify(releaseScriptAdapter.plan(box, release))).toContain('accept-new');
+  });
+});
+
+describe('the ansible adapter', () => {
+  const plan = ansibleAdapter.plan(
+    {
+      playbook: 'playbooks/ci-runner.yml',
+      inventory: 'inventories/emagineer.yml',
+      limit: 'runner1',
+      vars: { github_runner_url: 'https://github.com/x' },
+      secretVars: { github_runner_token: 'runner-token' },
+    },
+    release,
+  ) as DeployStep[];
+  const run = plan.find((step) => step.title.startsWith('Run '));
+
+  it('keeps a secret out of the command line and hands it over by name', () => {
+    expect(run?.secrets).toEqual({ MYCROFT_VAR_0: 'runner-token' });
+    expect(run?.command).toContain('lookup("env", "MYCROFT_VAR_0")');
+    expect(run?.command).toContain('--limit');
+  });
+
+  it('uses this user’s own keys unless a key secret is named', () => {
+    expect(plan.map((step) => step.title)).toEqual(['Fetch test', 'Run playbooks/ci-runner.yml']);
   });
 });
 
