@@ -2,7 +2,9 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
+import { DeployTargetCreateSchema } from '@app/shared/deployTarget/deployTarget.schemas.js';
 import { EnvironmentCreateSchema } from '@app/shared/environment/environment.schemas.js';
+import { InstructionPartCreateSchema } from '@app/shared/instructionPart/instructionPart.schemas.js';
 import { OrganisationCreateSchema } from '@app/shared/organisation/organisation.schemas.js';
 import { ProjectCreateSchema } from '@app/shared/project/project.schemas.js';
 import { ServiceCreateSchema } from '@app/shared/service/service.schemas.js';
@@ -30,6 +32,10 @@ interface Kind {
   schema: z.ZodType;
   api: any;
   sortBy: string;
+  /** Which of the records may be picked; all of them when absent. */
+  only?: (row: Record<string, unknown>) => boolean;
+  /** What a new one starts with, beside its name. */
+  starts?: Record<string, unknown>;
 }
 
 export const RECORD_KINDS = {
@@ -61,6 +67,22 @@ export const RECORD_KINDS = {
     api: tsr.projects,
     sortBy: 'name',
   },
+  playbook: {
+    noun: 'playbook',
+    key: 'instructionParts',
+    schema: InstructionPartCreateSchema,
+    api: tsr.instructionParts,
+    sortBy: 'name',
+    only: (row) => row['kind'] === 'playbook' && !row['retiredAt'],
+    starts: { kind: 'playbook', layer: 'project' },
+  },
+  deployTarget: {
+    noun: 'deploy target',
+    key: 'deployTargets',
+    schema: DeployTargetCreateSchema,
+    api: tsr.deployTargets,
+    sortBy: 'name',
+  },
 } satisfies Record<string, Kind>;
 export type RecordKind = keyof typeof RECORD_KINDS;
 
@@ -75,7 +97,9 @@ export function useRecords(kind: RecordKind): { id: number; name: string }[] | u
     queryKey: [spec.key, 'all'],
     queryData: { query: { ...ALL, sortBy: spec.sortBy } },
   });
-  return list.data?.status === 200 ? list.data.body.items : undefined;
+  if (list.data?.status !== 200) return undefined;
+  const rows = list.data.body.items as { id: number; name: string }[];
+  return spec.only ? rows.filter((row) => spec.only?.(row as Record<string, unknown>)) : rows;
 }
 
 /** A lookup from id to name, for lists that show what a row points at. */
@@ -151,7 +175,7 @@ export function RecordPicker({ kind, value, onChange, ...chrome }: RecordPickerP
               error={create.isError}
               serverError={create.error}
               help={RECORD_HELP[kind] ?? {}}
-              defaultValues={{ name: draft }}
+              defaultValues={{ ...spec.starts, name: draft }}
               onSubmit={(body) => create.mutate({ body })}
             />
           ) : null}
@@ -168,12 +192,16 @@ const KIND_OF: Record<string, RecordKind> = {
   project_id: 'project',
   toProject_id: 'project',
   fromProject_id: 'project',
+  playbook_id: 'playbook',
+  target_id: 'deployTarget',
 };
 const LABEL: Record<RecordKind, string> = {
   organisation: 'Organisation',
   service: 'Service',
   environment: 'Environment',
   project: 'Project',
+  playbook: 'Playbook',
+  deployTarget: 'Deploy target',
 };
 
 /**
@@ -212,6 +240,8 @@ const PLURAL: Record<RecordKind, string> = {
   service: 'services',
   environment: 'environments',
   project: 'projects',
+  playbook: 'instructionParts',
+  deployTarget: 'deployTargets',
 };
 
 /** Whether a field points at one of these records, and so should show its name. */

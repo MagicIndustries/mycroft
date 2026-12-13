@@ -2,6 +2,8 @@ import type { ReactElement } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import {
   Activity,
+  Rocket,
+  Target,
   GitPullRequestArrow,
   Building2,
   Layers,
@@ -38,6 +40,8 @@ import { organisationCapabilities } from '@app/shared/organisation/organisation.
 import { serviceCapabilities } from '@app/shared/service/service.capabilities.js';
 import { environmentCapabilities } from '@app/shared/environment/environment.capabilities.js';
 import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.capabilities.js';
+import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabilities.js';
+import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
 import { useAuth } from './auth.js';
 import { useActor } from './modules/auth/Guarded.js';
 import { moduleRoutes } from './routes.gen.js';
@@ -139,6 +143,13 @@ const NAV: NavItem[] = [
     cap: instructionPartCapabilities.read,
   },
   {
+    to: '/deployments',
+    label: 'Deployments',
+    group: 'Console',
+    icon: Rocket,
+    cap: deploymentCapabilities.read,
+  },
+  {
     to: '/partProposals',
     label: 'Proposed changes',
     group: 'Console',
@@ -166,6 +177,13 @@ const NAV: NavItem[] = [
     group: 'Records',
     icon: ScrollText,
     cap: sessionEventCapabilities.read,
+  },
+  {
+    to: '/deployTargets',
+    label: 'Deploy targets',
+    group: 'Admin',
+    icon: Target,
+    cap: deployTargetCapabilities.read,
   },
   {
     to: '/organisations',

@@ -28,6 +28,7 @@ const REASON = {
   access: 'Asked for access it was not started with',
   work: 'Asked for work in another project that waits for your yes',
   proposal: 'Proposed a change to the instructions that waits for your yes',
+  deploy: 'Asked for a deployment that waits for your yes',
 } as const;
 
 export interface ParkedNote {
@@ -64,6 +65,15 @@ export interface ProposalAsk {
   createdAt: Date;
 }
 
+export interface DeployAsk {
+  id: number;
+  session_id: number;
+  target: string;
+  ref: string;
+  reason: string | null;
+  createdAt: Date;
+}
+
 export function buildNeeds(
   sessions: AgentSession[],
   parked: ParkedNote[],
@@ -77,6 +87,8 @@ export function buildNeeds(
   work: WorkAsk[] = [],
   /** Proposed changes to instruction parts that wait for the operator. */
   proposals: ProposalAsk[] = [],
+  /** Deployments a session asked for that wait for the operator. */
+  deploys: DeployAsk[] = [],
 ): NeedItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const needs: NeedItem[] = [];
@@ -95,6 +107,7 @@ export function buildNeeds(
       access_id: null,
       work_id: null,
       proposal_id: null,
+      deploy_id: null,
     });
   }
   for (const item of parked) {
@@ -115,6 +128,7 @@ export function buildNeeds(
       access_id: null,
       work_id: null,
       proposal_id: null,
+      deploy_id: null,
     });
   }
   for (const ask of access) {
@@ -133,6 +147,7 @@ export function buildNeeds(
       access_id: ask.id,
       work_id: null,
       proposal_id: null,
+      deploy_id: null,
     });
   }
   for (const ask of work) {
@@ -151,6 +166,7 @@ export function buildNeeds(
       access_id: null,
       work_id: ask.id,
       proposal_id: null,
+      deploy_id: null,
     });
   }
   for (const ask of proposals) {
@@ -169,6 +185,26 @@ export function buildNeeds(
       access_id: null,
       work_id: null,
       proposal_id: ask.id,
+      deploy_id: null,
+    });
+  }
+  for (const ask of deploys) {
+    const session = byId.get(ask.session_id);
+    if (!session) continue;
+    needs.push({
+      key: `d${ask.id}`,
+      class: 'waiting',
+      session_id: session.id,
+      title: session.title,
+      reason: REASON.deploy,
+      detail: `${ask.ref} to ${ask.target}${ask.reason ? `: ${ask.reason}` : ''}`,
+      since: ask.createdAt,
+      parked_id: null,
+      approval_id: null,
+      access_id: null,
+      work_id: null,
+      proposal_id: null,
+      deploy_id: ask.id,
     });
   }
   return needs.sort(

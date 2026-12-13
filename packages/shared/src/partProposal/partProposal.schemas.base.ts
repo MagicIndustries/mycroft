@@ -9,6 +9,7 @@ export const PartProposalSchemaBase = z.object({
   name: z.string(),
   title: z.string(),
   kind: z.enum(PART_PROPOSAL_KIND),
+  project_id: z.number().int().nullable(),
   summary: z.string().nullable(),
   body: z.string(),
   note: z.string(),

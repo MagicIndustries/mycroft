@@ -146,6 +146,8 @@ export const NeedItemSchema = z.object({
   work_id: z.number().int().nullable(),
   /** Set when a session has proposed a change to an instruction part. */
   proposal_id: z.number().int().nullable(),
+  /** Set when a session has asked for a deployment that waits for the operator. */
+  deploy_id: z.number().int().nullable(),
 });
 export type NeedItem = z.infer<typeof NeedItemSchema>;
 
@@ -187,3 +189,24 @@ export const WorkAskSchema = z.object({
   body: z.string().min(1),
 });
 export type WorkAsk = z.infer<typeof WorkAskSchema>;
+
+/** The operator deploying from the console. */
+export const DeployAskSchema = z.object({
+  target_id: z.number().int(),
+  /** A branch or tag that is pushed. */
+  ref: z.string().trim().min(1).max(200),
+});
+export type DeployAsk = z.infer<typeof DeployAskSchema>;
+
+/** What a deployment would run: shown before anything does. */
+export const DeployPlanSchema = z.object({
+  steps: z.array(
+    z.object({
+      title: z.string(),
+      command: z.string(),
+      secrets: z.array(z.string()),
+      always: z.boolean(),
+    }),
+  ),
+});
+export type DeployPlan = z.infer<typeof DeployPlanSchema>;
