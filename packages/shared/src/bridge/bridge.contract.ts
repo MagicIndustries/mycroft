@@ -14,6 +14,7 @@ import {
   BridgeWorkAskSchema,
   BridgeWorkFinishSchema,
   BridgeWorkProjectSchema,
+  BridgeDecisionSchema,
   BridgeDeployAskSchema,
   BridgeDeployStatusSchema,
   BridgePartProposeSchema,
@@ -127,6 +128,18 @@ export const bridgeContract = c.router({
     method: 'POST',
     path: '/bridge/deploy/status',
     body: BridgeDeployStatusSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  decisionRecord: {
+    method: 'POST',
+    path: '/bridge/decisions',
+    body: BridgeDecisionSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  decisionList: {
+    method: 'POST',
+    path: '/bridge/decisions/list',
+    body: BridgeWorkProjectsSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
   workProjects: {
