@@ -117,6 +117,17 @@ export const BridgePartProposeSchema = z.object({
   kind: z.enum(['rule', 'notes', 'reference', 'skill', 'agent', 'playbook']).optional(),
 });
 export type BridgePartPropose = z.infer<typeof BridgePartProposeSchema>;
+export const BridgeDeployAskSchema = z.object({
+  from: z.string().min(1),
+  target: z.string().trim().min(1),
+  ref: z.string().trim().min(1).max(200),
+  reason: z.string().min(1).max(1000),
+});
+export type BridgeDeployAsk = z.infer<typeof BridgeDeployAskSchema>;
+export const BridgeDeployStatusSchema = z.object({
+  from: z.string().min(1),
+  id: z.coerce.number().int(),
+});
 export const BridgeWorkProjectsSchema = z.object({ from: z.string().min(1) });
 export const BridgeWorkProjectSchema = z.object({
   project: z.string(),

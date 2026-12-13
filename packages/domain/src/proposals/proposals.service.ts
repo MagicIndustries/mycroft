@@ -62,6 +62,7 @@ export const proposalsService = {
         name,
         title: input.title?.trim() || part?.title || name,
         kind: (input.kind ?? part?.kind ?? 'playbook') as PartProposalKind,
+        project_id: part ? null : (session.project_id ?? null),
         summary: input.summary?.trim() || part?.summary || null,
         body: input.body,
         note: input.note,
@@ -114,11 +115,11 @@ export const proposalsService = {
               name: proposal.name,
               title: proposal.title,
               kind: proposal.kind,
-              // A new part starts with the project whose session wrote it. The
+              // A new part starts with the project it was written for. The
               // operator widens it from the part's own screen.
-              layer: session?.project_id ? 'project' : 'instance',
+              layer: proposal.project_id ? 'project' : 'instance',
               scope: null,
-              project_id: session?.project_id ?? null,
+              project_id: proposal.project_id,
               service_id: null,
               environment_id: null,
               summary: proposal.summary,

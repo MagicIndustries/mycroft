@@ -6,6 +6,8 @@ import { approvalRouter } from './routers/approval.router.js';
 import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
 import { connectionRouter } from './routers/connection.router.js';
+import { deployTargetRouter } from './routers/deployTarget.router.js';
+import { deploymentRouter } from './routers/deployment.router.js';
 import { environmentRouter } from './routers/environment.router.js';
 import { instructionPartRouter } from './routers/instructionPart.router.js';
 import { instructionPartVersionRouter } from './routers/instructionPartVersion.router.js';
@@ -36,6 +38,8 @@ export const routers = [
   authRouter,
   busMessageRouter,
   connectionRouter,
+  deployTargetRouter,
+  deploymentRouter,
   environmentRouter,
   instructionPartRouter,
   instructionPartVersionRouter,

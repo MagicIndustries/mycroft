@@ -5,6 +5,8 @@ import { agentSessionCapabilities } from './agentSession/agentSession.capabiliti
 import { approvalCapabilities } from './approval/approval.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { connectionCapabilities } from './connection/connection.capabilities.js';
+import { deployTargetCapabilities } from './deployTarget/deployTarget.capabilities.js';
+import { deploymentCapabilities } from './deployment/deployment.capabilities.js';
 import { environmentCapabilities } from './environment/environment.capabilities.js';
 import { instructionPartCapabilities } from './instructionPart/instructionPart.capabilities.js';
 import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
@@ -35,6 +37,8 @@ export const capabilityGroups = [
   approvalCapabilities.$group,
   busMessageCapabilities.$group,
   connectionCapabilities.$group,
+  deployTargetCapabilities.$group,
+  deploymentCapabilities.$group,
   environmentCapabilities.$group,
   instructionPartCapabilities.$group,
   instructionPartVersionCapabilities.$group,

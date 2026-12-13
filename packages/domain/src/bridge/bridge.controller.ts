@@ -2,10 +2,12 @@ import { connectionsService } from '../connections/connections.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { reportText, setupReport } from '../repoType/setupReport.js';
 import type {
+  BridgeDeployAsk,
   BridgePartPropose,
   BridgeWorkAsk,
   BridgeWorkFinish,
 } from '@app/shared/bridge/bridge.schemas.js';
+import { deploymentsService } from '../deploy/deployments.service.js';
 import { proposalsService } from '../proposals/proposals.service.js';
 import { workRequestsService } from '../workRequests/workRequests.service.js';
 import { instructionsService } from '../instructions/instructions.service.js';
@@ -29,6 +31,9 @@ export const bridgeController = {
   hello: (sessionId: string) => service.hello(sessionId),
   sessions: () => service.sessions(),
   partPropose: (input: BridgePartPropose) => proposalsService.propose(input),
+  deployTargets: (from: string) => deploymentsService.targets(from),
+  deployAsk: (input: BridgeDeployAsk) => deploymentsService.ask(input),
+  deployStatus: (from: string, id: number) => deploymentsService.status(from, id),
   workProjects: (from: string) => workRequestsService.projects(from),
   workAsk: (input: BridgeWorkAsk) => workRequestsService.ask(input),
   workFinish: (input: BridgeWorkFinish) => workRequestsService.finish(input),

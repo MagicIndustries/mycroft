@@ -3,6 +3,8 @@ import { agentSessionRoutes } from './modules/agentSession/agentSession.routes.j
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { connectionRoutes } from './modules/connection/connection.routes.js';
+import { deployTargetRoutes } from './modules/deployTarget/deployTarget.routes.js';
+import { deploymentRoutes } from './modules/deployment/deployment.routes.js';
 import { environmentRoutes } from './modules/environment/environment.routes.js';
 import { instructionPartRoutes } from './modules/instructionPart/instructionPart.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
@@ -25,6 +27,8 @@ export const moduleRoutes = [
   ...authRoutes,
   ...busMessageRoutes,
   ...connectionRoutes,
+  ...deployTargetRoutes,
+  ...deploymentRoutes,
   ...environmentRoutes,
   ...instructionPartRoutes,
   ...modelOptionRoutes,

@@ -11,6 +11,8 @@ import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import { projectService } from '../project/project.service.js';
+import { deploymentsService } from '../deploy/deployments.service.js';
+import { deployTargetService } from '../deployTarget/deployTarget.service.js';
 import { partProposalService } from '../partProposal/partProposal.service.js';
 import { workRequestService } from '../workRequest/workRequest.service.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
@@ -55,18 +57,31 @@ async function recoverNative(): Promise<void> {
 export const consoleService = {
   async board(actor: Actor): Promise<Board> {
     await recoverNative();
-    const [sessions, reads, parked, stored, pending, access, held, proposed, projects] =
-      await Promise.all([
-        agentSessionService.findBoard(),
-        sessionReadService.findForUser(actor.id),
-        parkedItemService.findOpen(),
-        settingService.forUser(actor.id),
-        approvalService.findPending(),
-        secretAccessService.pending(),
-        workRequestService.findHeld(),
-        partProposalService.findHeld(),
-        projectService.findAll(),
-      ]);
+    const [
+      sessions,
+      reads,
+      parked,
+      stored,
+      pending,
+      access,
+      held,
+      proposed,
+      deploys,
+      targets,
+      projects,
+    ] = await Promise.all([
+      agentSessionService.findBoard(),
+      sessionReadService.findForUser(actor.id),
+      parkedItemService.findOpen(),
+      settingService.forUser(actor.id),
+      approvalService.findPending(),
+      secretAccessService.pending(),
+      workRequestService.findHeld(),
+      partProposalService.findHeld(),
+      deploymentsService.pending(),
+      deployTargetService.findAll(),
+      projectService.findAll(),
+    ]);
     const projectName = new Map(projects.map((p) => [p.id, p.name]));
     const work = held.flatMap((request) =>
       request.fromSession_id === null
@@ -104,6 +119,20 @@ export const consoleService = {
                 name: proposal.name,
                 note: proposal.note,
                 createdAt: proposal.createdAt,
+              },
+            ],
+      ),
+      deploys.flatMap((deployment) =>
+        deployment.fromSession_id === null
+          ? []
+          : [
+              {
+                id: deployment.id,
+                session_id: deployment.fromSession_id,
+                target: targets.find((t) => t.id === deployment.target_id)?.name ?? 'a target',
+                ref: deployment.ref,
+                reason: deployment.reason,
+                createdAt: deployment.createdAt,
               },
             ],
       ),

@@ -9,6 +9,8 @@ import {
   ApprovalDecideSchema,
   ApprovalDecidedSchema,
   WorkAskSchema,
+  DeployAskSchema,
+  DeployPlanSchema,
   SessionParkSchema,
   SessionSeenResultSchema,
   SessionSendResultSchema,
@@ -83,6 +85,26 @@ export const agentSessionContract = c.router({
   decideWork: {
     method: 'POST',
     path: '/console/work/:id',
+    pathParams: sessionId,
+    body: ApprovalDecideSchema,
+    responses: { 200: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },
+  },
+  planDeploy: {
+    method: 'POST',
+    path: '/console/deployments/plan',
+    body: DeployAskSchema,
+    // 409: the target's settings cannot produce a plan; the message says what is missing.
+    responses: { 200: DeployPlanSchema, 404: errorBody, 409: errorBody },
+  },
+  askDeploy: {
+    method: 'POST',
+    path: '/console/deployments',
+    body: DeployAskSchema,
+    responses: { 201: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },
+  },
+  decideDeploy: {
+    method: 'POST',
+    path: '/console/deployments/:id',
     pathParams: sessionId,
     body: ApprovalDecideSchema,
     responses: { 200: ApprovalDecidedSchema, 404: errorBody, 409: errorBody },

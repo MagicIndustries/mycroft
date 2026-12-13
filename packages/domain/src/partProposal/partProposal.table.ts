@@ -2,6 +2,7 @@ import { pgTable, bigint, integer, text, timestamp, varchar } from 'drizzle-orm/
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { agentSession } from '../agentSession/agentSession.table.js';
 import { instructionPart } from '../instructionPart/instructionPart.table.js';
+import { project } from '../project/project.table.js';
 import { user } from '../user/user.table.js';
 import type {
   PartProposalKind,
@@ -14,6 +15,8 @@ export const partProposal = pgTable('part_proposal', {
   name: text('name').notNull(),
   title: text('title').notNull(),
   kind: varchar('kind', { length: 255 }).$type<PartProposalKind>().notNull(),
+  // The project a NEW part would belong to; empty makes it one every project may read.
+  project_id: integer('project_id').references(() => project.id, { onDelete: 'restrict' }),
   summary: text('summary'),
   body: text('body').notNull(),
   note: text('note').notNull(),

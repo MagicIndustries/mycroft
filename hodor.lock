@@ -113,6 +113,16 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "DeployTarget": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "Deployment": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {
