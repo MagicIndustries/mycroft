@@ -17,6 +17,7 @@ export const AgentSessionSchemaBase = z.object({
   lastSeenAt: z.coerce.date().nullable(),
   project_id: z.number().int().nullable(),
   task: z.string().nullable(),
+  thread_id: z.number().int().nullable(),
   model: z.string().nullable(),
   permissionMode: z.string().nullable(),
   note: z.string().nullable(),

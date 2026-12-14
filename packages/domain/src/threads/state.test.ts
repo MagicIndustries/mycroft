@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { STALE_AFTER_MS, firstTitle, matchByName, sessionName, threadState } from './state.js';
+
+const now = new Date('2026-12-14T10:00:00Z');
+const facts = {
+  closedAt: null,
+  standing: false,
+  activeAt: now,
+  workers: [] as { state: string; needs: string }[],
+  needs: 0,
+  starting: false,
+  blocked: false,
+  prompted: true,
+};
+
+describe('the state of a thread', () => {
+  it('is waiting on the operator before it is running', () => {
+    const workers = [
+      { state: 'working', needs: 'nothing' },
+      { state: 'idle', needs: 'question' },
+    ];
+    expect(threadState({ ...facts, workers }, now)).toBe('needs_you');
+  });
+  it('is running while any session works or a prompt is being handed over', () => {
+    expect(threadState({ ...facts, workers: [{ state: 'working', needs: 'nothing' }] }, now)).toBe(
+      'running',
+    );
+    expect(threadState({ ...facts, starting: true }, now)).toBe('running');
+  });
+  it('is unstarted while it holds only notes', () => {
+    expect(threadState({ ...facts, prompted: false }, now)).toBe('unstarted');
+  });
+  it('goes stale when left alone, unless it is a standing thread', () => {
+    const activeAt = new Date(now.getTime() - STALE_AFTER_MS - 1);
+    expect(threadState({ ...facts, activeAt }, now)).toBe('stale');
+    expect(threadState({ ...facts, activeAt, standing: true }, now)).toBe('idle');
+  });
+  it('is done once closed, whatever else is true', () => {
+    expect(threadState({ ...facts, closedAt: now, needs: 2 }, now)).toBe('done');
+  });
+});
+
+describe('names', () => {
+  const rows = [
+    { id: 3, title: 'News in the app' },
+    { id: 4, title: 'News widgets' },
+    { id: 5, title: 'Catalogue upkeep' },
+  ];
+  const title = (r: { title: string }) => r.title;
+  it('finds a thread by a word of its title or by number', () => {
+    expect(matchByName('catalogue', rows, title)).toEqual({ one: rows[2] });
+    expect(matchByName('4', rows, title)).toEqual({ one: rows[1] });
+    expect(matchByName('news-widgets', rows, title)).toEqual({ one: rows[1] });
+  });
+  it('says so when a name fits several or none', () => {
+    expect(matchByName('news', rows, title)).toEqual({ many: [rows[0], rows[1]] });
+    expect(matchByName('deploy', rows, title)).toEqual({ none: true });
+  });
+  it('makes a first title and a session name from what was typed', () => {
+    expect(firstTitle('add   news to the app startup and cache it for a day please')).toBe(
+      'add news to the app startup and cache',
+    );
+    expect(sessionName(12, 'News in the app!', 0)).toBe('t12-news-in-the-app');
+    expect(sessionName(12, 'News in the app!', 1)).toBe('t12-news-in-the-app-2');
+  });
+});

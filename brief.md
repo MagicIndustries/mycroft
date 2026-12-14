@@ -119,6 +119,35 @@ I want Mycroft to manage multiple forms of data storage, indexing, and retrieval
 Should be able to have something check current documentation, and if it finds newer docs than what's in its training download the docs if possible or point to them if not, and ensure that going forward any agent or model looking for the same info knows to go there first before doing their own search or relying on their trained data. This is particularly important for things like interacting with APIs, app stores, third party platforms etc, or for providing instructions.
 
 
+# Threads and the console
+
+Added 2026-12-14. The operator's unit of work is a thread, not a session or a repo.
+
+A thread is one line of the operator's thought: something being done ("add news to the app") or kept up ("catalogue upkeep"). It has a title, its own prompt history, and the sessions that do its work. Projects and repos are independent of threads and of each other: a project is a body of work that may span several repos or one, several projects may use the same repo, and a thread may touch several projects over its life. The operator does not start sessions, make worktrees or pick repos; a thread uses them.
+
+- **Title.** Mycroft names a thread once, from the prompt that started it. After that only the operator changes it.
+- **State is worked out, never set.** Needs you (a session is waiting on the operator, or a prompt could not be handed over), running, idle, not started (it holds only notes), stale, done. A standing thread never goes stale.
+- **One prompt line.** With one thread in focus, a line typed is for that thread and the up and down arrows walk that thread's history. With none or several in focus it is the general line to Mycroft: a plain line starts a new thread. Prefixes say what a line is without leaving the keyboard: `/note` files it, `/later` queues it, `/new` starts a thread, `@name` addresses one, `/title`, `/project`, `/done`, `/reopen`, `/go`.
+- **What starts work.** A prompt, and nothing else. A note is filed and a queued line waits for `/go`. When note triage is built, it may start read-only work (research, a drafted plan or ticket) on its own; coding, devops, creating and building stay held until the operator says so. Backlog processing will later decide whether a ticket or bug is ready for an agent and go ahead with it.
+- **The console** is a full-screen screen of its own, apart from the admin screens: threads on the left in order of how pressing they are, what was said in the middle (several threads side by side when wanted), the thread's project, sessions and anything waiting on the operator on the right, and the prompt fixed at the bottom. Everything is reachable from the keyboard. Nothing is kept in the page: threads and history are the server's, the selection is in the address, and an unsent line is kept per thread in the browser.
+
+As built on 2026-12-14: the Thread and ThreadEntry records; sessions carry the thread they work for; the console at `/console` (the app now opens on it) and the prompt-line commands above. A new thread is named and filed under a project by the same small model the router's judge uses; when it cannot tell the project, the thread waits and says so, and `/project` sends it on. A thread's prompt goes to its running session, or starts one in the project's first folder. Used for real: two threads started from typed lines, a follow-up prompt, a rename, notes, a queued line sent on, two threads side by side, a thread closed, and a start that Claude Code refused (an untrusted folder) shown as waiting on the operator.
+
+Not built: note triage and any work started from a note; a `mycroft` terminal command for capture; worktrees made and removed per thread, and warnings when two threads touch the same files; work in one thread that waits on another thread or a release; ranking beyond state then latest activity (stale is a placeholder of seven days); rendering of a session's reply as formatted text; answering a permission request from the console itself (it links to the board); a layout for a phone; the visualisations; a desktop wrapper (wanted for a capture key that works from anywhere, native alerts and the offline copy).
+
+# Records, playbooks, deployments and decisions
+
+Added 2026-12-13.
+
+- **One provider per concept.** Code talks to one provider for a concept (secrets, deployments, file storage) the same way every time; the varieties underneath are adapters, chosen by settings or the situation.
+- **Reference data are records.** Organisations, services and environments are records with admin screens under Admin. Wherever another record uses one, the field picks an existing one or adds a new one in place; when the new record needs more than a name, its form opens in a dialog.
+- **Playbooks.** A playbook is an instruction part of kind `playbook`, optionally tied to a service and an environment, that says how a thing is done (a deployment, a dev process, a third-party service). Any session of the project may read its playbooks. A session never edits one: it proposes a new playbook or a change, the operator sees the text in force beside the proposed text, and a yes writes it. The operator edits them directly.
+- **Deployments.** Mycroft runs deployments. A deploy target is a record (project, environment, adapter, settings, playbook); the adapters are `releaseScript` (the emagineer-core release path), `script` and `ansible`. An adapter writes a plan of ordered steps naming the secrets each needs; the provider runs the plan, gives a secret only to the steps that name it, and keeps it out of the log. A session asks with `request_deploy`; an environment that needs approval holds the request for the operator. Only the `script` adapter has run for real.
+- **Ansible** brings machines to a known state (app boxes, CI runners) and is not used for app deploys; OpenTofu stays for cloud resources. `ops/ansible/` holds the roles and playbooks, tried on a throwaway Ubuntu machine. It is not tied to the homelab's own playbooks.
+- **Decision log.** Sessions record decisions (architecture, rule, product, process, assumption) with `record_decision`. A decision stands unreviewed until the operator confirms it, marks it wrong or marks it superseded. There is one log across every project, filtered by project, review and kind. Existing ADRs are not imported.
+- **Access is brokered.** The operator does not grant access project by project or organisation by organisation. A session asks for an action or for information with a tool; Mycroft holds the credentials, checks the policy for that action centrally, and does it. Deployments work this way. GitHub does not yet: a GitHub gateway is the next thing to build, and it only becomes the sole route once sessions run in sandboxes without the operator's own credentials. `run_with_secret` and the organisation and project scope on secrets are the interim model.
+- **CI cost.** Whether GitHub Actions or our own runners are cheaper for continuous testing is to be measured; a runner role exists and has not been registered against a repo.
+
 # Operations: secrets, connections, environments and project kits
 
 Added 2026-12-11 from a survey of how the emagineer repos were set up for agents on styx. The aim is that a session started by Mycroft can do everything a session on styx could do (reach Sentry, the app stores and customer.io, deploy the legacy webservices to Heroku, run Unity builds, control the core test and production servers) without that ability living in one laptop's dotfiles.
@@ -235,7 +264,7 @@ A node reports the toolchains it has (which Unity editors, Xcode, the Android SD
 
 ## Order of work
 
-Where each step stands on 2026-12-13. "Built" means merged and used at least once for real; what each still lacks is said in its own section above.
+Where each step stands on 2026-12-14. "Built" means merged and used at least once for real; what each still lacks is said in its own section above.
 
 1. **Built.** The secrets provider with the built-in adapter, the record of each secret with its level and scope, grants, and the usage log.
 2. **Partly built.** Escalation records and alerts: requests for secrets and for work are recorded and alerted, on this Mac only. No channel reaches a phone, and connections, production environments and permissions outside a kit are not yet escalations.
@@ -243,6 +272,10 @@ Where each step stands on 2026-12-13. "Built" means merged and used at least onc
 4. **Partly built.** Repo set-up recipes: the routines and the check of what a machine lacks are built. Projects' own exceptions are not in them, and nothing is installed by Mycroft.
 5. **Built.** Work requests between projects, with each project's policy and alert setting, and alerts on changes to watched repos.
 6. **Started.** Connections: the record and the session tools are built; Customer.io and Sentry are recorded. GitHub, the hub servers, Heroku, AWS and EAS are not, and no short-lived credentials are issued.
-7. **Not started.** Environments and production approvals.
+7. **Partly built.** Environments are records, and a deployment to one that needs approval is held. Nothing else is gated by environment yet.
 8. **Not started.** Node capabilities and devices (a machine's tools are looked for on demand, for the set-up report only).
 9. **Not started.** The Infisical and Vaultwarden adapters, when the homelab is back.
+10. **Built, first pass (2026-12-14).** Threads and the console. Next: note triage, the terminal command, worktrees per thread.
+11. **Partly built.** Deployments by Mycroft: the provider, three adapters and held requests are built; the emagineer-core test target is recorded and has not been run.
+12. **Built.** Playbooks with proposed changes, the decision log, and the admin records.
+13. **Not started.** The GitHub gateway.

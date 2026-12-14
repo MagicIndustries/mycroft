@@ -20,6 +20,8 @@ import { secretContract } from '@app/shared/secret/secret.contract.js';
 import { serviceContract } from '@app/shared/service/service.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
+import { threadContract } from '@app/shared/thread/thread.contract.js';
+import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
 import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
@@ -45,6 +47,8 @@ export const modulesContract = {
   services: serviceContract,
   sessionEvents: sessionEventContract,
   settings: settingContract,
+  threads: threadContract,
+  threadEntries: threadEntryContract,
   users: userContract,
   workRequests: workRequestContract,
 } as const;

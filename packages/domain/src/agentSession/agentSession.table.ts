@@ -11,6 +11,7 @@ import {
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { machine } from '../machine/machine.table.js';
 import { project } from '../project/project.table.js';
+import { thread } from '../thread/thread.table.js';
 import { user } from '../user/user.table.js';
 import type {
   AgentSessionKind,
@@ -36,6 +37,9 @@ export const agentSession = pgTable('agent_session', {
   // branch or worktree it happens to be in.
   project_id: integer('project_id').references(() => project.id, { onDelete: 'restrict' }),
   task: text('task'),
+  // The thread this session is working for, when it was started for one. A
+  // thread is the operator's line of thought; the session is one of its workers.
+  thread_id: integer('thread_id').references(() => thread.id, { onDelete: 'restrict' }),
   model: text('model'),
   // How it was started to treat permissions; null leaves it to Claude Code's
   // own setting. Kept so a restart puts the session back in the same mode.

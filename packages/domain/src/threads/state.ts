@@ -1,0 +1,86 @@
+import type { ThreadState } from '@app/shared/thread/threadConsole.js';
+
+// The parts of a thread that are worked out, not stored: its state, a first
+// title, the name its sessions go by, and which thread a typed name means.
+// Pure, so the rules can be read and tested without a database.
+
+// PLACEHOLDER, not measured: a thread nobody and nothing has touched for this
+// long is called stale. There is no data yet on how long the operator's threads
+// really sit; replace it from the gaps seen between activity once there is.
+export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface StateFacts {
+  closedAt: Date | null;
+  standing: boolean;
+  activeAt: Date;
+  workers: { state: string; needs: string }[];
+  /** Things its sessions are waiting on the operator for. */
+  needs: number;
+  /** A prompt is being handed to a session right now. */
+  starting: boolean;
+  /** A prompt cannot be handed over until the operator says something. */
+  blocked: boolean;
+  /** It has been given at least one prompt. */
+  prompted: boolean;
+}
+
+/**
+ * A thread's state, most pressing first: closed wins, then anything waiting on
+ * the operator, then work under way. A standing thread never goes stale.
+ */
+export function threadState(facts: StateFacts, now: Date): ThreadState {
+  if (facts.closedAt) return 'done';
+  if (facts.blocked || facts.needs > 0 || facts.workers.some((w) => w.needs !== 'nothing'))
+    return 'needs_you';
+  if (facts.starting || facts.workers.some((w) => w.state === 'working')) return 'running';
+  if (!facts.prompted && facts.workers.length === 0) return 'unstarted';
+  if (!facts.standing && now.getTime() - facts.activeAt.getTime() > STALE_AFTER_MS) return 'stale';
+  return 'idle';
+}
+
+// A title until the titling model answers, and for good if it does not: the
+// opening words of what was typed. The lengths are a display choice (a title
+// has to fit one line of the thread list), not a measured figure.
+export function firstTitle(text: string): string {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
+  return words.length > 60 ? `${words.slice(0, 57)}…` : words;
+}
+
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 30)
+    .replace(/-+$/, '');
+
+/** The bus name of a thread's nth session: stable, readable, and unique to the thread. */
+export function sessionName(threadId: number, title: string, earlier: number): string {
+  const base = `t${threadId}-${slug(title) || 'thread'}`;
+  return earlier === 0 ? base : `${base}-${earlier + 1}`;
+}
+
+export type Match<T> = { one: T } | { none: true } | { many: T[] };
+
+/**
+ * Which of these a typed name means: a number is an id; otherwise the name
+ * (hyphens standing for spaces) must appear in the title. An exact title wins
+ * over a partial one.
+ */
+export function matchByName<T extends { id: number }>(
+  term: string,
+  rows: T[],
+  nameOf: (row: T) => string,
+): Match<T> {
+  if (/^\d+$/.test(term)) {
+    const row = rows.find((r) => r.id === Number(term));
+    return row ? { one: row } : { none: true };
+  }
+  const want = term.toLowerCase().replace(/-/g, ' ');
+  const flat = (row: T) => nameOf(row).toLowerCase().replace(/-/g, ' ');
+  const exact = rows.filter((r) => flat(r) === want);
+  if (exact.length === 1 && exact[0]) return { one: exact[0] };
+  const partial = rows.filter((r) => flat(r).includes(want));
+  if (partial.length === 1 && partial[0]) return { one: partial[0] };
+  return partial.length === 0 ? { none: true } : { many: partial };
+}

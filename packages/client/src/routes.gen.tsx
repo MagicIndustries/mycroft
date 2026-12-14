@@ -20,6 +20,8 @@ import { secretRoutes } from './modules/secret/secret.routes.js';
 import { serviceRoutes } from './modules/service/service.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
+import { threadRoutes } from './modules/thread/thread.routes.js';
+import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
@@ -45,6 +47,8 @@ export const moduleRoutes = [
   ...serviceRoutes,
   ...sessionEventRoutes,
   ...settingRoutes,
+  ...threadRoutes,
+  ...threadEntryRoutes,
   ...userRoutes,
   ...workRequestRoutes,
 ];
