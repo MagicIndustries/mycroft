@@ -309,6 +309,7 @@ function Context({ thread }: { thread: ThreadCard | null }) {
                       {worker.model ? ` · ${worker.model}` : ''}
                     </span>
                     {worker.line ? <span className="block">{worker.line}</span> : null}
+                    <span className="block break-all text-muted-foreground">{worker.cwd}</span>
                     {worker.needsNote ? (
                       <span className="block text-amber-500">{worker.needsNote}</span>
                     ) : null}

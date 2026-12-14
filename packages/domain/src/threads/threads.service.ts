@@ -16,10 +16,12 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
 import { projectService } from '../project/project.service.js';
+import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
 import { titleThread } from './titler.js';
+import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
 
 // Threads: the unit the operator works in.
 //
@@ -80,6 +82,7 @@ async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
       needs: s.needs,
       needsNote: s.needsNote,
       line: s.note ?? s.task,
+      cwd: s.cwd,
       model: s.model,
     }));
     const sessionIds = new Set(mine.map((s) => s.id));
@@ -160,31 +163,53 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
     const earlier = (await threadEntryService.findForThreads([thread.id])).filter(
       (e) => e.kind === 'prompt' && e.id !== entry.id && e.doneAt !== null,
     );
-    const body =
-      earlier.length === 0
-        ? entry.body
+    // The thread works in a place of its own: a worktree of the project's repo.
+    const [folder] = await projectFolderService.findForProject(thread.project_id);
+    const name = sessionName(thread.id, thread.title, sessions.length);
+    const place = folder
+      ? await prepareWorkspace(thread.id, name.replace(/^t\d+-/, ''), folder.path)
+      : null;
+    if (place && 'error' in place) {
+      await settle(`Could not make a worktree for this thread: ${place.error}`, false);
+      return;
+    }
+    const body = [
+      ...(place?.brief ? [place.brief, ''] : []),
+      ...(earlier.length === 0
+        ? []
         : [
             `This continues a thread of work called "${thread.title}". Its earlier session has ended. Earlier asks in this thread, oldest first:`,
             ...earlier.map((e) => `- ${e.body}`),
             'The new ask:',
-            entry.body,
-          ].join('\n');
+          ]),
+      entry.body,
+    ].join('\n');
     const started = await bridgeService.start(
       {
         project_id: thread.project_id,
-        title: sessionName(thread.id, thread.title, sessions.length),
+        title: name,
         task: thread.title.slice(0, 200),
         model: SESSION_MODEL_DEFAULT,
         body,
         thread_id: thread.id,
       },
       actor,
+      place?.cwd,
     );
     if (!started) await settle('Its project no longer exists. Say /project and a name.', false);
-    else if ('error' in started) await settle(`Could not start a session: ${started.error}`, false);
+    else if ('error' in started)
+      await settle(
+        isUntrusted(started.error) && place?.brief
+          ? trustAdvice()
+          : `Could not start a session: ${started.error}`,
+        false,
+      );
     else {
       const project = (await projectService.findById(thread.project_id))?.name ?? 'its project';
-      await settle(`Started the session ${started.title} in ${project}.`, true);
+      await settle(
+        `Started the session ${started.title} in ${project}${place?.brief ? `, in its own worktree at ${place.cwd}` : ''}.`,
+        true,
+      );
     }
   } catch (error) {
     await settle(
