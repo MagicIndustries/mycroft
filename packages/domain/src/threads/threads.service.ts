@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import type { Actor } from '@hodor/core';
 import { SESSION_MODEL_DEFAULT } from '@app/shared/agentSession/agentSession.constants.js';
 import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
@@ -151,30 +152,30 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
         return;
       }
     }
-    if (thread.project_id === null) {
-      await settle(
-        'It needs a project before a session can start. Say /project and a name.',
-        false,
-      );
-      return;
-    }
     // A thread whose earlier session has ended carries on in a new one, which
     // knows nothing of the old: it is told what the thread is and what was asked.
     const earlier = (await threadEntryService.findForThreads([thread.id])).filter(
       (e) => e.kind === 'prompt' && e.id !== entry.id && e.doneAt !== null,
     );
-    // The thread works in a place of its own: a worktree of the project's repo.
-    const [folder] = await projectFolderService.findForProject(thread.project_id);
+    // The thread works in a folder of its own. A project is optional: it only
+    // says which repo to bring in to begin with.
+    const [folder] =
+      thread.project_id === null
+        ? []
+        : await projectFolderService.findForProject(thread.project_id);
     const name = sessionName(thread.id, thread.title, sessions.length);
-    const place = folder
-      ? await prepareWorkspace(thread.id, name.replace(/^t\d+-/, ''), folder.path)
-      : null;
-    if (place && 'error' in place) {
+    const place = await prepareWorkspace(
+      thread.id,
+      name.replace(/^t\d+-/, ''),
+      folder?.path ?? null,
+    );
+    if ('error' in place) {
       await settle(`Could not make a worktree for this thread: ${place.error}`, false);
       return;
     }
     const body = [
-      ...(place?.brief ? [place.brief, ''] : []),
+      place.brief,
+      '',
       ...(earlier.length === 0
         ? []
         : [
@@ -194,20 +195,17 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
         thread_id: thread.id,
       },
       actor,
-      place?.cwd,
+      place.cwd,
     );
     if (!started) await settle('Its project no longer exists. Say /project and a name.', false);
     else if ('error' in started)
       await settle(
-        isUntrusted(started.error) && place?.brief
-          ? trustAdvice()
-          : `Could not start a session: ${started.error}`,
+        isUntrusted(started.error) ? trustAdvice() : `Could not start a session: ${started.error}`,
         false,
       );
     else {
-      const project = (await projectService.findById(thread.project_id))?.name ?? 'its project';
       await settle(
-        `Started the session ${started.title} in ${project}${place?.brief ? `, in its own worktree at ${place.cwd}` : ''}.`,
+        `Started the session ${started.title} in ${place.cwd}${folder ? `, with ${basename(folder.path)} brought in` : ', with no repo'}.`,
         true,
       );
     }

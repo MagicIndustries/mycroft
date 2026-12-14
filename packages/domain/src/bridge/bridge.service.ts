@@ -138,7 +138,7 @@ const waking = new Set<number>();
 const pendingStarts = new Map<
   string,
   {
-    project_id: number;
+    project_id: number | null;
     task: string | null;
     model: string;
     permissionMode: string | null;
@@ -224,7 +224,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       kind: 'claude_code',
       launch,
       state: 'idle',
-      project_id: asked?.project_id ?? guessed?.project_id ?? null,
+      project_id: asked ? asked.project_id : (guessed?.project_id ?? null),
       task: asked?.task ?? null,
       model: asked?.model ?? null,
       permissionMode: asked?.permissionMode ?? null,
@@ -484,19 +484,24 @@ export const bridgeService = {
    * words when it refused.
    */
   async start(
-    input: SessionStart,
+    // A thread may have no project: it then names its own folder and title.
+    input: Omit<SessionStart, 'project_id'> & { project_id: number | null },
     actor: Actor,
-    // Where to run it instead of the project's folder: a thread's own worktree.
+    // Where to run it instead of the project's folder: a thread's own folder.
     workdir?: string,
   ): Promise<SessionStartResult | { error: string } | null> {
-    const project = await projectService.findById(input.project_id);
-    if (!project) return null;
+    const project =
+      input.project_id === null ? null : await projectService.findById(input.project_id);
+    if (input.project_id !== null && !project) return null;
+    if (!project && !workdir) return { error: 'A session with no project needs a folder.' };
+    const projectId = project?.id ?? null;
 
     // Which model: the router's choice, Claude Code's own, or a named one.
     let model: string | undefined;
     let reason: string | null = null;
     let route_id: number | null = null;
     if (input.model === SESSION_MODEL_AUTO) {
+      if (!project) return { error: 'Mycroft cannot choose a model without a project yet.' };
       const route = await routingService.suggest(
         { body: input.body, project_id: project.id },
         actor,
@@ -513,16 +518,16 @@ export const bridgeService = {
 
     // Where it works: the folder asked for, else the project's first folder,
     // else a folder of Mycroft's own for a project that has none.
-    const folders = await projectFolderService.findForProject(project.id);
+    const folders = project ? await projectFolderService.findForProject(project.id) : [];
     const folder =
       input.folder_id === undefined ? folders[0] : folders.find((f) => f.id === input.folder_id);
     if (input.folder_id !== undefined && !folder)
       return { error: 'That folder does not belong to the project.' };
     const cwd =
-      workdir ?? folder?.path ?? join(homedir(), '.mycroft', 'workspaces', `project-${project.id}`);
+      workdir ?? folder?.path ?? join(homedir(), '.mycroft', 'workspaces', `project-${projectId}`);
     if (!folder && !workdir) await mkdir(cwd, { recursive: true });
 
-    const title = input.title ?? `${project.name}-${randomBytes(2).toString('hex')}`;
+    const title = input.title ?? `${project?.name ?? 'session'}-${randomBytes(2).toString('hex')}`;
     const ran = option?.name ?? SESSION_MODEL_DEFAULT;
     const task = input.task ?? null;
 
@@ -538,7 +543,7 @@ export const bridgeService = {
           kind: 'native',
           launch: 'background',
           state: 'working',
-          project_id: project.id,
+          project_id: projectId,
           task,
           model: ran,
           thread_id: input.thread_id ?? null,
@@ -550,13 +555,13 @@ export const bridgeService = {
     } else {
       const permissionMode = input.permissions === 'ask' ? ASK_MODE : null;
       pendingStarts.set(title, {
-        project_id: project.id,
+        project_id: projectId,
         task,
         model: ran,
         permissionMode,
         thread_id: input.thread_id ?? null,
       });
-      const rulesFile = await rulesFileFor(project.id, cwd, title);
+      const rulesFile = project ? await rulesFileFor(project.id, cwd, title) : null;
       started = await claudeCode.start({
         cwd,
         title,
@@ -571,7 +576,7 @@ export const bridgeService = {
       {
         session_id: null,
         type: 'console.start',
-        payload: { project_id: project.id, title, model: ran, route_id, ...started },
+        payload: { project_id: projectId, title, model: ran, route_id, ...started },
       },
       actor,
     );
