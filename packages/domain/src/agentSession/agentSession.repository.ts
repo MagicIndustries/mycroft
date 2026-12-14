@@ -1,4 +1,4 @@
-import { asc, eq, max, ne } from 'drizzle-orm';
+import { asc, eq, inArray, max, ne } from 'drizzle-orm';
 import { db } from '#db';
 import { agentSessionRepositoryBase as base } from './agentSession.repository.base.js';
 import { agentSession, type AgentSessionRow } from './agentSession.table.js';
@@ -21,6 +21,15 @@ export const agentSessionRepository = {
   async nextPosition(): Promise<number> {
     const [row] = await db.select({ last: max(agentSession.position) }).from(agentSession);
     return (row?.last ?? 0) + 1;
+  },
+  /** Every session started for these threads, oldest first. */
+  findForThreads(ids: number[]): Promise<AgentSessionRow[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(agentSession)
+      .where(inArray(agentSession.thread_id, ids))
+      .orderBy(asc(agentSession.id));
   },
   /** Every session that has not ended, oldest first. */
   findLive(): Promise<AgentSessionRow[]> {

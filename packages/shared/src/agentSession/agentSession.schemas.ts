@@ -89,6 +89,8 @@ export const SessionStartSchema = z.object({
   model: z.string().min(1).max(80),
   /** Absent means 'inherit'. Only Claude Code sessions have permissions to ask for. */
   permissions: z.enum(SESSION_PERMISSIONS).optional(),
+  /** The thread this session is started for, when it is started for one. */
+  thread_id: z.number().int().optional(),
   body: z.string().min(1),
 });
 export type SessionStart = z.infer<typeof SessionStartSchema>;

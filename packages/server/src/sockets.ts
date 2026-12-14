@@ -39,5 +39,9 @@ export const sockets = defineSockets<AppEvents, SocketEvents>({
       authorize: (actor) => actor !== null,
       wire: ({ id }) => ({ id }),
     },
+    'thread.changed': {
+      authorize: (actor) => actor !== null,
+      wire: ({ id }) => ({ id }),
+    },
   },
 });

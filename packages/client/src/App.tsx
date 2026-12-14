@@ -21,6 +21,7 @@ import {
   Settings,
   ShieldCheck,
   Split,
+  SquareTerminal,
   Users,
 } from 'lucide-react';
 import { NeedsCount } from './modules/agentSession/NeedsCount.js';
@@ -44,6 +45,7 @@ import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.
 import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabilities.js';
 import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
 import { decisionCapabilities } from '@app/shared/decision/decision.capabilities.js';
+import { threadCapabilities } from '@app/shared/thread/thread.capabilities.js';
 import { useAuth } from './auth.js';
 import { useActor } from './modules/auth/Guarded.js';
 import { moduleRoutes } from './routes.gen.js';
@@ -85,9 +87,21 @@ const PUBLIC_PATHS = new Set(['/login', '/forgot', '/reset']);
 const isPublic = (route: ReactElement<{ path?: string }>) =>
   PUBLIC_PATHS.has(route.props.path ?? '');
 
+// Screens that fill the window and so render outside the admin shell, but
+// only for someone signed in. The console is the first.
+const FULL_PATHS = new Set(['/console']);
+const isFull = (route: ReactElement<{ path?: string }>) => FULL_PATHS.has(route.props.path ?? '');
+
 // Every item names the capability that opens it, so the rail never offers a
 // screen the person cannot enter.
 const NAV: NavItem[] = [
+  {
+    to: '/console',
+    label: 'Console',
+    group: 'Console',
+    icon: SquareTerminal,
+    cap: threadCapabilities.read,
+  },
   {
     to: '/sessions',
     label: 'Sessions',
@@ -254,16 +268,23 @@ function Shell() {
   );
 }
 
+function SignedIn() {
+  const token = useAuth((s) => s.token);
+  return token === null ? <Navigate to="/login" replace /> : <Outlet />;
+}
+
 export function App() {
   const publicRoutes = moduleRoutes.filter(isPublic);
-  const guardedRoutes = moduleRoutes.filter((route) => !isPublic(route));
+  const fullRoutes = moduleRoutes.filter(isFull);
+  const guardedRoutes = moduleRoutes.filter((route) => !isPublic(route) && !isFull(route));
   return (
     <>
       <Routes>
         {publicRoutes}
+        <Route element={<SignedIn />}>{fullRoutes}</Route>
         <Route element={<Shell />}>
           {guardedRoutes}
-          <Route path="/" element={<Navigate to="/sessions" replace />} />
+          <Route path="/" element={<Navigate to="/console" replace />} />
         </Route>
       </Routes>
       {/* Mounted once, beside the routes, so the sign-in screens get feedback too. */}

@@ -42,18 +42,20 @@ export const agentSessionService = {
 
   findLive: () => repo.findLive(),
   findBoard: () => repo.findBoard(),
+  findForThreads: (ids: number[]) => repo.findForThreads(ids),
 
   /** A session's first appearance: what the caller knows, and the defaults for the rest. */
   async register(
     data: Pick<
       AgentSessionCreate,
       'externalId' | 'title' | 'cwd' | 'kind' | 'launch' | 'state' | 'project_id' | 'task' | 'model'
-    > & { permissionMode?: string | null },
+    > & { permissionMode?: string | null; thread_id?: number | null },
     actor: Actor,
   ) {
     return this.create(
       {
         permissionMode: null,
+        thread_id: null,
         ...data,
         machine_id: null,
         lastMessage: null,

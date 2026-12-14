@@ -137,7 +137,13 @@ const waking = new Set<number>();
 // or from a person, never from where its process happens to be running.
 const pendingStarts = new Map<
   string,
-  { project_id: number; task: string | null; model: string; permissionMode: string | null }
+  {
+    project_id: number;
+    task: string | null;
+    model: string;
+    permissionMode: string | null;
+    thread_id: number | null;
+  }
 >();
 
 // Sessions whose rules Mycroft put in their system prompt when starting them, by title.
@@ -222,6 +228,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       task: asked?.task ?? null,
       model: asked?.model ?? null,
       permissionMode: asked?.permissionMode ?? null,
+      thread_id: asked?.thread_id ?? null,
     },
     actor,
   );
@@ -531,6 +538,7 @@ export const bridgeService = {
           project_id: project.id,
           task,
           model: ran,
+          thread_id: input.thread_id ?? null,
         },
         actor,
       );
@@ -538,7 +546,13 @@ export const bridgeService = {
       started = { ok: true, out: `native session ${session.id}` };
     } else {
       const permissionMode = input.permissions === 'ask' ? ASK_MODE : null;
-      pendingStarts.set(title, { project_id: project.id, task, model: ran, permissionMode });
+      pendingStarts.set(title, {
+        project_id: project.id,
+        task,
+        model: ran,
+        permissionMode,
+        thread_id: input.thread_id ?? null,
+      });
       const rulesFile = await rulesFileFor(project.id, cwd, title);
       started = await claudeCode.start({
         cwd,
