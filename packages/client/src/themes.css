@@ -117,6 +117,39 @@
   --ring: #6fc4b0;
 }
 
+/* ── mycroft — the mdhatter / mailhat look: mid-dark slate surfaces with
+   one loud colour, purple. Dark only; without .dark the default light
+   tokens apply. Values are taken from mailhat's styles/tokens.css. ───── */
+:root[data-theme='mycroft'].dark {
+  --radius: 0.625rem;
+  --background: #21242c; /* surface-base */
+  --foreground: #e8e6f0; /* text-primary */
+  --card: #262a33; /* surface-panel */
+  --card-foreground: #e8e6f0;
+  --popover: #2b2f3a; /* surface-raised */
+  --popover-foreground: #e8e6f0;
+  --primary: #a47bff; /* accent */
+  --primary-foreground: #150d26; /* text-on-accent */
+  --secondary: #2b2f3a; /* surface-raised */
+  --secondary-foreground: #e8e6f0;
+  --muted: #262a33;
+  --muted-foreground: #a29fb5; /* text-secondary */
+  --accent: #333846; /* surface-high */
+  --accent-foreground: #e8e6f0;
+  --destructive: #ef7a92; /* hue-rose */
+  --destructive-foreground: #150d26;
+  --success: #5fd3c4; /* hue-teal */
+  --success-foreground: #150d26;
+  --warning: #e2b366; /* hue-amber */
+  --warning-foreground: #150d26;
+  --border: #353840; /* line-strong (white at 9%) laid over surface-base */
+  --input: #353840;
+  --ring: #b795ff; /* accent-bright */
+  /* L2 divergence: controls are recessed wells, as in mdhatter. */
+  --field-bg: #171a20; /* surface-well */
+  color-scheme: dark;
+}
+
 /* Comfortaa isn't bundled: when using the emagineer theme, load it in the
    app shell (e.g. a fonts.css @font-face or a <link> in index.html) — the
    stack falls back to system-ui cleanly until then. */
