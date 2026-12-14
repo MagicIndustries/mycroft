@@ -29,22 +29,31 @@ describe('where a thread works', () => {
   it('gets its own worktree and branch of a git repo, and leaves the checkout alone', async () => {
     const place = await prepareWorkspace(7, 'news', repo);
     if ('error' in place) throw new Error(place.error);
-    expect(place.cwd).toBe(join(scratch, 'workspaces', 't7', 'repo'));
-    expect(existsSync(join(place.cwd, 'README.md'))).toBe(true);
-    expect(sh(place.cwd, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim()).toBe(
-      'mycroft/t7-news',
-    );
+    expect(place.cwd).toBe(join(scratch, 'workspaces', 't7'));
+    const tree = join(place.cwd, 'repo');
+    expect(existsSync(join(tree, 'README.md'))).toBe(true);
+    expect(sh(tree, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim()).toBe('mycroft/t7-news');
     expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim()).toBe('main');
     expect(place.brief).toContain(repo);
   });
   it('uses the same worktree the next time', async () => {
     const again = await prepareWorkspace(7, 'renamed', repo);
     if ('error' in again) throw new Error(again.error);
-    expect(again.cwd).toBe(join(scratch, 'workspaces', 't7', 'repo'));
+    expect(again.cwd).toBe(join(scratch, 'workspaces', 't7'));
     expect(again.brief).toContain('mycroft/t7-news');
   });
-  it('works in a folder that is not a repo as it is', async () => {
-    expect(await prepareWorkspace(8, 'x', plain)).toEqual({ cwd: plain, brief: null });
+  it('starts in the thread folder and points at a project folder that is not a repo', async () => {
+    const place = await prepareWorkspace(8, 'x', plain);
+    if ('error' in place) throw new Error(place.error);
+    expect(place.cwd).toBe(join(scratch, 'workspaces', 't8'));
+    expect(place.brief).toContain(plain);
+  });
+  it('gives a thread with no project an empty folder of its own', async () => {
+    const place = await prepareWorkspace(9, 'x', null);
+    if ('error' in place) throw new Error(place.error);
+    expect(place.cwd).toBe(join(scratch, 'workspaces', 't9'));
+    expect(existsSync(place.cwd)).toBe(true);
+    expect(place.brief).toContain('No repo');
   });
   it("knows Claude Code's trust refusal", () => {
     expect(isUntrusted('Workspace not trusted. Run `claude` in /x once')).toBe(true);
