@@ -22,6 +22,7 @@ import type {
   BridgeSend,
 } from '@app/shared/bridge/bridge.schemas.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
+import { threadReposService } from '../threads/threadRepos.service.js';
 import { bridgeService as service } from './bridge.service.js';
 
 export const bridgeController = {
@@ -48,6 +49,8 @@ export const bridgeController = {
     return { ok: true, text: reportText(await setupReport(session.cwd), session.cwd) };
   },
   connections: (from: string) => connectionsService.list(from),
+  reposList: (from: string) => threadReposService.list(from),
+  reposBring: (from: string, name: string) => threadReposService.bring(from, name),
   partsList: (from: string) => instructionsService.list(from),
   partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),
