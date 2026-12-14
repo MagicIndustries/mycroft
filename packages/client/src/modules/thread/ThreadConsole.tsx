@@ -57,8 +57,8 @@ function writeDraft(target: number | null, text: string): void {
 }
 
 const GLYPH: Record<ThreadCard['state'], { shape: string; tone: string }> = {
-  needs_you: { shape: '!', tone: 'text-amber-500' },
-  running: { shape: '●', tone: 'text-emerald-500' },
+  needs_you: { shape: '!', tone: 'text-warning' },
+  running: { shape: '●', tone: 'text-success' },
   idle: { shape: '○', tone: 'text-muted-foreground' },
   unstarted: { shape: '·', tone: 'text-muted-foreground' },
   stale: { shape: '◌', tone: 'text-muted-foreground' },
@@ -95,7 +95,10 @@ function Rail({
 }) {
   let last: ThreadCard['state'] | null = null;
   return (
-    <nav aria-label="Threads" className="hidden w-72 shrink-0 overflow-y-auto border-r md:block">
+    <nav
+      aria-label="Threads"
+      className="hidden w-72 shrink-0 overflow-y-auto border-r bg-card md:block"
+    >
       {threads.length === 0 ? (
         <p className="p-3 text-xs text-muted-foreground">
           No threads yet. Type what you want done and press Enter.
@@ -262,7 +265,7 @@ function Pane({ threadId, now }: { threadId: number | null; now: Date }) {
 
 function Context({ thread }: { thread: ThreadCard | null }) {
   return (
-    <aside className="hidden w-72 shrink-0 overflow-y-auto border-l p-3 text-xs lg:block">
+    <aside className="hidden w-72 shrink-0 overflow-y-auto border-l bg-card p-3 text-xs lg:block">
       {thread ? (
         <div className="mb-4 space-y-3">
           <div>
@@ -271,13 +274,13 @@ function Context({ thread }: { thread: ThreadCard | null }) {
           </div>
           {thread.blocked ? (
             <div>
-              <p className="text-[11px] uppercase tracking-wide text-amber-500">Waiting on you</p>
+              <p className="text-[11px] uppercase tracking-wide text-warning">Waiting on you</p>
               <p>{thread.blocked}</p>
             </div>
           ) : null}
           {thread.needs.length > 0 ? (
             <div>
-              <p className="text-[11px] uppercase tracking-wide text-amber-500">Needs you</p>
+              <p className="text-[11px] uppercase tracking-wide text-warning">Needs you</p>
               <ul className="space-y-1">
                 {thread.needs.map((need) => (
                   <li key={need.key}>
@@ -311,7 +314,7 @@ function Context({ thread }: { thread: ThreadCard | null }) {
                     {worker.line ? <span className="block">{worker.line}</span> : null}
                     <span className="block break-all text-muted-foreground">{worker.cwd}</span>
                     {worker.needsNote ? (
-                      <span className="block text-amber-500">{worker.needsNote}</span>
+                      <span className="block text-warning">{worker.needsNote}</span>
                     ) : null}
                   </li>
                 ))}
@@ -497,9 +500,9 @@ export function ThreadConsole() {
 
   return (
     <div className="flex h-dvh flex-col bg-background font-mono text-sm text-foreground">
-      <header className="flex items-center gap-4 border-b px-4 py-1.5 text-xs">
+      <header className="flex items-center gap-4 border-b bg-card px-4 py-1.5 text-xs">
         <span className="font-semibold">mycroft</span>
-        <span className={waiting > 0 ? 'text-amber-500' : 'text-muted-foreground'}>
+        <span className={waiting > 0 ? 'text-warning' : 'text-muted-foreground'}>
           {waiting} need{waiting === 1 ? 's' : ''} you
         </span>
         <span className="text-muted-foreground">{running} running</span>
@@ -537,12 +540,12 @@ export function ThreadConsole() {
         </main>
         <Context thread={focused} />
       </div>
-      <footer className="border-t">
+      <footer className="border-t bg-card">
         <p
           role="status"
           className={cn(
             'min-h-6 truncate px-4 pt-1 text-xs',
-            status?.did === 'error' ? 'text-amber-500' : 'text-muted-foreground',
+            status?.did === 'error' ? 'text-warning' : 'text-muted-foreground',
           )}
         >
           {say.isPending ? '…' : status ? `↳ ${status.message}` : ''}

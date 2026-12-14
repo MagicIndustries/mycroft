@@ -27,7 +27,7 @@ function Count() {
       to="/sessions"
       className={cn(
         'rounded-md border px-2 py-1 text-xs',
-        needs.length > 0 ? 'border-amber-500/60 font-medium' : 'text-muted-foreground',
+        needs.length > 0 ? 'border-warning/60 font-medium' : 'text-muted-foreground',
       )}
     >
       {needs.length === 0
