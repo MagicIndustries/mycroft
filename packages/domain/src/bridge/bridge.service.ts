@@ -486,6 +486,8 @@ export const bridgeService = {
   async start(
     input: SessionStart,
     actor: Actor,
+    // Where to run it instead of the project's folder: a thread's own worktree.
+    workdir?: string,
   ): Promise<SessionStartResult | { error: string } | null> {
     const project = await projectService.findById(input.project_id);
     if (!project) return null;
@@ -516,8 +518,9 @@ export const bridgeService = {
       input.folder_id === undefined ? folders[0] : folders.find((f) => f.id === input.folder_id);
     if (input.folder_id !== undefined && !folder)
       return { error: 'That folder does not belong to the project.' };
-    const cwd = folder?.path ?? join(homedir(), '.mycroft', 'workspaces', `project-${project.id}`);
-    if (!folder) await mkdir(cwd, { recursive: true });
+    const cwd =
+      workdir ?? folder?.path ?? join(homedir(), '.mycroft', 'workspaces', `project-${project.id}`);
+    if (!folder && !workdir) await mkdir(cwd, { recursive: true });
 
     const title = input.title ?? `${project.name}-${randomBytes(2).toString('hex')}`;
     const ran = option?.name ?? SESSION_MODEL_DEFAULT;

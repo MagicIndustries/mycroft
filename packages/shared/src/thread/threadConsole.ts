@@ -26,6 +26,8 @@ export const ThreadWorkerSchema = z.object({
   /** Its own line on where the work stands, when it has given one. */
   line: z.string().nullable(),
   model: z.string().nullable(),
+  /** The folder it works in. */
+  cwd: z.string(),
 });
 export type ThreadWorker = z.infer<typeof ThreadWorkerSchema>;
 
