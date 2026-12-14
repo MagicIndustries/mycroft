@@ -18,7 +18,8 @@
     "db:migrate": "drizzle-kit migrate",
     "openapi": "tsx packages/server/scripts/generate-openapi.ts",
     "dev:server": "tsx --env-file-if-exists=.env packages/server/src/main.ts",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "node:setup": "node scripts/node-setup.mjs"
   },
   "devDependencies": {
     "@hodor/core": "npm:@magicindustries/hodor-core@^3.32.0",
