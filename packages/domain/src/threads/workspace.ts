@@ -76,18 +76,39 @@ export async function prepareWorkspace(
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
   const home = `You are working in ${cwd}, a folder Mycroft made for this thread of work.`;
-  const noRepo =
-    'If the work turns out to need a repo that is not here, say which one and stop there: Mycroft brings repos into this folder, you do not clone them yourself.';
   if (folder === null)
-    return { cwd, brief: [home, 'No repo has been brought into it.', noRepo].join('\n') };
+    return { cwd, brief: [home, 'No repo has been brought into it.', MORE_REPOS].join('\n') };
 
   const top = await git(folder, 'rev-parse', '--show-toplevel');
   if (top === null || top !== folder)
     return {
       cwd,
-      brief: [home, `The project's files are in ${folder}, which is not a git repo.`].join('\n'),
+      brief: [
+        home,
+        `The project's files are in ${folder}, which is not a git repo.`,
+        MORE_REPOS,
+      ].join('\n'),
     };
 
+  const added = await addRepo(threadId, slug, folder);
+  if ('error' in added) return added;
+  return { cwd, brief: [home, ...added.told, MORE_REPOS].join('\n') };
+}
+
+const MORE_REPOS =
+  "If the work needs another repo or folder from this machine, call list_repos and then bring_repo: Mycroft puts a worktree of it in this folder. Do not clone repos yourself and do not work in the operator's own checkouts.";
+
+/**
+ * Bring a repo into a thread's folder as a worktree on the thread's branch,
+ * or find the one already there. `told` is what a session needs to know of it.
+ */
+export async function addRepo(
+  threadId: number,
+  slug: string,
+  folder: string,
+): Promise<{ tree: string; told: string[] } | { error: string }> {
+  const cwd = join(workspaceRoot(), `t${threadId}`);
+  await mkdir(cwd, { recursive: true });
   const name = basename(folder);
   const tree = join(cwd, name);
   const branch = branchName(threadId, slug);
@@ -102,17 +123,19 @@ export async function prepareWorkspace(
   }
   const on = (await git(tree, 'rev-parse', '--abbrev-ref', 'HEAD')) ?? branch;
   return {
-    cwd,
-    brief: [
-      home,
-      `The repo ${name} is in ./${name}, a git worktree made for this thread, on the branch ${on}. Read ./${name}/CLAUDE.md first if there is one, and follow it for work in that repo.`,
+    tree,
+    told: [
+      `The repo ${name} is in ${tree}, a git worktree made for this thread, on the branch ${on}. Read its CLAUDE.md first if there is one, and follow it for work in that repo.`,
       `The operator's own checkout of this repo is at ${folder}: do not change anything there.`,
       'The worktree is a fresh checkout: dependencies are not installed, and files git does not track (such as .env) are not here. Set up what the work needs, and say so plainly if something you need is missing.',
       'Commit your work on that branch. Do not push, merge or open a pull request unless you are asked to.',
-      noRepo,
-    ].join('\n'),
+    ],
   };
 }
+
+/** Whether a folder is the top of a git repo. */
+export const isRepo = async (folder: string) =>
+  (await git(folder, 'rev-parse', '--show-toplevel')) === folder;
 
 /** Claude Code's refusal to start in a folder it has not been told to trust. */
 export const isUntrusted = (out: string) => /Workspace not trusted/i.test(out);

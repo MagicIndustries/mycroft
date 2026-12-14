@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isUntrusted, prepareWorkspace } from './workspace.js';
+import { addRepo, isRepo, isUntrusted, prepareWorkspace } from './workspace.js';
 
 // Against real git, in folders made for the test: a repo with one commit and
 // no remote, and a plain folder.
@@ -54,6 +54,21 @@ describe('where a thread works', () => {
     expect(place.cwd).toBe(join(scratch, 'workspaces', 't9'));
     expect(existsSync(place.cwd)).toBe(true);
     expect(place.brief).toContain('No repo');
+  });
+  it('brings a repo into a thread that started with none, and finds it again', async () => {
+    const added = await addRepo(9, 'x', repo);
+    if ('error' in added) throw new Error(added.error);
+    expect(added.tree).toBe(join(scratch, 'workspaces', 't9', 'repo'));
+    expect(sh(added.tree, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim()).toBe(
+      'mycroft/t9-x',
+    );
+    const again = await addRepo(9, 'other', repo);
+    if ('error' in again) throw new Error(again.error);
+    expect(again.told[0]).toContain('mycroft/t9-x');
+  });
+  it('tells a repo from a plain folder', async () => {
+    expect(await isRepo(repo)).toBe(true);
+    expect(await isRepo(plain)).toBe(false);
   });
   it("knows Claude Code's trust refusal", () => {
     expect(isUntrusted('Workspace not trusted. Run `claude` in /x once')).toBe(true);

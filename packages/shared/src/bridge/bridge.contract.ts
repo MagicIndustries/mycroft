@@ -94,6 +94,18 @@ export const bridgeContract = c.router({
     body: BridgePartsListSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
+  reposList: {
+    method: 'POST',
+    path: '/bridge/repos/list',
+    body: BridgePartsListSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  reposBring: {
+    method: 'POST',
+    path: '/bridge/repos/bring',
+    body: BridgePartReadSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
   partsList: {
     method: 'POST',
     path: '/bridge/parts/list',
