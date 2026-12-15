@@ -32,6 +32,62 @@ export function orderThreads(threads: ThreadCard[]): ThreadCard[] {
   );
 }
 
+export interface ListedThread {
+  thread: ThreadCard;
+  /** How many splits deep it sits under a thread that is also listed. */
+  depth: number;
+  /** The heading it is listed under: the most pressing state in its whole tree. */
+  group: ThreadCard['state'];
+}
+
+/**
+ * Threads as the console lists them: a thread that split out of another sits
+ * under it, indented, and a whole tree is placed by the most pressing state
+ * anywhere in it, so a split thread that needs the operator lifts its parent
+ * up the list with it. A thread whose parent is not listed stands on its own.
+ */
+export function listThreads(threads: ThreadCard[]): ListedThread[] {
+  const shown = orderThreads(threads);
+  const ids = new Set(shown.map((t) => t.id));
+  const parentOf = (t: ThreadCard) =>
+    t.parent_id != null && t.parent_id !== t.id && ids.has(t.parent_id) ? t.parent_id : null;
+  const children = (id: number) => shown.filter((t) => parentOf(t) === id);
+  const rank = (t: ThreadCard, seen: Set<number>): number => {
+    if (seen.has(t.id)) return THREAD_STATE.length;
+    seen.add(t.id);
+    return Math.min(THREAD_STATE.indexOf(t.state), ...children(t.id).map((c) => rank(c, seen)));
+  };
+  const roots = shown
+    .filter((t) => parentOf(t) === null)
+    .map((t, order) => ({ t, order, rank: rank(t, new Set()) }))
+    .sort((a, b) => a.rank - b.rank || a.order - b.order);
+  const out: ListedThread[] = [];
+  const walk = (t: ThreadCard, depth: number, group: ThreadCard['state']) => {
+    if (out.some((row) => row.thread.id === t.id)) return;
+    out.push({ thread: t, depth, group });
+    for (const child of children(t.id)) walk(child, depth + 1, group);
+  };
+  for (const root of roots) walk(root.t, 0, THREAD_STATE[root.rank] ?? root.t.state);
+  return out;
+}
+
+// PLACEHOLDERS, not measured: how long typing has to pause before what is in
+// the box is looked at for a split, and how much it has to have changed since
+// it was last looked at. They only pace the looking; nothing waits on it.
+// Replace them from how often a suggestion arrives too late or too often.
+export const SUGGEST_PAUSE_MS = 1200;
+export const SUGGEST_GROWTH = 12;
+
+/** Whether what is in the box is worth looking at again for a split. */
+export function worthChecking(text: string, lastChecked: string | undefined): boolean {
+  const now = text.trim();
+  if (now === '' || now.startsWith('/') || now.startsWith('@')) return false;
+  if (lastChecked === undefined) return true;
+  return (
+    Math.abs(now.length - lastChecked.length) >= SUGGEST_GROWTH || !now.startsWith(lastChecked)
+  );
+}
+
 /** The thread one step up or down the list from this one; the first or last from nowhere. */
 export function step(order: number[], from: number | null, delta: 1 | -1): number | null {
   if (order.length === 0) return null;

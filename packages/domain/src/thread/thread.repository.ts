@@ -1,4 +1,4 @@
-import { desc } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { db } from '#db';
 import { thread, type ThreadRow } from './thread.table.js';
 import { threadRepositoryBase as base } from './thread.repository.base.js';
@@ -12,4 +12,7 @@ export const threadRepository = {
   /** The newest threads first, up to a limit. */
   findRecent: (limit: number): Promise<ThreadRow[]> =>
     db.select().from(thread).orderBy(desc(thread.id)).limit(limit),
+  /** The threads that split out of this one, oldest first. */
+  findChildren: (parentId: number): Promise<ThreadRow[]> =>
+    db.select().from(thread).where(eq(thread.parent_id, parentId)).orderBy(asc(thread.id)),
 };

@@ -31,6 +31,7 @@ import { sessionReadRouter } from './routers/sessionRead.router.js';
 import { settingRouter } from './routers/setting.router.js';
 import { threadRouter } from './routers/thread.router.js';
 import { threadEntryRouter } from './routers/threadEntry.router.js';
+import { threadNudgeRouter } from './routers/threadNudge.router.js';
 import { userRouter } from './routers/user.router.js';
 import { workRequestRouter } from './routers/workRequest.router.js';
 
@@ -66,6 +67,7 @@ export const routers = [
   settingRouter,
   threadRouter,
   threadEntryRouter,
+  threadNudgeRouter,
   userRouter,
   workRequestRouter,
 ] as const satisfies readonly HodorRouter[];

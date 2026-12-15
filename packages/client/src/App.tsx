@@ -89,7 +89,7 @@ const isPublic = (route: ReactElement<{ path?: string }>) =>
 
 // Screens that fill the window and so render outside the admin shell, but
 // only for someone signed in. The console is the first.
-const FULL_PATHS = new Set(['/console']);
+const FULL_PATHS = new Set(['/console', '/console/tree']);
 const isFull = (route: ReactElement<{ path?: string }>) => FULL_PATHS.has(route.props.path ?? '');
 
 // Every item names the capability that opens it, so the rail never offers a

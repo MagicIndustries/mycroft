@@ -16,12 +16,15 @@ import { useCan } from '../auth/Guarded.js';
 import {
   MAX_PANES,
   STATE_LABEL,
+  SUGGEST_PAUSE_MS,
+  type ListedThread,
   caretAtEdge,
   completeName,
   handle,
-  orderThreads,
+  listThreads,
   step,
   targetOf,
+  worthChecking,
 } from './consoleModel.js';
 import { threadApi } from './thread.api.js';
 
@@ -56,7 +59,14 @@ function writeDraft(target: number | null, text: string): void {
   }
 }
 
-const GLYPH: Record<ThreadCard['state'], { shape: string; tone: string }> = {
+// How a thread that split out of another is marked: one its parent waits on,
+// and one its parent only gave rise to.
+export const SPLIT_MARK = {
+  blocking: { shape: '↳', tone: 'text-primary', says: 'its parent waits on it' },
+  aside: { shape: '⤷', tone: 'text-muted-foreground', says: 'an aside from its parent' },
+} as const;
+
+export const GLYPH: Record<ThreadCard['state'], { shape: string; tone: string }> = {
   needs_you: { shape: '!', tone: 'text-warning' },
   running: { shape: '●', tone: 'text-success' },
   idle: { shape: '○', tone: 'text-muted-foreground' },
@@ -74,6 +84,9 @@ const HELP: [string, string][] = [
   ['@name', 'focus that thread (Tab completes)'],
   ['/title text', 'rename the thread'],
   ['/project name', 'say which project it works in'],
+  ['/split text', 'a new thread this one waits on'],
+  ['/aside text', 'a new thread this one does not wait on'],
+  ['Tab', 'take a suggested split or rename (Esc leaves it)'],
   ['/done  /reopen', 'close the thread, or open it again'],
   ['Alt ↑ ↓', 'move through the threads'],
   ['Alt Shift ↑ ↓', 'open another thread beside this one'],
@@ -88,7 +101,7 @@ function Rail({
   now,
   onPick,
 }: {
-  threads: ThreadCard[];
+  threads: ListedThread[];
   selection: number[];
   now: Date;
   onPick: (id: number, add: boolean) => void;
@@ -105,16 +118,17 @@ function Rail({
         </p>
       ) : null}
       <ul>
-        {threads.map((thread) => {
-          const heading = thread.state !== last;
-          last = thread.state;
+        {threads.map(({ thread, depth, group }) => {
+          const heading = group !== last;
+          last = group;
+          const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
           const picked = selection.includes(thread.id);
           const busy = thread.workers.filter((w) => w.state === 'working');
           return (
             <li key={thread.id}>
               {heading ? (
                 <p className="px-3 pb-1 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">
-                  {STATE_LABEL[thread.state]}
+                  {STATE_LABEL[group]}
                 </p>
               ) : null}
               <button
@@ -125,8 +139,15 @@ function Rail({
                   'block w-full border-l-2 px-3 py-1.5 text-left hover:bg-accent/50',
                   picked ? 'border-primary bg-accent' : 'border-transparent',
                 )}
+                style={depth > 0 ? { paddingLeft: `${0.75 + Math.min(depth, 4)}rem` } : undefined}
               >
                 <span className="flex items-baseline gap-2">
+                  {mark ? (
+                    <span className={mark.tone} title={mark.says}>
+                      <span aria-hidden="true">{mark.shape}</span>
+                      <span className="sr-only">{mark.says}</span>
+                    </span>
+                  ) : null}
                   <span aria-hidden="true" className={GLYPH[thread.state].tone}>
                     {GLYPH[thread.state].shape}
                   </span>
@@ -138,6 +159,9 @@ function Rail({
                 <span className="block truncate pl-5 text-[11px] text-muted-foreground">
                   {thread.blocked ??
                     thread.needs[0]?.reason ??
+                    (thread.nudge?.source === 'session'
+                      ? `suggests a new thread: ${thread.nudge.title}`
+                      : null) ??
                     busy[0]?.line ??
                     thread.project ??
                     'no project yet'}
@@ -202,7 +226,17 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
   );
 }
 
-function Pane({ threadId, now }: { threadId: number | null; now: Date }) {
+function Pane({
+  threadId,
+  now,
+  threads,
+  onPick,
+}: {
+  threadId: number | null;
+  now: Date;
+  threads: ThreadCard[];
+  onPick: (id: number) => void;
+}) {
   const transcript = threadApi.transcript.useQuery({
     queryKey: [...KEY, 'transcript', threadId ?? 'general'],
     queryData: { query: threadId === null ? {} : { thread_id: threadId } },
@@ -236,6 +270,24 @@ function Pane({ threadId, now }: { threadId: number | null; now: Date }) {
               ? `${thread.project ?? 'no project yet'} · @${handle(thread.title)} · active ${elapsed(thread.activeAt, now)} ago`
               : ' '}
         </p>
+        {thread?.parent_id != null && thread.relation ? (
+          <p className="truncate text-xs">
+            <span className={SPLIT_MARK[thread.relation].tone} aria-hidden="true">
+              {SPLIT_MARK[thread.relation].shape}
+            </span>{' '}
+            <span className="text-muted-foreground">
+              {thread.relation === 'blocking' ? 'split out of, and waited on by,' : 'an aside from'}
+            </span>{' '}
+            <button
+              type="button"
+              className="underline"
+              onClick={() => thread.parent_id != null && onPick(thread.parent_id)}
+            >
+              {threads.find((t) => t.id === thread.parent_id)?.title ??
+                `thread ${thread.parent_id}`}
+            </button>
+          </p>
+        ) : null}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
         {transcript.isPending ? (
@@ -263,7 +315,34 @@ function Pane({ threadId, now }: { threadId: number | null; now: Date }) {
   );
 }
 
-function Context({ thread }: { thread: ThreadCard | null }) {
+function Context({
+  thread,
+  threads,
+  onPick,
+}: {
+  thread: ThreadCard | null;
+  threads: ThreadCard[];
+  onPick: (id: number) => void;
+}) {
+  const split = thread ? threads.filter((t) => t.parent_id === thread.id) : [];
+  const waitsOn = split.filter((t) => t.relation === 'blocking');
+  const asides = split.filter((t) => t.relation !== 'blocking');
+  const list = (label: string, tone: string, rows: ThreadCard[]) =>
+    rows.length === 0 ? null : (
+      <div>
+        <p className={cn('text-[11px] uppercase tracking-wide', tone)}>{label}</p>
+        <ul className="space-y-1">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button type="button" className="text-left underline" onClick={() => onPick(row.id)}>
+                {row.title}
+              </button>{' '}
+              <span className={GLYPH[row.state].tone}>{STATE_LABEL[row.state].toLowerCase()}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   return (
     <aside className="hidden w-72 shrink-0 overflow-y-auto border-l bg-card p-3 text-xs lg:block">
       {thread ? (
@@ -272,6 +351,12 @@ function Context({ thread }: { thread: ThreadCard | null }) {
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Project</p>
             <p>{thread.project ?? 'None yet: say /project and a name'}</p>
           </div>
+          {list(
+            'Waits on',
+            waitsOn.some((t) => t.state !== 'done') ? 'text-primary' : 'text-muted-foreground',
+            waitsOn,
+          )}
+          {list('Asides from it', 'text-muted-foreground', asides)}
           {thread.blocked ? (
             <div>
               <p className="text-[11px] uppercase tracking-wide text-warning">Waiting on you</p>
@@ -368,11 +453,12 @@ export function ThreadConsole() {
   const target = targetOf(selection);
 
   const overview = threadApi.overview.useQuery({ queryKey: [...KEY, 'overview'] });
-  const threads = useMemo(
+  const listed = useMemo(
     () =>
-      overview.data?.status === 200 ? orderThreads(overview.data.body.threads as ThreadCard[]) : [],
+      overview.data?.status === 200 ? listThreads(overview.data.body.threads as ThreadCard[]) : [],
     [overview.data],
   );
+  const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
   const focused = threads.find((t) => t.id === target) ?? null;
 
   // The prompt's history is the history of where it is aimed.
@@ -436,6 +522,41 @@ export function ThreadConsole() {
         message: 'Mycroft did not answer. The line is still in the box.',
       }),
   });
+  // While a prompt is typed for a thread, Mycroft looks at it now and then to
+  // see whether it is turning into different work. It is looked at when typing
+  // pauses, never on the way to being sent, so it holds nothing up.
+  const nudge = focused?.nudge ?? null;
+  const checked = useRef(new Map<number, string>());
+  const suggest = threadApi.suggest.useMutation({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...KEY, 'overview'] }),
+  });
+  const look = suggest.mutate;
+  const looking = suggest.isPending;
+  useEffect(() => {
+    if (target === null || !canSay || looking || back !== 0) return;
+    if (!worthChecking(text, checked.current.get(target))) return;
+    const timer = setTimeout(() => {
+      checked.current.set(target, text.trim());
+      look({ body: { text, thread_id: target } });
+    }, SUGGEST_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [text, target, canSay, looking, back, look]);
+
+  const answered = (result: { body: unknown }) => {
+    const answer = result.body as ThreadSaid;
+    setStatus(answer);
+    void queryClient.invalidateQueries({ queryKey: [...KEY] });
+    // Taking a split moves the operator, and the line they are typing, into
+    // the new thread, so they carry on typing without a break.
+    if (answer.did === 'focus' && answer.thread_id !== null && answer.thread_id !== target) {
+      writeDraft(answer.thread_id, text);
+      writeDraft(target, '');
+      select([answer.thread_id]);
+    }
+  };
+  const take = threadApi.takeNudge.useMutation({ onSuccess: answered });
+  const drop = threadApi.dropNudge.useMutation({ onSuccess: answered });
+
   const submit = () => {
     if (text.trim() === '' || say.isPending) return;
     say.mutate({ body: { text, thread_id: target } });
@@ -460,14 +581,20 @@ export function ThreadConsole() {
     }
     if (event.key === 'Escape') {
       event.preventDefault();
-      select([]);
+      // The first Esc leaves a suggestion; the next goes back to the general line.
+      if (nudge) drop.mutate({ body: { id: nudge.id } });
+      else select([]);
       return;
     }
     if (event.key === 'Tab' && !event.shiftKey) {
       const done = completeName(text, threads);
-      if (done === null) return;
-      event.preventDefault();
-      type(done);
+      if (done !== null) {
+        event.preventDefault();
+        type(done);
+      } else if (nudge && !take.isPending) {
+        event.preventDefault();
+        take.mutate({ body: { id: nudge.id } });
+      }
       return;
     }
     const area = event.target instanceof HTMLTextAreaElement ? event.target : null;
@@ -507,6 +634,9 @@ export function ThreadConsole() {
         </span>
         <span className="text-muted-foreground">{running} running</span>
         <span className="ml-auto flex gap-4 text-muted-foreground">
+          <Link to="/console/tree" className="hover:underline">
+            Tree
+          </Link>
           <Link to="/sessions" className="hover:underline">
             Sessions
           </Link>
@@ -517,7 +647,7 @@ export function ThreadConsole() {
       </header>
       <div className="flex min-h-0 flex-1">
         <Rail
-          threads={threads}
+          threads={listed}
           selection={selection}
           now={now}
           onPick={(id, add) => {
@@ -533,14 +663,47 @@ export function ThreadConsole() {
         />
         <main className="flex min-w-0 flex-1">
           {selection.length === 0 ? (
-            <Pane threadId={null} now={now} />
+            <Pane threadId={null} now={now} threads={threads} onPick={(id) => select([id])} />
           ) : (
-            selection.map((id) => <Pane key={id} threadId={id} now={now} />)
+            selection.map((id) => (
+              <Pane
+                key={id}
+                threadId={id}
+                now={now}
+                threads={threads}
+                onPick={(to) => select([to])}
+              />
+            ))
           )}
         </main>
-        <Context thread={focused} />
+        <Context thread={focused} threads={threads} onPick={(id) => select([id])} />
       </div>
       <footer className="border-t bg-card">
+        {nudge ? (
+          <p role="status" className="flex items-baseline gap-2 border-b px-4 py-1 text-xs">
+            <span aria-hidden="true" className="text-primary">
+              ⑂
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              {nudge.source === 'session' ? 'Its session suggests: ' : ''}
+              {nudge.kind === 'rename' ? 'Rename this thread to ' : 'New thread '}
+              <span className="text-primary">"{nudge.title}"</span>
+              {nudge.kind === 'split'
+                ? nudge.relation === 'aside'
+                  ? ', as an aside'
+                  : ', which this one waits on'
+                : ''}
+              {nudge.carries > 0
+                ? `, taking ${nudge.carries} earlier ${nudge.carries === 1 ? 'prompt' : 'prompts'}`
+                : ''}
+              ?
+              {nudge.reason ? <span className="text-muted-foreground"> {nudge.reason}</span> : null}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              Tab takes it · Esc leaves it · or keep typing
+            </span>
+          </p>
+        ) : null}
         <p
           role="status"
           className={cn(

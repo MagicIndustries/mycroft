@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { subAgentsOf } from './threadTree.service.js';
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 15, 10, minute));
+const event = (type: string, minute: number, payload: Record<string, unknown>) => ({
+  type: `hook.${type}`,
+  payload,
+  createdAt: at(minute),
+});
+
+describe('sub-agents read off a session', () => {
+  it('pairs each start with the launch before it and its own stop', () => {
+    const agents = subAgentsOf([
+      event('PreToolUse', 0, { tool_input: { description: 'Find the schema' } }),
+      event('PreToolUse', 0, { tool_input: { subagent_type: 'Explore' } }),
+      event('SubagentStart', 1, { agent_id: 'a1', agent_type: 'general-purpose' }),
+      event('SubagentStart', 1, { agent_id: 'a2', agent_type: 'Explore' }),
+      event('SubagentStop', 4, { agent_id: 'a1' }),
+    ]);
+    expect(agents).toEqual([
+      {
+        id: 'a1',
+        type: 'general-purpose',
+        task: 'Find the schema',
+        startedAt: at(1),
+        endedAt: at(4),
+      },
+      { id: 'a2', type: 'Explore', task: 'Explore', startedAt: at(1), endedAt: null },
+    ]);
+  });
+  it('keeps a sub-agent it only saw stop', () => {
+    expect(subAgentsOf([event('SubagentStop', 3, { agent_id: 'q', agent_type: '' })])).toEqual([]);
+    expect(subAgentsOf([event('SubagentStop', 2, { agent_id: 'z', agent_type: 'Plan' })])).toEqual([
+      { id: 'z', type: 'Plan', task: null, startedAt: at(2), endedAt: at(2) },
+    ]);
+  });
+});

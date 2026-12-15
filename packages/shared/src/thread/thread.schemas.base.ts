@@ -1,6 +1,7 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
+import { THREAD_RELATION, THREAD_SPLIT_BY } from './thread.constants.js';
 
 export const ThreadSchemaBase = z.object({
   id: z.number().int(),
@@ -11,6 +12,10 @@ export const ThreadSchemaBase = z.object({
   summary: z.string().nullable(),
   lastActivityAt: z.coerce.date(),
   closedAt: z.coerce.date().nullable(),
+  parent_id: z.number().int().nullable(),
+  relation: z.enum(THREAD_RELATION).nullable(),
+  splitFrom: z.string().nullable(),
+  splitBy: z.enum(THREAD_SPLIT_BY).nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

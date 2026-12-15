@@ -35,7 +35,9 @@
 /** Role name → the capability keys that role should hold. */
 export type CapabilityGrants = Record<string, readonly string[]>;
 
-export const capabilityGrants: CapabilityGrants = {};
+export const capabilityGrants: CapabilityGrants = {
+  admin: ['thread-nudge:read', 'thread-nudge:create', 'thread-nudge:update', 'thread-nudge:delete'],
+};
 
 /**
  * Capability keys that are held by no role ON PURPOSE — reserved for `'*'`

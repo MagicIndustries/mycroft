@@ -66,4 +66,24 @@ export const threadRouter = defineRouter(threadContract, {
     if (!actor.can(caps.say)) throw new Forbidden();
     return { status: 200, body: await controller.say(body, actor) };
   },
+  suggest: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    return { status: 200, body: await controller.suggest(body, actor) };
+  },
+  takeNudge: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    return { status: 200, body: await controller.takeNudge(body.id, actor) };
+  },
+  dropNudge: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    return { status: 200, body: await controller.dropNudge(body.id, actor) };
+  },
+  tree: async ({ request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.read)) throw new Forbidden();
+    return { status: 200, body: await controller.tree(actor) };
+  },
 });

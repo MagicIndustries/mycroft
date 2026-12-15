@@ -3,8 +3,10 @@ import type { Actor } from '@hodor/core';
 import { SESSION_MODEL_DEFAULT } from '@app/shared/agentSession/agentSession.constants.js';
 import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
 import { asTyped, parseLine } from '@app/shared/thread/line.js';
+import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.constants.js';
 import type {
   ThreadCard,
+  ThreadNudgeView,
   ThreadSaid,
   ThreadSay,
   ThreadsOverview,
@@ -13,6 +15,7 @@ import type {
 } from '@app/shared/thread/threadConsole.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/threadEntry.schemas.js';
+import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/threadNudge.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
@@ -20,6 +23,7 @@ import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
+import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
 import { titleThread } from './titler.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
@@ -35,6 +39,12 @@ import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
 //
 // What starts work, in full: a prompt. A note is filed and a /later line is
 // queued; neither starts anything until the operator sends it on.
+//
+// A thread can split out of another when the work in it turns into something
+// else. The new thread records the one it came from, the words that caused the
+// split, and whether its parent waits on it (`blocking`) or only gave rise to
+// it (`aside`). Its session is told where it came from; a parent that waits is
+// told the work moved, and is sent the result when the split thread is closed.
 
 // The framework's own list ceiling (generated queries stop at 200), not a
 // figure tuned for threads; older ones need paging, which this does not do yet.
@@ -55,6 +65,23 @@ const DELIVERY: Record<BridgeDelivery, string> = {
 
 const NOT_HANDED = 'It was not handed to a session. Say /go to send it.';
 
+// How an entry in a split thread says it was first typed in the parent.
+const CARRIED = 'Carried over from';
+
+/** The ids of the earlier prompts a suggestion would carry to the new thread. */
+export const carriedIds = (nudge: Pick<ThreadNudgeRow, 'carried'>): number[] =>
+  Array.isArray(nudge.carried) ? nudge.carried.filter((n): n is number => Number.isInteger(n)) : [];
+
+export const nudgeView = (nudge: ThreadNudgeRow): ThreadNudgeView => ({
+  id: nudge.id,
+  kind: nudge.kind,
+  source: nudge.source,
+  title: nudge.title,
+  relation: nudge.relation,
+  reason: nudge.reason,
+  carries: carriedIds(nudge).length,
+});
+
 const said = (did: ThreadSaid['did'], thread_id: number | null, message: string): ThreadSaid => ({
   did,
   thread_id,
@@ -64,13 +91,14 @@ const said = (did: ThreadSaid['did'], thread_id: number | null, message: string)
 const latest = (...dates: (Date | null)[]) =>
   new Date(Math.max(...dates.map((d) => d?.getTime() ?? 0)));
 
-async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
+export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
   const ids = rows.map((r) => r.id);
-  const [sessions, entries, board, projects] = await Promise.all([
+  const [sessions, entries, board, projects, nudges] = await Promise.all([
     agentSessionService.findForThreads(ids),
     threadEntryService.findForThreads(ids),
     consoleService.board(actor),
     projectService.findAll(),
+    threadNudgeService.findPending(ids),
   ]);
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const now = new Date();
@@ -105,6 +133,7 @@ async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
       queued: typed.filter((e) => e.kind === 'later' && e.doneAt === null).length,
       blocked,
       activeAt,
+      nudge: ((n) => (n ? nudgeView(n) : null))(nudges.find((n) => n.thread_id === row.id)),
       state: threadState(
         {
           closedAt: row.closedAt,
@@ -127,6 +156,45 @@ async function touch(threadId: number | null, actor: Actor): Promise<void> {
   if (threadId !== null)
     await threadService.update(threadId, { lastActivityAt: new Date() }, actor);
   await threadService.announce(threadId ?? 0);
+}
+
+/** What a split thread's new session is told about where the work came from. */
+async function handover(thread: ThreadRow, entries: ThreadEntryRow[]): Promise<string[]> {
+  if (thread.parent_id === null) return [];
+  const parent = await threadService.findById(thread.parent_id);
+  if (!parent) return [];
+  const asked = (await threadEntryService.findForThreads([parent.id])).filter(
+    (e) => e.kind === 'prompt',
+  );
+  const carried = entries.filter((e) => e.outcome?.startsWith(CARRIED));
+  return [
+    `This thread of work split out of another one, "${parent.title}".`,
+    ...(thread.splitFrom ? [`What caused the split: ${thread.splitFrom}`] : []),
+    thread.relation === 'blocking'
+      ? 'That thread waits on this one: it cannot be finished until this is. When the work is done, call report_result saying what changed, where it is (repo, branch, commit) and anything that thread has to do next. That report is what is sent back to it.'
+      : 'That thread does not wait on this one.',
+    ...(asked.length === 0
+      ? []
+      : [
+          'What was asked in that thread, oldest first. It is background, not yours to do:',
+          ...asked.map((e) => `- ${e.body}`),
+        ]),
+    ...(carried.length === 0
+      ? []
+      : [
+          'These were said in that thread and belong to this work:',
+          ...carried.map((e) => `- ${e.body}`),
+        ]),
+    '',
+  ];
+}
+
+/** Tell the session working on a thread something, when it has one that is running. */
+async function tellThread(threadId: number, text: string, actor: Actor): Promise<boolean> {
+  const sessions = await agentSessionService.findForThreads([threadId]);
+  const live = [...sessions].reverse().find((s) => s.state !== 'ended');
+  if (!live) return false;
+  return (await bridgeService.sendFromMycroft(live.id, text, actor)) !== null;
 }
 
 /**
@@ -154,7 +222,8 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
     }
     // A thread whose earlier session has ended carries on in a new one, which
     // knows nothing of the old: it is told what the thread is and what was asked.
-    const earlier = (await threadEntryService.findForThreads([thread.id])).filter(
+    const entries = await threadEntryService.findForThreads([thread.id]);
+    const earlier = entries.filter(
       (e) => e.kind === 'prompt' && e.id !== entry.id && e.doneAt !== null,
     );
     // The thread works in a folder of its own. A project is optional: it only
@@ -168,6 +237,7 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
       thread.id,
       name.replace(/^t\d+-/, ''),
       folder?.path ?? null,
+      thread.relation === 'blocking' ? thread.parent_id : null,
     );
     if ('error' in place) {
       await settle(`Could not make a worktree for this thread: ${place.error}`, false);
@@ -176,6 +246,7 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
     const body = [
       place.brief,
       '',
+      ...(await handover(thread, entries)),
       ...(earlier.length === 0
         ? []
         : [
@@ -267,6 +338,107 @@ async function addEntry(
   return entry;
 }
 
+export interface SplitInput {
+  relation: ThreadRelation;
+  by: ThreadSplitBy;
+  /** The words that caused the split. */
+  why: string;
+  /** Its title when one is already known; null has it named from its prompt. */
+  title: string | null;
+  /** Its first prompt, sent on at once; null leaves it for the operator to type. */
+  prompt: string | null;
+  /** Earlier prompts of the parent that belong to the new work. */
+  carried: ThreadEntryRow[];
+}
+
+/**
+ * Split a new thread out of this one. The new thread is in the same project;
+ * a session working on the parent is told when the parent waits on the new
+ * thread, or when asks it was already given have moved.
+ */
+export async function splitOff(
+  parent: ThreadRow,
+  input: SplitInput,
+  actor: Actor,
+): Promise<ThreadRow> {
+  const child = await threadService.create(
+    {
+      title: input.title ?? firstTitle(input.prompt ?? input.why),
+      titledByOperator: false,
+      project_id: parent.project_id,
+      standing: false,
+      summary: null,
+      lastActivityAt: new Date(),
+      closedAt: null,
+      parent_id: parent.id,
+      relation: input.relation,
+      splitFrom: input.why,
+      splitBy: input.by,
+    },
+    actor,
+  );
+  for (const entry of input.carried) {
+    await threadEntryService.create(
+      {
+        thread_id: child.id,
+        kind: 'note',
+        body: entry.body,
+        session_id: null,
+        outcome: `${CARRIED} "${parent.title}".`,
+        doneAt: new Date(),
+        viaGeneral: false,
+      },
+      actor,
+    );
+    await threadEntryService.update(
+      entry.id,
+      { outcome: `${entry.outcome ?? ''} Later moved to the thread "${child.title}".`.trim() },
+      actor,
+    );
+  }
+  if (input.relation === 'blocking' || input.carried.length > 0) {
+    const moved =
+      input.carried.length === 0
+        ? []
+        : [
+            'These earlier asks moved with it. Stop work on them here:',
+            ...input.carried.map((e) => `- ${e.body}`),
+          ];
+    void tellThread(
+      parent.id,
+      [
+        // A thread still to be named is not called by its opening words.
+        `Mycroft: a line of work has been split out of this thread into a thread of its own${input.title === null ? '' : `, "${child.title}"`}. What caused it: ${input.why}`,
+        ...moved,
+        input.relation === 'blocking'
+          ? 'This thread waits on it. Carry on with whatever does not depend on it; its result will be sent to you when it is finished. Do not do that work here.'
+          : 'This thread does not wait on it.',
+      ].join('\n'),
+      actor,
+    ).catch(() => undefined);
+  }
+  if (input.prompt !== null) {
+    const entry = await addEntry(child.id, 'prompt', input.prompt, false, actor);
+    if (input.title === null) void open(child, entry, actor);
+    else void launch(child, entry, actor);
+  }
+  await touch(child.id, actor);
+  await touch(parent.id, actor);
+  return child;
+}
+
+/** What the sessions of a thread last reported, for the thread that waits on it. */
+async function resultOf(threadId: number): Promise<string | null> {
+  const sessions = await agentSessionService.findForThreads([threadId]);
+  for (const session of [...sessions].reverse()) {
+    const timeline = await bridgeService.timeline(session.id, RECENT);
+    const report = [...(timeline?.items ?? [])].reverse().find((i) => i.kind === 'report');
+    if (report) return report.text;
+    if (session.lastMessage) return session.lastMessage;
+  }
+  return null;
+}
+
 async function startThread(text: string, actor: Actor): Promise<ThreadSaid> {
   const thread = await threadService.create(
     {
@@ -277,6 +449,10 @@ async function startThread(text: string, actor: Actor): Promise<ThreadSaid> {
       summary: null,
       lastActivityAt: new Date(),
       closedAt: null,
+      parent_id: null,
+      relation: null,
+      splitFrom: null,
+      splitBy: null,
     },
     actor,
   );
@@ -333,6 +509,26 @@ export const threadsService = {
     if (!card) return null;
     const entries = await threadEntryService.findForThreads([threadId]);
     for (const entry of entries) add(entry, null);
+    // Where it came from, and what split out of it.
+    const lifecycle = (key: string, at: Date, text: string) =>
+      items.push({ key, at, kind: 'lifecycle', text, who: null });
+    if (row.parent_id !== null) {
+      const parent = await threadService.findById(row.parent_id);
+      lifecycle(
+        'split-from',
+        row.createdAt,
+        `Split out of "${parent?.title ?? `thread ${row.parent_id}`}" (${row.relation === 'blocking' ? 'it waits on this' : 'an aside'})${row.splitFrom ? `: ${firstTitle(row.splitFrom)}` : ''}`,
+      );
+    }
+    for (const child of await threadService.findChildren(threadId)) {
+      lifecycle(
+        `split-${child.id}`,
+        child.createdAt,
+        `Split off "${child.title}" (${child.relation === 'blocking' ? 'this waits on it' : 'an aside'})`,
+      );
+      if (child.closedAt)
+        lifecycle(`split-done-${child.id}`, child.closedAt, `"${child.title}" was closed`);
+    }
     // The operator's own lines are already in the list as entries; a session's
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());
@@ -392,9 +588,61 @@ export const threadsService = {
       if (!target || line.fresh) return startThread(line.text, actor);
       if (target.closedAt)
         return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
+      // A suggestion to split that was showing as this was sent was not taken.
+      for (const nudge of await threadNudgeService.findPending([target.id]))
+        if (nudge.source === 'typing')
+          await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
       void launch(target, entry, actor);
       return said('sent', target.id, `Sent to "${target.title}".`);
+    }
+
+    if (line.do === 'split') {
+      if (!target)
+        return said(
+          'error',
+          null,
+          `/${line.relation === 'blocking' ? 'split' : 'aside'} splits a thread out of the one in focus: focus one, or use @name. /new starts one on its own.`,
+        );
+      if (target.closedAt)
+        return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
+      const child = await splitOff(
+        target,
+        {
+          relation: line.relation,
+          by: 'operator',
+          why: line.text,
+          title: null,
+          prompt: line.text,
+          carried: [],
+        },
+        actor,
+      );
+      return said(
+        'focus',
+        child.id,
+        `Split out of "${target.title}" as a new thread${line.relation === 'blocking' ? ', which it now waits on' : ' it does not wait on'}.`,
+      );
+    }
+
+    if (line.do === 'relate') {
+      if (!target || target.parent_id === null)
+        return said(
+          'error',
+          target?.id ?? null,
+          `/${line.relation === 'blocking' ? 'split' : 'aside'} needs some text after it, unless the thread in focus split out of another.`,
+        );
+      await threadService.update(target.id, { relation: line.relation }, actor);
+      await touch(target.id, actor);
+      await touch(target.parent_id, actor);
+      const parent = await threadService.findById(target.parent_id);
+      return said(
+        'changed',
+        target.id,
+        line.relation === 'blocking'
+          ? `"${parent?.title ?? 'Its parent'}" now waits on this thread.`
+          : `"${parent?.title ?? 'Its parent'}" no longer waits on this thread.`,
+      );
     }
 
     if (line.do === 'note' || line.do === 'later') {
@@ -469,8 +717,30 @@ export const threadsService = {
     }
 
     if (line.do === 'done') {
+      const waitsOn = (await threadService.findChildren(target.id)).filter(
+        (c) => c.relation === 'blocking' && c.closedAt === null,
+      );
+      if (waitsOn.length > 0 && !line.anyway)
+        return said(
+          'error',
+          target.id,
+          `"${target.title}" still waits on ${waitsOn.map((c) => `"${c.title}"`).join(', ')}. Say /done anyway to close it regardless.`,
+        );
       await threadService.update(target.id, { closedAt: new Date() }, actor);
       await touch(target.id, actor);
+      // The thread that waits on this one is sent how it ended.
+      if (target.parent_id !== null && target.relation === 'blocking') {
+        const result = await resultOf(target.id);
+        void tellThread(
+          target.parent_id,
+          [
+            `Mycroft: the thread "${target.title}", which split out of this one and which this one waited on, has been closed by the operator.`,
+            result ? `Its last report:\n${result}` : 'It left no report.',
+          ].join('\n'),
+          actor,
+        ).catch(() => undefined);
+        await touch(target.parent_id, actor);
+      }
       const live = (await agentSessionService.findForThreads([target.id])).filter(
         (s) => s.state !== 'ended',
       ).length;

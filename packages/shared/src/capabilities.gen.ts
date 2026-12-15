@@ -31,6 +31,7 @@ import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { threadCapabilities } from './thread/thread.capabilities.js';
 import { threadEntryCapabilities } from './threadEntry/threadEntry.capabilities.js';
+import { threadNudgeCapabilities } from './threadNudge/threadNudge.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
 import { workRequestCapabilities } from './workRequest/workRequest.capabilities.js';
 
@@ -66,6 +67,7 @@ export const capabilityGroups = [
   settingCapabilities.$group,
   threadCapabilities.$group,
   threadEntryCapabilities.$group,
+  threadNudgeCapabilities.$group,
   userCapabilities.$group,
   workRequestCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];

@@ -16,12 +16,14 @@ import { instructionsService } from '../instructions/instructions.service.js';
 import type {
   BridgeAccessAsk,
   BridgeAccessRun,
+  BridgeSplitPropose,
   BridgeHookBody,
   BridgeNote,
   BridgeReport,
   BridgeSend,
 } from '@app/shared/bridge/bridge.schemas.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
+import { threadNudgesService } from '../threads/threadNudges.service.js';
 import { threadReposService } from '../threads/threadRepos.service.js';
 import { bridgeService as service } from './bridge.service.js';
 
@@ -51,6 +53,7 @@ export const bridgeController = {
   connections: (from: string) => connectionsService.list(from),
   reposList: (from: string) => threadReposService.list(from),
   reposBring: (from: string, name: string) => threadReposService.bring(from, name),
+  splitPropose: (input: BridgeSplitPropose) => threadNudgesService.propose(input),
   partsList: (from: string) => instructionsService.list(from),
   partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),
