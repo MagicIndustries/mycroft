@@ -1,10 +1,17 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '#db';
 import { sessionEventRepositoryBase as base } from './sessionEvent.repository.base.js';
 import { sessionEvent, type SessionEventRow } from './sessionEvent.table.js';
 
 // Owned forever — hodor never touches this file. THE ONLY WRITE PATH for the
 // sessionEvent table; override base methods by redefining them (base.method() delegates).
+
+// The events that are a tool call: Claude Code's hook, and Mycroft's own
+// harness for other models. Any other source that can report its tool calls
+// records them as one of these, or adds its type here.
+const COMMANDS = ['hook.PreToolUse', 'harness.tool'];
+const toolName = sql<string>`${sessionEvent.payload}->>'tool_name'`;
+const agentId = sql<string>`coalesce(${sessionEvent.payload}->>'agent_id', '')`;
 
 export const sessionEventRepository = {
   ...base,
@@ -25,6 +32,54 @@ export const sessionEventRepository = {
       .from(sessionEvent)
       .where(and(inArray(sessionEvent.session_id, sessionIds), inArray(sessionEvent.type, types)))
       .orderBy(asc(sessionEvent.id));
+  },
+  /**
+   * What says which sub-agents these sessions started, oldest first: each
+   * start and stop, and the tool calls that launched one.
+   */
+  findSubAgentEvents(sessionIds: number[]): Promise<SessionEventRow[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(sessionEvent)
+      .where(
+        and(
+          inArray(sessionEvent.session_id, sessionIds),
+          or(
+            inArray(sessionEvent.type, ['hook.SubagentStart', 'hook.SubagentStop']),
+            and(eq(sessionEvent.type, 'hook.PreToolUse'), sql`${toolName} in ('Agent', 'Task')`),
+          ),
+        ),
+      )
+      .orderBy(asc(sessionEvent.id));
+  },
+  /** How many tool calls each of these sessions made, by the sub-agent that made them ('' for the session itself). */
+  countCommands(
+    sessionIds: number[],
+  ): Promise<{ session_id: number | null; agent: string; calls: number }[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .select({ session_id: sessionEvent.session_id, agent: agentId, calls: count() })
+      .from(sessionEvent)
+      .where(
+        and(inArray(sessionEvent.session_id, sessionIds), inArray(sessionEvent.type, COMMANDS)),
+      )
+      .groupBy(sessionEvent.session_id, agentId);
+  },
+  /** The latest tool calls of a session itself, or of one of its sub-agents, newest first. */
+  findCommands(sessionId: number, agent: string, limit: number): Promise<SessionEventRow[]> {
+    return db
+      .select()
+      .from(sessionEvent)
+      .where(
+        and(
+          eq(sessionEvent.session_id, sessionId),
+          inArray(sessionEvent.type, COMMANDS),
+          sql`${agentId} = ${agent}`,
+        ),
+      )
+      .orderBy(desc(sessionEvent.id))
+      .limit(limit);
   },
   /** The newest events of a session, newest first. */
   findLatestForSession(sessionId: number, limit: number): Promise<SessionEventRow[]> {

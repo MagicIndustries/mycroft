@@ -20,4 +20,5 @@ export const threadController = {
   takeNudge: (id: number, actor: Actor) => threadNudgesService.take(id, actor),
   dropNudge: (id: number, actor: Actor) => threadNudgesService.drop(id, actor),
   tree: (actor: Actor) => threadTreeService.tree(actor),
+  treeCommands: (node: string) => threadTreeService.commands(node),
 };

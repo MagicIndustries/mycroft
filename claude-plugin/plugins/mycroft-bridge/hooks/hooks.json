@@ -91,11 +91,11 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Agent|Task",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" PreToolUse 5",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" PreToolUse 5 background",
             "timeout": 15
           }
         ]

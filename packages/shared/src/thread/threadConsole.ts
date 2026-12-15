@@ -146,6 +146,12 @@ export const TreeNodeSchema = z.object({
   detail: z.string().nullable(),
   startedAt: z.coerce.date(),
   endedAt: z.coerce.date().nullable(),
+  /**
+   * How many tool calls it is known to have made. Nought for a thread, and for
+   * a session or sub-agent whose model or harness does not report them: that
+   * is then as far down as it can be followed.
+   */
+  commands: z.number().int(),
 });
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 
@@ -165,6 +171,23 @@ export const ThreadTreeSchema = z.object({
   links: z.array(TreeLinkSchema),
 });
 export type ThreadTree = z.infer<typeof ThreadTreeSchema>;
+
+/** The tool calls of one session or sub-agent in the tree, newest first. */
+export const TreeCommandsQuerySchema = z.object({ node: z.string().regex(/^(s\d+|a\d+-.+)$/) });
+export const TreeCommandSchema = z.object({
+  key: z.string(),
+  at: z.coerce.date(),
+  /** The tool. */
+  name: z.string(),
+  /** What it was given, in a line: the command, the file, the search. */
+  summary: z.string(),
+  /** Null when the source does not say how the call ended. */
+  failed: z.boolean().nullable(),
+  durationMs: z.number().nullable(),
+});
+export type TreeCommand = z.infer<typeof TreeCommandSchema>;
+export const TreeCommandsSchema = z.object({ items: z.array(TreeCommandSchema) });
+export type TreeCommands = z.infer<typeof TreeCommandsSchema>;
 
 export const THREAD_SAID = [
   'started',
