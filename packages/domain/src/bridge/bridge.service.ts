@@ -84,6 +84,36 @@ function toolsConnected(externalId: string): Promise<void> {
   });
 }
 
+// PLACEHOLDER, not measured: how long after a session's process starts its
+// bus tools may take to say hello before the session is marked as having none.
+// Connecting has been seen to take well under a second; replace this from
+// observed times.
+const TOOLS_MISSING_AFTER_MS = 45_000;
+export const TOOLS_MISSING =
+  "Mycroft's tools did not connect in this session, so it cannot report back, send messages or ask for a split. Send it any prompt: Mycroft restarts it, which connects them again.";
+
+/**
+ * A session without its bus tools looks healthy and quietly cannot report, so
+ * it is put in front of the operator. Seen 2026-12-15: a broken Node left two
+ * sessions working with no way to hand their results back, and nothing said so.
+ */
+function watchForTools(sessionId: number, externalId: string, actor: Actor): void {
+  setTimeout(() => {
+    if (connected.has(externalId)) return;
+    void (async () => {
+      const now = await agentSessionService.findById(sessionId);
+      // Ended, or restarted under a new id (which is watched in its own right).
+      if (!now || now.state === 'ended' || now.externalId !== externalId) return;
+      await agentSessionService.update(
+        sessionId,
+        { needs: 'failure', needsNote: TOOLS_MISSING },
+        actor,
+      );
+      await agentSessionService.announce(sessionId);
+    })().catch(() => undefined);
+  }, TOOLS_MISSING_AFTER_MS).unref();
+}
+
 // Sessions parked at the end of a turn, waiting for mail. Held in this process:
 // a held session's HTTP request is open against THIS server, so the map cannot
 // be shared. Splitting the node surface across processes means routing a
@@ -322,6 +352,7 @@ export const bridgeService = {
     if (!session) return {};
     const seen = { lastSeenAt: new Date() };
 
+    if (event === 'SessionStart') watchForTools(session.id, session.externalId, actor);
     // A restarted session is about to be handed a prompt that needs the bus.
     if (event === 'SessionStart' && RESTARTED.has(str(body['source']) ?? ''))
       await toolsConnected(session.externalId);
@@ -730,6 +761,17 @@ export const bridgeService = {
   hello(externalId: string): void {
     connected.add(externalId);
     awaitingTools.get(externalId)?.();
+    // Tools that connect late take back the warning that they had not.
+    void (async () => {
+      const session = await agentSessionService.findOne({ externalId });
+      if (session?.needsNote !== TOOLS_MISSING) return;
+      await agentSessionService.update(
+        session.id,
+        { needs: 'nothing', needsNote: null },
+        await systemActor(),
+      );
+      await agentSessionService.announce(session.id);
+    })().catch(() => undefined);
   },
 
   async sessions(): Promise<BridgeSession[]> {
