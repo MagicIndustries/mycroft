@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadCard } from '@app/shared/thread/threadConsole.js';
-import { caretAtEdge, completeName, orderThreads, step, targetOf } from './consoleModel.js';
+import {
+  caretAtEdge,
+  completeName,
+  listThreads,
+  orderThreads,
+  step,
+  targetOf,
+  worthChecking,
+} from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
   ({ id, title, state, activeAt: new Date(activeAt) }) as ThreadCard;
@@ -15,6 +23,30 @@ const threads = [
 describe('the console', () => {
   it('lists what needs the operator first, then by latest activity', () => {
     expect(orderThreads(threads).map((t) => t.id)).toEqual([3, 2, 4, 1]);
+  });
+  it('lists a split thread under its parent, and places the tree by its most pressing state', () => {
+    const tree = [
+      ...threads,
+      { ...card(5, 'Match speed test', 'needs_you', '2026-12-11'), parent_id: 1 },
+      { ...card(6, 'Orphan', 'idle', '2026-12-09'), parent_id: 99 },
+    ] as ThreadCard[];
+    expect(listThreads(tree).map((r) => [r.thread.id, r.depth, r.group])).toEqual([
+      [3, 0, 'needs_you'],
+      [1, 0, 'needs_you'],
+      [5, 1, 'needs_you'],
+      [2, 0, 'running'],
+      [4, 0, 'idle'],
+      [6, 0, 'idle'],
+    ]);
+  });
+  it('looks at a draft again only when it has changed enough', () => {
+    expect(worthChecking('/note something to file away', undefined)).toBe(false);
+    expect(worthChecking('test how fast matching is', undefined)).toBe(true);
+    expect(worthChecking('test how fast matching is', 'test how fast matching')).toBe(false);
+    expect(
+      worthChecking('test how fast matching is on the new model', 'test how fast matching'),
+    ).toBe(true);
+    expect(worthChecking('something else', 'test how fast matching')).toBe(true);
   });
   it('steps through the list and stops at its ends', () => {
     expect(step([3, 2, 4, 1], null, 1)).toBe(3);

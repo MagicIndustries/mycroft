@@ -1,7 +1,17 @@
-import { pgTable, bigint, boolean, integer, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  type AnyPgColumn,
+  pgTable,
+  bigint,
+  boolean,
+  integer,
+  text,
+  timestamp,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { project } from '../project/project.table.js';
 import { user } from '../user/user.table.js';
+import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.constants.js';
 
 export const thread = pgTable('thread', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
@@ -12,6 +22,15 @@ export const thread = pgTable('thread', {
   summary: text('summary'),
   lastActivityAt: timestamp('last_activity_at', { withTimezone: true, mode: 'date' }).notNull(),
   closedAt: timestamp('closed_at', { withTimezone: true, mode: 'date' }),
+  // A thread that split out of another: which one, how it stands to it, the
+  // words that caused the split, and who made it. All null for a thread that
+  // was started on its own.
+  parent_id: integer('parent_id').references((): AnyPgColumn => thread.id, {
+    onDelete: 'restrict',
+  }),
+  relation: varchar('relation', { length: 255 }).$type<ThreadRelation>(),
+  splitFrom: text('split_from'),
+  splitBy: varchar('split_by', { length: 255 }).$type<ThreadSplitBy>(),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

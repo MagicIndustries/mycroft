@@ -477,6 +477,17 @@ export const bridgeService = {
     return sendMessage(target, undefined, text, actor);
   },
 
+  /** Mycroft itself telling a session something. Unlike the operator's word, it answers nothing the session was waiting on. */
+  async sendFromMycroft(
+    sessionId: number,
+    text: string,
+    actor: Actor,
+  ): Promise<BridgeSendResult | null> {
+    const target = await agentSessionService.findById(sessionId);
+    if (!target || target.state === 'ended') return null;
+    return sendMessage(target, undefined, text, actor);
+  },
+
   /**
    * Start a new Claude Code session in a project's folder. The session
    * registers itself over its own hooks a moment later; this only launches it.

@@ -72,6 +72,8 @@ export async function prepareWorkspace(
   threadId: number,
   slug: string,
   folder: string | null,
+  /** The thread this one split out of and is waited on by, when there is one. */
+  waitedOnBy: number | null = null,
 ): Promise<Workspace | { error: string }> {
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
@@ -90,7 +92,7 @@ export async function prepareWorkspace(
       ].join('\n'),
     };
 
-  const added = await addRepo(threadId, slug, folder);
+  const added = await addRepo(threadId, slug, folder, waitedOnBy);
   if ('error' in added) return added;
   return { cwd, brief: [home, ...added.told, MORE_REPOS].join('\n') };
 }
@@ -106,14 +108,25 @@ export async function addRepo(
   threadId: number,
   slug: string,
   folder: string,
+  /**
+   * The thread that waits on this one. Its branch of the same repo is where
+   * this one's branch starts, so the work it split out of is there to build
+   * on. A thread nothing waits on starts from the repo's default branch.
+   */
+  waitedOnBy: number | null = null,
 ): Promise<{ tree: string; told: string[] } | { error: string }> {
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
   const name = basename(folder);
   const tree = join(cwd, name);
   const branch = branchName(threadId, slug);
+  let from: string | null = null;
   if (!existsSync(tree)) {
-    const base = await baseOf(folder);
+    const theirs = waitedOnBy === null ? null : join(workspaceRoot(), `t${waitedOnBy}`, name);
+    const parentBranch =
+      theirs && existsSync(theirs) ? await git(theirs, 'rev-parse', '--abbrev-ref', 'HEAD') : null;
+    if (parentBranch && parentBranch !== 'HEAD') from = parentBranch;
+    const base = from ?? (await baseOf(folder));
     try {
       await run('git', ['-C', folder, 'worktree', 'add', '-b', branch, tree, base]);
     } catch (error) {
@@ -128,6 +141,11 @@ export async function addRepo(
       `The repo ${name} is in ${tree}, a git worktree made for this thread, on the branch ${on}. Read its CLAUDE.md first if there is one, and follow it for work in that repo.`,
       `The operator's own checkout of this repo is at ${folder}: do not change anything there.`,
       'The worktree is a fresh checkout: dependencies are not installed, and files git does not track (such as .env) are not here. Set up what the work needs, and say so plainly if something you need is missing.',
+      ...(from
+        ? [
+            `That branch starts from ${from}, the branch of the thread this work split out of, as it was committed. Work not yet committed there is not here.`,
+          ]
+        : []),
       'Commit your work on that branch. Do not push, merge or open a pull request unless you are asked to.',
     ],
   };

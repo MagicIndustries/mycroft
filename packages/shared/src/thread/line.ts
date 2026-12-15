@@ -10,17 +10,28 @@
 //   /go               send the thread's oldest queued line now
 //   /title text       rename the thread
 //   /project name     say which project the thread works in
-//   /done  /reopen    close the thread, or open it again
+//   /split text       a new thread split out of the one in focus, which waits
+//                     for it; alone, on a split thread, it makes it one the
+//                     parent waits for
+//   /aside text       the same, but the parent does not wait; alone likewise
+//   /done  /reopen    close the thread, or open it again; "/done anyway"
+//                     closes one that other threads were split out of and
+//                     still waits on
 //   @name ...         address a thread by a word of its title, or its number;
 //                     alone, it puts that thread in focus
 //
 // A slash word that is not in this list is left alone, so a prompt can still
 // begin with a command meant for the session itself.
 
+import type { ThreadRelation } from './thread.constants.js';
+
 export type ParsedLine =
   | { do: 'prompt' | 'note' | 'later'; text: string; to: string | null; fresh: boolean }
   | { do: 'title' | 'project'; text: string; to: string | null }
-  | { do: 'done' | 'reopen' | 'go' | 'focus'; to: string | null }
+  | { do: 'split'; text: string; to: string | null; relation: ThreadRelation }
+  | { do: 'relate'; to: string | null; relation: ThreadRelation }
+  | { do: 'done'; to: string | null; anyway: boolean }
+  | { do: 'reopen' | 'go' | 'focus'; to: string | null }
   | { do: 'error'; message: string };
 
 const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project']);
@@ -37,7 +48,14 @@ export function parseLine(raw: string): ParsedLine {
   }
   const command = /^\/([a-z]+)(?:\s+|$)/.exec(rest);
   const word = command?.[1];
-  if (word && ALONE.has(word)) return { do: word as 'done' | 'reopen' | 'go', to };
+  if (word === 'done')
+    return { do: 'done', to, anyway: rest.slice(command?.[0].length).trim() === 'anyway' };
+  if (word && ALONE.has(word)) return { do: word as 'reopen' | 'go', to };
+  if (word === 'split' || word === 'aside') {
+    const relation = word === 'split' ? 'blocking' : 'aside';
+    const text = rest.slice(command?.[0].length).trim();
+    return text === '' ? { do: 'relate', to, relation } : { do: 'split', text, to, relation };
+  }
   if (word && WITH_TEXT.has(word)) {
     const text = rest.slice(command[0].length).trim();
     if (text === '') return { do: 'error', message: `/${word} needs some text after it.` };

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { THREAD_RELATION } from '../thread/thread.constants.js';
 import { BRIDGE_DELIVERY } from './bridge.constants.js';
 import {
   AGENT_SESSION_LAUNCH,
@@ -104,6 +105,18 @@ export const BridgePartItemSchema = z.object({
 });
 export const BridgePartReadSchema = z.object({ from: z.string().min(1), name: z.string().min(1) });
 export type BridgePartRead = z.infer<typeof BridgePartReadSchema>;
+
+/** A session saying a line of work has left its thread's scope and should be a thread of its own. */
+export const BridgeSplitProposeSchema = z.object({
+  from: z.string().min(1),
+  title: z.string().trim().min(1).max(80),
+  /** Why it does not belong in this thread. */
+  reason: z.string().trim().min(1).max(1000),
+  relation: z.enum(THREAD_RELATION),
+  /** The prompt the new thread starts with. */
+  ask: z.string().trim().min(1),
+});
+export type BridgeSplitPropose = z.infer<typeof BridgeSplitProposeSchema>;
 
 /** A session asking for work in another project, and the session doing it reporting back. */
 export const BridgePartProposeSchema = z.object({

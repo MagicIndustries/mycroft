@@ -22,6 +22,7 @@ import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.cont
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { threadContract } from '@app/shared/thread/thread.contract.js';
 import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
+import { threadNudgeContract } from '@app/shared/threadNudge/threadNudge.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
 import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
@@ -49,6 +50,7 @@ export const modulesContract = {
   settings: settingContract,
   threads: threadContract,
   threadEntries: threadEntryContract,
+  threadNudges: threadNudgeContract,
   users: userContract,
   workRequests: workRequestContract,
 } as const;

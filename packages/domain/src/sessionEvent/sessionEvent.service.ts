@@ -9,6 +9,8 @@ export const sessionEventService = {
   // -- custom domain methods below --
   findOfTypeForSession: (sessionId: number, type: string) =>
     repo.findOfTypeForSession(sessionId, type),
+  findOfTypesForSessions: (sessionIds: number[], types: string[]) =>
+    repo.findOfTypesForSessions(sessionIds, types),
   findLatestForSession: (sessionId: number, limit: number) =>
     repo.findLatestForSession(sessionId, limit),
 };

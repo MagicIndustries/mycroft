@@ -9,6 +9,7 @@ export const threadService = {
   ...base,
   // -- custom domain methods below --
   findRecent: (limit: number) => repo.findRecent(limit),
+  findChildren: (parentId: number) => repo.findChildren(parentId),
   /** Tell open consoles a thread changed; id 0 is the general line. */
   announce: (id: number) => events.emit('thread.changed', { id }),
 };

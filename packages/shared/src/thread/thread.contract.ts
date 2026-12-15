@@ -2,9 +2,13 @@ import { initContract } from '@ts-rest/core';
 import { errorBody } from '@hodor/core/contract';
 import { threadContractBase } from './thread.contract.base.js';
 import {
+  ThreadNudgeAnswerSchema,
   ThreadSaidSchema,
   ThreadSaySchema,
   ThreadsOverviewSchema,
+  ThreadSuggestedSchema,
+  ThreadSuggestSchema,
+  ThreadTreeSchema,
   ThreadTranscriptQuerySchema,
   ThreadTranscriptSchema,
 } from './threadConsole.js';
@@ -33,5 +37,30 @@ export const threadContract = c.router({
     path: '/console/say',
     body: ThreadSaySchema,
     responses: { 200: ThreadSaidSchema },
+  },
+  // What is being typed, sent while it is typed. The answer is a suggestion to
+  // split or rename, or nothing; it never holds a prompt up.
+  suggest: {
+    method: 'POST',
+    path: '/console/suggest',
+    body: ThreadSuggestSchema,
+    responses: { 200: ThreadSuggestedSchema },
+  },
+  takeNudge: {
+    method: 'POST',
+    path: '/console/nudges/take',
+    body: ThreadNudgeAnswerSchema,
+    responses: { 200: ThreadSaidSchema },
+  },
+  dropNudge: {
+    method: 'POST',
+    path: '/console/nudges/drop',
+    body: ThreadNudgeAnswerSchema,
+    responses: { 200: ThreadSaidSchema },
+  },
+  tree: {
+    method: 'GET',
+    path: '/console/tree',
+    responses: { 200: ThreadTreeSchema },
   },
 });

@@ -2,6 +2,7 @@ import { Route } from 'react-router';
 import { threadCapabilities as caps } from '@app/shared/thread/thread.capabilities.js';
 import { Guarded } from '../auth/Guarded.js';
 import { ThreadConsole } from './ThreadConsole.js';
+import { ThreadTree } from './ThreadTree.js';
 import { ThreadList } from './ThreadList.js';
 import { ThreadForm } from './ThreadForm.js';
 import { ThreadView } from './ThreadView.js';
@@ -27,6 +28,16 @@ export const threadRoutes = [
     element={
       <Guarded cap={caps.read} fallback={denied}>
         <ThreadConsole />
+      </Guarded>
+    }
+  />,
+  // Every thread with what split out of it and what is working for it.
+  <Route
+    key="console-tree"
+    path="/console/tree"
+    element={
+      <Guarded cap={caps.read} fallback={denied}>
+        <ThreadTree />
       </Guarded>
     }
   />,

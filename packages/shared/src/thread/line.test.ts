@@ -37,4 +37,22 @@ describe('a line typed at the prompt', () => {
     expect(asTyped('later', 'x')).toBe('/later x');
     expect(asTyped('prompt', 'x')).toBe('x');
   });
+  it('splits a thread out, or changes how a split thread stands to its parent', () => {
+    expect(parseLine('/split time the matcher')).toEqual({
+      do: 'split',
+      text: 'time the matcher',
+      to: null,
+      relation: 'blocking',
+    });
+    expect(parseLine('@data /aside side bars for the registry')).toMatchObject({
+      do: 'split',
+      to: 'data',
+      relation: 'aside',
+    });
+    expect(parseLine('/aside')).toEqual({ do: 'relate', to: null, relation: 'aside' });
+  });
+  it('closes a thread, regardless when told so', () => {
+    expect(parseLine('/done')).toEqual({ do: 'done', to: null, anyway: false });
+    expect(parseLine('/done anyway')).toEqual({ do: 'done', to: null, anyway: true });
+  });
 });

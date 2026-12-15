@@ -9,6 +9,7 @@ export const busMessageService = {
   ...base,
   // -- custom domain methods below --
   findQueuedFor: (toSessionId: number) => repo.findQueuedFor(toSessionId),
+  findSentBy: (sessionIds: number[]) => repo.findSentBy(sessionIds),
 
   /** Mark exactly these messages delivered — the ones that were actually handed over. */
   async markDelivered(ids: number[], actor: Actor) {

@@ -4,6 +4,8 @@ import {
   AGENT_SESSION_STATE,
 } from '../agentSession/agentSession.constants.js';
 import { NeedItemSchema } from '../agentSession/agentSession.schemas.js';
+import { THREAD_NUDGE_KIND, THREAD_NUDGE_SOURCE } from '../threadNudge/threadNudge.constants.js';
+import { THREAD_RELATION } from './thread.constants.js';
 import { ThreadSchema } from './thread.schemas.js';
 
 // ---- the console's view of threads ----
@@ -31,6 +33,24 @@ export const ThreadWorkerSchema = z.object({
 });
 export type ThreadWorker = z.infer<typeof ThreadWorkerSchema>;
 
+/**
+ * Something Mycroft, or a session, suggests the operator do with a thread:
+ * split a line of work out of it, or give it a name that fits what it has
+ * become. It is only ever a suggestion; nothing happens until it is taken.
+ */
+export const ThreadNudgeViewSchema = z.object({
+  id: z.number().int(),
+  kind: z.enum(THREAD_NUDGE_KIND),
+  source: z.enum(THREAD_NUDGE_SOURCE),
+  /** The new thread's title, or the thread's new name. */
+  title: z.string(),
+  relation: z.enum(THREAD_RELATION).nullable(),
+  reason: z.string().nullable(),
+  /** How many earlier prompts would be carried to the new thread. */
+  carries: z.number().int(),
+});
+export type ThreadNudgeView = z.infer<typeof ThreadNudgeViewSchema>;
+
 export const ThreadCardSchema = ThreadSchema.extend({
   state: z.enum(THREAD_STATE),
   project: z.string().nullable(),
@@ -43,6 +63,8 @@ export const ThreadCardSchema = ThreadSchema.extend({
   blocked: z.string().nullable(),
   /** The latest of its own activity and its sessions'. */
   activeAt: z.coerce.date(),
+  /** The oldest suggestion still waiting on the operator; null when none. */
+  nudge: ThreadNudgeViewSchema.nullable(),
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 
@@ -90,6 +112,59 @@ export const ThreadSaySchema = z.object({
   thread_id: z.number().int().nullable(),
 });
 export type ThreadSay = z.infer<typeof ThreadSaySchema>;
+
+/** What is being typed, sent while it is typed so a split can be suggested. */
+export const ThreadSuggestSchema = z.object({
+  text: z.string().min(1),
+  thread_id: z.number().int(),
+});
+export type ThreadSuggest = z.infer<typeof ThreadSuggestSchema>;
+export const ThreadSuggestedSchema = z.object({ nudge: ThreadNudgeViewSchema.nullable() });
+export type ThreadSuggested = z.infer<typeof ThreadSuggestedSchema>;
+
+export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
+
+// ---- the tree ----
+//
+// Everything that is working, as things and the lines between them: threads,
+// the threads split out of them, the sessions working for a thread, and the
+// sub-agents a session started. Kept as a plain graph, not a nested list, so
+// the same answer feeds the indented history screen now and a drawn or 3D
+// view later without changing shape.
+
+export const TREE_NODE_KIND = ['thread', 'session', 'agent'] as const;
+export const TREE_LINK_KIND = ['split', 'works_for', 'spawned', 'messaged'] as const;
+
+export const TreeNodeSchema = z.object({
+  /** Unique across kinds: t4, s79, a79-<agent id>. */
+  id: z.string(),
+  kind: z.enum(TREE_NODE_KIND),
+  label: z.string(),
+  /** A thread's state, a session's state, or running / finished for a sub-agent. */
+  state: z.string(),
+  /** What it is on, in a line; null when it has not said. */
+  detail: z.string().nullable(),
+  startedAt: z.coerce.date(),
+  endedAt: z.coerce.date().nullable(),
+});
+export type TreeNode = z.infer<typeof TreeNodeSchema>;
+
+export const TreeLinkSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  kind: z.enum(TREE_LINK_KIND),
+  /** For a split: whether the parent waits. */
+  relation: z.enum(THREAD_RELATION).nullable(),
+  /** For messages: how many were sent. */
+  count: z.number().int(),
+});
+export type TreeLink = z.infer<typeof TreeLinkSchema>;
+
+export const ThreadTreeSchema = z.object({
+  nodes: z.array(TreeNodeSchema),
+  links: z.array(TreeLinkSchema),
+});
+export type ThreadTree = z.infer<typeof ThreadTreeSchema>;
 
 export const THREAD_SAID = [
   'started',

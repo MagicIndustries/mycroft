@@ -22,6 +22,7 @@ import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.j
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { threadRoutes } from './modules/thread/thread.routes.js';
 import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
+import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
@@ -49,6 +50,7 @@ export const moduleRoutes = [
   ...settingRoutes,
   ...threadRoutes,
   ...threadEntryRoutes,
+  ...threadNudgeRoutes,
   ...userRoutes,
   ...workRequestRoutes,
 ];

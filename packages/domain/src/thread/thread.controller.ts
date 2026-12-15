@@ -1,5 +1,7 @@
 import type { Actor } from '@hodor/core';
-import type { ThreadSay } from '@app/shared/thread/threadConsole.js';
+import type { ThreadSay, ThreadSuggest } from '@app/shared/thread/threadConsole.js';
+import { threadNudgesService } from '../threads/threadNudges.service.js';
+import { threadTreeService } from '../threads/threadTree.service.js';
 import { threadsService } from '../threads/threads.service.js';
 import { threadControllerBase as base } from './thread.controller.base.js';
 
@@ -14,4 +16,8 @@ export const threadController = {
   transcript: (threadId: number | undefined, actor: Actor) =>
     threadsService.transcript(threadId, actor),
   say: (input: ThreadSay, actor: Actor) => threadsService.say(input, actor),
+  suggest: (input: ThreadSuggest, actor: Actor) => threadNudgesService.suggest(input, actor),
+  takeNudge: (id: number, actor: Actor) => threadNudgesService.take(id, actor),
+  dropNudge: (id: number, actor: Actor) => threadNudgesService.drop(id, actor),
+  tree: (actor: Actor) => threadTreeService.tree(actor),
 };
