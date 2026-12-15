@@ -716,7 +716,14 @@ export function ThreadConsole() {
         {/* Keys are read here, on their way to the field, so the field kit's
             own textarea is used as it is. */}
         <div ref={wrap} onKeyDownCapture={onKeys} className="flex items-start gap-2 px-4 pb-3 pt-1">
-          <span className="max-w-[40%] shrink-0 truncate pt-2 text-primary" title={aim}>
+          <span
+            className={cn(
+              'max-w-[40%] shrink-0 truncate pt-2',
+              focused?.state === 'done' ? 'text-muted-foreground' : 'text-primary',
+            )}
+            title={aim}
+          >
+            {focused?.state === 'done' ? '✓ closed · ' : ''}
             {aim} ›
           </span>
           <TextareaField
@@ -732,7 +739,9 @@ export function ThreadConsole() {
               canSay
                 ? target === null
                   ? 'What do you want done? A plain line starts a new thread.'
-                  : 'Say something to this thread.'
+                  : focused?.state === 'done'
+                    ? 'This thread is closed. /reopen opens it again; Alt ↑ ↓ moves to another.'
+                    : 'Say something to this thread.'
                 : 'You are not allowed to type here.'
             }
           />
