@@ -10,6 +10,7 @@ const node = (id: string, kind: 'thread' | 'session' | 'agent', day: number) => 
   detail: null,
   startedAt: new Date(`2026-12-${day}`),
   endedAt: null,
+  commands: 0,
 });
 const link = (from: string, to: string, kind: ThreadTree['links'][number]['kind']) => ({
   from,

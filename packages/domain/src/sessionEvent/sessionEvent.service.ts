@@ -11,6 +11,10 @@ export const sessionEventService = {
     repo.findOfTypeForSession(sessionId, type),
   findOfTypesForSessions: (sessionIds: number[], types: string[]) =>
     repo.findOfTypesForSessions(sessionIds, types),
+  findSubAgentEvents: (sessionIds: number[]) => repo.findSubAgentEvents(sessionIds),
+  countCommands: (sessionIds: number[]) => repo.countCommands(sessionIds),
+  findCommands: (sessionId: number, agent: string, limit: number) =>
+    repo.findCommands(sessionId, agent, limit),
   findLatestForSession: (sessionId: number, limit: number) =>
     repo.findLatestForSession(sessionId, limit),
 };

@@ -1,5 +1,11 @@
 import type { Actor } from '@hodor/core';
-import type { ThreadTree, TreeLink, TreeNode } from '@app/shared/thread/threadConsole.js';
+import type {
+  ThreadTree,
+  TreeCommand,
+  TreeCommands,
+  TreeLink,
+  TreeNode,
+} from '@app/shared/thread/threadConsole.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
@@ -12,6 +18,51 @@ import { cards } from './threads.service.js';
 // The answer is a flat graph on purpose. The history screen folds it into an
 // indented tree; a drawn or 3D view can lay the same nodes and links out in
 // space and watch them change, with nothing here needing to know.
+
+// Sub-agents and tool calls are read from whatever a session's model or
+// harness reports, into the same shapes: Claude Code through its hooks,
+// Mycroft's own harness for other models through the events it logs. A source
+// that reports neither simply has nothing under its session, and that is as
+// far down as it can be followed. A new source needs only to record the same
+// events, or be read here into the same shapes.
+
+// A display choice, not a measured figure: how many of the latest tool calls
+// are listed under one session or sub-agent.
+const COMMANDS_SHOWN = 100;
+
+const INPUT_KEYS = ['command', 'file_path', 'path', 'pattern', 'description', 'query', 'url'];
+
+/** One tool call, from either source, as the tree lists it. */
+export function readCommand(event: {
+  id: number;
+  type: string;
+  payload: unknown;
+  createdAt: Date;
+}): TreeCommand {
+  const payload = (event.payload ?? {}) as Payload;
+  const base = { key: `e${event.id}`, at: event.createdAt };
+  if (event.type === 'harness.tool')
+    return {
+      ...base,
+      name: str(payload['name']) ?? 'tool',
+      summary: str(payload['arguments']) ?? '',
+      failed: typeof payload['failed'] === 'boolean' ? payload['failed'] : null,
+      durationMs: typeof payload['durationMs'] === 'number' ? payload['durationMs'] : null,
+    };
+  const input = (payload['tool_input'] ?? {}) as Payload;
+  const known = INPUT_KEYS.map((key) => str(input[key])).find((value) => value !== null);
+  const first = Object.values(input)
+    .map(str)
+    .find((value) => value !== null);
+  return {
+    ...base,
+    name: str(payload['tool_name']) ?? 'tool',
+    summary: (known ?? first ?? '').replace(/\s+/g, ' '),
+    // Claude Code's hook is sent as the call starts, so how it ended is not known.
+    failed: null,
+    durationMs: null,
+  };
+}
 
 // The framework's list ceiling, as in the console's overview.
 const RECENT = 200;
@@ -42,6 +93,8 @@ export function subAgentsOf(
   for (const event of events) {
     const payload = (event.payload ?? {}) as Payload;
     if (event.type === 'hook.PreToolUse') {
+      const tool = str(payload['tool_name']);
+      if (tool !== 'Agent' && tool !== 'Task') continue;
       const input = (payload['tool_input'] ?? {}) as Payload;
       launches.push(str(input['description']) ?? str(input['subagent_type']) ?? '');
       continue;
@@ -82,14 +135,13 @@ export const threadTreeService = {
     const ids = new Set(rows.map((r) => r.id));
     const sessions = await agentSessionService.findForThreads([...ids]);
     const sessionIds = sessions.map((s) => s.id);
-    const [events, messages] = await Promise.all([
-      sessionEventService.findOfTypesForSessions(sessionIds, [
-        'hook.PreToolUse',
-        'hook.SubagentStart',
-        'hook.SubagentStop',
-      ]),
+    const [events, messages, counts] = await Promise.all([
+      sessionEventService.findSubAgentEvents(sessionIds),
       busMessageService.findSentBy(sessionIds),
+      sessionEventService.countCommands(sessionIds),
     ]);
+    const commands = (sessionId: number, agent: string) =>
+      Number(counts.find((c) => c.session_id === sessionId && c.agent === agent)?.calls ?? 0);
 
     const nodes: TreeNode[] = [];
     const links: TreeLink[] = [];
@@ -105,6 +157,7 @@ export const threadTreeService = {
         detail: thread.blocked ?? thread.needs[0]?.reason ?? thread.project,
         startedAt: thread.createdAt,
         endedAt: thread.closedAt,
+        commands: 0,
       });
       // A parent older than the list reaches back is not drawn; its child then stands alone.
       if (thread.parent_id !== null && ids.has(thread.parent_id))
@@ -121,6 +174,7 @@ export const threadTreeService = {
         detail: session.note ?? session.task,
         startedAt: session.createdAt,
         endedAt: ended ? session.stateSince : null,
+        commands: commands(session.id, ''),
       });
       link(`t${session.thread_id}`, `s${session.id}`, 'works_for');
       for (const agent of subAgentsOf(events.filter((e) => e.session_id === session.id))) {
@@ -133,6 +187,7 @@ export const threadTreeService = {
           detail: agent.task ? agent.type : null,
           startedAt: agent.startedAt,
           endedAt: agent.endedAt ?? (ended ? session.stateSince : null),
+          commands: commands(session.id, agent.id),
         });
         link(`s${session.id}`, `a${session.id}-${agent.id}`, 'spawned');
       }
@@ -150,5 +205,17 @@ export const threadTreeService = {
       if (from && to) link(from, to, 'messaged', { count });
     }
     return { nodes, links };
+  },
+
+  /** The latest tool calls of one session (`s82`) or sub-agent (`a82-<id>`) of the tree, newest first. */
+  async commands(node: string): Promise<TreeCommands> {
+    const match = /^[sa](\d+)(?:-(.+))?$/.exec(node);
+    if (!match) return { items: [] };
+    const rows = await sessionEventService.findCommands(
+      Number(match[1]),
+      node.startsWith('a') ? (match[2] ?? '') : '',
+      COMMANDS_SHOWN,
+    );
+    return { items: rows.map(readCommand) };
   },
 };

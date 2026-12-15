@@ -99,6 +99,32 @@ async function systemActor(): Promise<Actor> {
 
 const str = (value: unknown) => (typeof value === 'string' && value.length > 0 ? value : undefined);
 
+// A display choice, not a measured figure: enough of a command or a path to
+// know it by in a list.
+const TOOL_INPUT_KEPT = 500;
+
+/** What is kept of a tool call: which tool, who called it, and its input cut short. */
+export function toolCall(body: BridgeHookBody): Record<string, unknown> {
+  const input = (body['tool_input'] ?? {}) as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input))
+    kept[key] =
+      typeof value === 'string'
+        ? value.slice(0, TOOL_INPUT_KEPT)
+        : typeof value === 'number' || typeof value === 'boolean'
+          ? value
+          : undefined;
+  return {
+    session_id: body['session_id'],
+    agent_id: body['agent_id'],
+    agent_type: body['agent_type'],
+    tool_name: body['tool_name'],
+    tool_use_id: body['tool_use_id'],
+    cwd: body['cwd'],
+    tool_input: kept,
+  };
+}
+
 async function render(messages: Awaited<ReturnType<typeof busMessageService.findQueuedFor>>) {
   const parts: string[] = [];
   for (const message of messages) {
@@ -280,6 +306,15 @@ export const bridgeService = {
     const actor = await systemActor();
     const externalId = str(body['session_id']);
     const session = externalId ? await sessionFor(externalId, event, body, actor) : undefined;
+    // A tool call is only recorded, and arrives for every tool a session uses.
+    // What it was given is cut short, so a file being written is not kept whole.
+    if (event === 'PreToolUse') {
+      await sessionEventService.create(
+        { session_id: session?.id ?? null, type: 'hook.PreToolUse', payload: toolCall(body) },
+        actor,
+      );
+      return {};
+    }
     await sessionEventService.create(
       { session_id: session?.id ?? null, type: `hook.${event}`, payload: body },
       actor,

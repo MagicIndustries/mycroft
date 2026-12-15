@@ -86,4 +86,8 @@ export const threadRouter = defineRouter(threadContract, {
     if (!actor.can(caps.read)) throw new Forbidden();
     return { status: 200, body: await controller.tree(actor) };
   },
+  treeCommands: async ({ query, request }) => {
+    if (!actorOf(request).can(caps.read)) throw new Forbidden();
+    return { status: 200, body: await controller.treeCommands(query.node) };
+  },
 });

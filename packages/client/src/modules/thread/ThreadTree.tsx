@@ -1,6 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type { ThreadCard, ThreadTree as Tree, TreeNode } from '@app/shared/thread/threadConsole.js';
+import type {
+  ThreadCard,
+  ThreadTree as Tree,
+  TreeCommands,
+  TreeNode,
+} from '@app/shared/thread/threadConsole.js';
 import { cn } from '../../lib/utils.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
@@ -31,8 +36,51 @@ function mark(node: TreeNode): { shape: string; tone: string; says: string } {
   };
 }
 
+/** The tool calls a session or sub-agent is known to have made, newest first. */
+function Commands({ node }: { node: TreeNode }) {
+  const commands = threadApi.treeCommands.useQuery({
+    queryKey: [...KEY, 'commands', node.id, node.commands],
+    queryData: { query: { node: node.id } },
+  });
+  const items = commands.data?.status === 200 ? (commands.data.body as TreeCommands).items : null;
+  if (items === null)
+    return (
+      <p className="pl-6 text-[11px] text-muted-foreground">
+        {commands.isPending ? 'Loading…' : 'Could not be loaded.'}
+      </p>
+    );
+  return (
+    <ol className="ml-[0.3rem] border-l border-dotted pl-4 text-[11px]">
+      {items.map((item) => (
+        <li key={item.key} className="flex items-baseline gap-2 py-px">
+          <span className="shrink-0 text-muted-foreground">
+            {new Date(item.at).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}
+          </span>
+          <span className={cn('shrink-0', item.failed ? 'text-warning' : 'text-foreground')}>
+            {item.name}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground" title={item.summary}>
+            {item.summary}
+          </span>
+          {item.failed ? <span className="shrink-0 text-warning">failed</span> : null}
+        </li>
+      ))}
+      {items.length < node.commands ? (
+        <li className="text-muted-foreground">
+          the latest {items.length} of {node.commands}
+        </li>
+      ) : null}
+    </ol>
+  );
+}
+
 function Row({ branch, now }: { branch: Branch; now: Date }) {
   const { node, via } = branch;
+  const [open, setOpen] = useState(false);
   const glyph = mark(node);
   const split = via?.kind === 'split' && via.relation ? SPLIT_MARK[via.relation] : null;
   const id = Number(node.id.slice(1));
@@ -74,12 +122,23 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
             ? ` · messaged ${branch.messaged.map((m) => `${m.label}${m.count > 1 ? ` ×${m.count}` : ''}`).join(', ')}`
             : ''}
         </span>
+        {node.commands > 0 ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="shrink-0 text-[11px] text-primary hover:underline"
+          >
+            {open ? '▾' : '▸'} {node.commands} {node.commands === 1 ? 'command' : 'commands'}
+          </button>
+        ) : null}
         {node.detail ? (
           <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
             — {node.detail}
           </span>
         ) : null}
       </p>
+      {open ? <Commands node={node} /> : null}
       {branch.children.length > 0 ? (
         <ul className={cn('ml-[0.3rem] border-l pl-4', node.kind !== 'thread' && 'border-dashed')}>
           {branch.children.map((child) => (

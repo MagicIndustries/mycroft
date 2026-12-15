@@ -9,6 +9,8 @@ import {
   ThreadSuggestedSchema,
   ThreadSuggestSchema,
   ThreadTreeSchema,
+  TreeCommandsQuerySchema,
+  TreeCommandsSchema,
   ThreadTranscriptQuerySchema,
   ThreadTranscriptSchema,
 } from './threadConsole.js';
@@ -62,5 +64,11 @@ export const threadContract = c.router({
     method: 'GET',
     path: '/console/tree',
     responses: { 200: ThreadTreeSchema },
+  },
+  treeCommands: {
+    method: 'GET',
+    path: '/console/tree/commands',
+    query: TreeCommandsQuerySchema,
+    responses: { 200: TreeCommandsSchema },
   },
 });
