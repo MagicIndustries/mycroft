@@ -26,6 +26,7 @@ import {
   targetOf,
   worthChecking,
 } from './consoleModel.js';
+import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
 
 // The console: every thread on the left, what was said in the middle, and one
@@ -74,6 +75,32 @@ export const GLYPH: Record<ThreadCard['state'], { shape: string; tone: string }>
   stale: { shape: '◌', tone: 'text-muted-foreground' },
   done: { shape: '✓', tone: 'text-muted-foreground' },
 };
+
+/**
+ * The one switch for Mycroft's own threads, used wherever threads are listed.
+ * They are hidden unless it is on; the choice is one of the person's settings,
+ * so it is the same on every screen and device.
+ */
+export function OwnToggle({
+  show,
+  onChange,
+}: {
+  show: boolean;
+  onChange: (show: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={show}
+      onClick={() => onChange(!show)}
+      className={cn('hover:underline', show ? 'text-primary' : 'text-muted-foreground')}
+      title="Show or hide the threads Mycroft keeps of its own work"
+    >
+      {show ? '◉' : '○'} Mycroft's threads
+    </button>
+  );
+}
 
 const HELP: [string, string][] = [
   ['text', 'a prompt: for the thread in focus, or a new thread'],
@@ -151,7 +178,14 @@ function Rail({
                   <span aria-hidden="true" className={GLYPH[thread.state].tone}>
                     {GLYPH[thread.state].shape}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {thread.owner === 'mycroft' ? (
+                      <span className="mr-1 text-primary" title="One of Mycroft's own threads">
+                        ◆
+                      </span>
+                    ) : null}
+                    {thread.title}
+                  </span>
                   <span className="shrink-0 text-[11px] text-muted-foreground">
                     {elapsed(thread.activeAt, now)}
                   </span>
@@ -164,7 +198,7 @@ function Rail({
                       : null) ??
                     busy[0]?.line ??
                     thread.project ??
-                    'no project yet'}
+                    (thread.owner === 'mycroft' ? 'what Mycroft did by itself' : 'no project yet')}
                   {busy.length > 1 ? ` (+${busy.length - 1})` : ''}
                   {thread.queued > 0 ? ` · ${thread.queued} queued` : ''}
                 </span>
@@ -453,10 +487,19 @@ export function ThreadConsole() {
   const target = targetOf(selection);
 
   const overview = threadApi.overview.useQuery({ queryKey: [...KEY, 'overview'] });
+  // Mycroft's own threads are listed only when asked for.
+  const operator = useOperatorSettings();
+  const showOwn = operator.settings.showMycroftThreads;
   const listed = useMemo(
     () =>
-      overview.data?.status === 200 ? listThreads(overview.data.body.threads as ThreadCard[]) : [],
-    [overview.data],
+      overview.data?.status === 200
+        ? listThreads(
+            (overview.data.body.threads as ThreadCard[]).filter(
+              (t) => showOwn || t.owner !== 'mycroft',
+            ),
+          )
+        : [],
+    [overview.data, showOwn],
   );
   const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
   const focused = threads.find((t) => t.id === target) ?? null;
@@ -634,6 +677,10 @@ export function ThreadConsole() {
         </span>
         <span className="text-muted-foreground">{running} running</span>
         <span className="ml-auto flex gap-4 text-muted-foreground">
+          <OwnToggle
+            show={showOwn}
+            onChange={(show) => void operator.save({ showMycroftThreads: show })}
+          />
           <Link to="/console/tree" className="hover:underline">
             Tree
           </Link>

@@ -5,7 +5,7 @@ import {
 } from '../agentSession/agentSession.constants.js';
 import { NeedItemSchema } from '../agentSession/agentSession.schemas.js';
 import { THREAD_NUDGE_KIND, THREAD_NUDGE_SOURCE } from '../threadNudge/threadNudge.constants.js';
-import { THREAD_RELATION } from './thread.constants.js';
+import { THREAD_OWNER, THREAD_RELATION } from './thread.constants.js';
 import { ThreadSchema } from './thread.schemas.js';
 
 // ---- the console's view of threads ----
@@ -133,11 +133,16 @@ export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
 // view later without changing shape.
 
 export const TREE_NODE_KIND = ['thread', 'session', 'agent'] as const;
-export const TREE_LINK_KIND = ['split', 'works_for', 'spawned', 'messaged'] as const;
+export const TREE_LINK_KIND = ['split', 'works_for', 'spawned', 'messaged', 'acted_on'] as const;
 
 export const TreeNodeSchema = z.object({
   /** Unique across kinds: t4, s79, a79-<agent id>. */
   id: z.string(),
+  /**
+   * Whose it is. Mycroft's own threads record what it did by itself; they are
+   * left out of a view unless the operator asks to see them.
+   */
+  owner: z.enum(THREAD_OWNER),
   kind: z.enum(TREE_NODE_KIND),
   label: z.string(),
   /** A thread's state, a session's state, or running / finished for a sub-agent. */
@@ -161,7 +166,7 @@ export const TreeLinkSchema = z.object({
   kind: z.enum(TREE_LINK_KIND),
   /** For a split: whether the parent waits. */
   relation: z.enum(THREAD_RELATION).nullable(),
-  /** For messages: how many were sent. */
+  /** For messages: how many were sent. For `acted_on`: how many things Mycroft did for that thread. */
   count: z.number().int(),
 });
 export type TreeLink = z.infer<typeof TreeLinkSchema>;
@@ -173,7 +178,9 @@ export const ThreadTreeSchema = z.object({
 export type ThreadTree = z.infer<typeof ThreadTreeSchema>;
 
 /** The tool calls of one session or sub-agent in the tree, newest first. */
-export const TreeCommandsQuerySchema = z.object({ node: z.string().regex(/^(s\d+|a\d+-.+)$/) });
+export const TreeCommandsQuerySchema = z.object({
+  node: z.string().regex(/^(t\d+|s\d+|a\d+-.+)$/),
+});
 export const TreeCommandSchema = z.object({
   key: z.string(),
   at: z.coerce.date(),

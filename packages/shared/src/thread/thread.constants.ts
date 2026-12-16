@@ -8,6 +8,13 @@
 export const THREAD_RELATION = ['blocking', 'aside'] as const;
 export type ThreadRelation = (typeof THREAD_RELATION)[number];
 
+// Whose line of work a thread is. The operator's are the ones they started or
+// split. Mycroft's are its own standing lines of work (watching what is typed,
+// running sessions, arranging workspaces), which only record what it did and
+// are hidden unless asked for.
+export const THREAD_OWNER = ['operator', 'mycroft'] as const;
+export type ThreadOwner = (typeof THREAD_OWNER)[number];
+
 // Who made the split: the operator by command, the operator by taking a
 // suggestion Mycroft made while they typed, or a session that proposed it.
 export const THREAD_SPLIT_BY = ['operator', 'suggestion', 'session'] as const;

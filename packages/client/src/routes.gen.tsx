@@ -9,6 +9,7 @@ import { deploymentRoutes } from './modules/deployment/deployment.routes.js';
 import { environmentRoutes } from './modules/environment/environment.routes.js';
 import { instructionPartRoutes } from './modules/instructionPart/instructionPart.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
+import { orchestratorActionRoutes } from './modules/orchestratorAction/orchestratorAction.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
 import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { partProposalRoutes } from './modules/partProposal/partProposal.routes.js';
@@ -37,6 +38,7 @@ export const moduleRoutes = [
   ...environmentRoutes,
   ...instructionPartRoutes,
   ...modelOptionRoutes,
+  ...orchestratorActionRoutes,
   ...organisationRoutes,
   ...parkedItemRoutes,
   ...partProposalRoutes,

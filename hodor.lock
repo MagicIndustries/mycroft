@@ -143,6 +143,11 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "OrchestratorAction": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

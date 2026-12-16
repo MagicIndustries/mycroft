@@ -24,6 +24,8 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
+import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
+import { noteOwn, own } from '../orchestrator/own.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
 import { titleThread } from './titler.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
@@ -134,19 +136,23 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       blocked,
       activeAt,
       nudge: ((n) => (n ? nudgeView(n) : null))(nudges.find((n) => n.thread_id === row.id)),
-      state: threadState(
-        {
-          closedAt: row.closedAt,
-          standing: row.standing,
-          activeAt,
-          workers,
-          needs: needs.length,
-          starting,
-          blocked: blocked !== null,
-          prompted: typed.some((e) => e.kind === 'prompt'),
-        },
-        now,
-      ),
+      // One of Mycroft's own threads only records; it is never waiting or stale.
+      state:
+        row.owner === 'mycroft'
+          ? ('idle' as const)
+          : threadState(
+              {
+                closedAt: row.closedAt,
+                standing: row.standing,
+                activeAt,
+                workers,
+                needs: needs.length,
+                starting,
+                blocked: blocked !== null,
+                prompted: typed.some((e) => e.kind === 'prompt'),
+              },
+              now,
+            ),
     };
   });
 }
@@ -194,7 +200,15 @@ async function tellThread(threadId: number, text: string, actor: Actor): Promise
   const sessions = await agentSessionService.findForThreads([threadId]);
   const live = [...sessions].reverse().find((s) => s.state !== 'ended');
   if (!live) return false;
-  return (await bridgeService.sendFromMycroft(live.id, text, actor)) !== null;
+  const sent = (await bridgeService.sendFromMycroft(live.id, text, actor)) !== null;
+  void noteOwn({
+    kind: 'tell_thread',
+    thread_id: threadId,
+    session_id: live.id,
+    summary: `Told the session ${live.title}: ${firstTitle(text.replace(/^Mycroft: /, ''))}`,
+    failed: !sent,
+  });
+  return sent;
 }
 
 /**
@@ -239,6 +253,16 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
       folder?.path ?? null,
       thread.relation === 'blocking' ? thread.parent_id : null,
     );
+    if (folder)
+      void noteOwn({
+        kind: 'bring_repo',
+        thread_id: thread.id,
+        summary:
+          'error' in place
+            ? `Could not bring ${basename(folder.path)} into the thread's folder: ${place.error}`
+            : `Made the thread's folder ready with ${basename(folder.path)} in it`,
+        failed: 'error' in place,
+      });
     if ('error' in place) {
       await settle(`Could not make a worktree for this thread: ${place.error}`, false);
       return;
@@ -297,10 +321,20 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
   let current = thread;
   try {
     const projects = await projectService.findAll();
-    const answer = await titleThread({
-      text: entry.body,
-      projects: projects.map((p) => ({ name: p.name, description: p.description })),
-    });
+    const answer = await own(
+      { kind: 'title_thread', thread_id: thread.id, doing: 'Naming a new thread' },
+      () =>
+        titleThread({
+          text: entry.body,
+          projects: projects.map((p) => ({ name: p.name, description: p.description })),
+        }),
+      (a) =>
+        a.ok
+          ? {
+              summary: `Named a new thread "${a.title}"${a.project ? ` and filed it under ${a.project}` : ''}`,
+            }
+          : { summary: `Could not name a new thread: ${a.out.slice(0, 300)}`, failed: true },
+    );
     if (answer.ok) {
       // The operator may have renamed it or filed it while the model was thinking.
       const now = await threadService.findById(thread.id);
@@ -374,9 +408,16 @@ export async function splitOff(
       relation: input.relation,
       splitFrom: input.why,
       splitBy: input.by,
+      owner: 'operator',
     },
     actor,
   );
+  void noteOwn({
+    kind: 'split_thread',
+    thread_id: child.id,
+    summary: `Split "${child.title}" out of "${parent.title}" (${input.relation === 'blocking' ? 'the parent waits on it' : 'an aside'}), made by ${input.by === 'operator' ? 'the operator' : input.by === 'session' ? "a session's proposal" : 'a suggestion the operator took'}`,
+    detail: { parent_id: parent.id, carried: input.carried.length },
+  });
   for (const entry of input.carried) {
     await threadEntryService.create(
       {
@@ -453,6 +494,7 @@ async function startThread(text: string, actor: Actor): Promise<ThreadSaid> {
       relation: null,
       splitFrom: null,
       splitBy: null,
+      owner: 'operator',
     },
     actor,
   );
@@ -507,6 +549,20 @@ export const threadsService = {
     if (!row) return null;
     const [card] = await cards([row], actor);
     if (!card) return null;
+    if (row.owner === 'mycroft') {
+      // One of Mycroft's own threads: what it did, oldest first.
+      const actions = await orchestratorActionService.findLatestForOwnThread(threadId, RECENT);
+      const titles = new Map((await threadService.findRecent(RECENT)).map((t) => [t.id, t.title]));
+      for (const action of actions.reverse())
+        items.push({
+          key: `a${action.id}`,
+          at: action.createdAt,
+          kind: 'mycroft',
+          text: `${action.failed ? 'FAILED: ' : ''}${action.summary}${action.thread_id !== null && titles.has(action.thread_id) ? ` (for "${titles.get(action.thread_id)}")` : ''}${action.durationMs !== null && action.durationMs >= 1000 ? ` · ${(action.durationMs / 1000).toFixed(1)}s` : ''}`,
+          who: null,
+        });
+      return { thread: card, items, history: [] };
+    }
     const entries = await threadEntryService.findForThreads([threadId]);
     for (const entry of entries) add(entry, null);
     // Where it came from, and what split out of it.
@@ -578,6 +634,14 @@ export const threadsService = {
       target = await threadService.findById(input.thread_id);
       if (!target) return said('error', null, 'That thread no longer exists.');
     }
+
+    // Mycroft's own threads only record what it did; nothing is typed into them.
+    if (target?.owner === 'mycroft' && line.do !== 'focus')
+      return said(
+        'error',
+        target.id,
+        `"${target.title}" is one of Mycroft's own threads. It records what Mycroft did; nothing can be sent to it.`,
+      );
 
     if (line.do === 'focus')
       return target

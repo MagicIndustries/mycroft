@@ -5,6 +5,7 @@ import { foldTree } from './treeModel.js';
 const node = (id: string, kind: 'thread' | 'session' | 'agent', day: number) => ({
   id,
   kind,
+  owner: (id === 't8' ? 'mycroft' : 'operator') as 'mycroft' | 'operator',
   label: id,
   state: 'idle',
   detail: null,
@@ -52,5 +53,15 @@ describe('the thread tree', () => {
       links: [link('t1', 't2', 'split'), link('t2', 't1', 'split'), link('t7', 't9', 'split')],
     });
     expect(roots.map((r) => r.node.id)).toEqual(['t9']);
+  });
+  it("leaves Mycroft's own threads out unless asked for", () => {
+    const tree = {
+      nodes: [node('t1', 'thread', 10), node('t8', 'thread', 9)],
+      links: [{ from: 't8', to: 't1', kind: 'acted_on' as const, relation: null, count: 4 }],
+    };
+    expect(foldTree(tree, false).map((r) => r.node.id)).toEqual(['t1']);
+    const shown = foldTree(tree, true);
+    expect(shown.map((r) => r.node.id)).toEqual(['t1', 't8']);
+    expect(shown[1]?.messaged).toEqual([{ label: 't1', count: 4 }]);
   });
 });
