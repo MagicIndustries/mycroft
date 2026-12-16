@@ -9,6 +9,7 @@ const node = (id: string, kind: 'thread' | 'session' | 'agent', day: number) => 
   label: id,
   state: 'idle',
   detail: null,
+  meta: null,
   startedAt: new Date(`2026-12-${day}`),
   endedAt: null,
   commands: 0,
@@ -63,5 +64,27 @@ describe('the thread tree', () => {
     const shown = foldTree(tree, true);
     expect(shown.map((r) => r.node.id)).toEqual(['t1', 't8']);
     expect(shown[1]?.messaged).toEqual([{ label: 't1', count: 4 }]);
+  });
+  it('opens threads up only as far as the depth asked for', () => {
+    const tree = {
+      nodes: [
+        node('t1', 'thread', 10),
+        node('s5', 'session', 10),
+        node('a5-x', 'agent', 10),
+        { ...node('c9', 'agent', 11), kind: 'command' as const },
+      ],
+      links: [
+        link('t1', 's5', 'works_for'),
+        link('s5', 'a5-x', 'spawned'),
+        { ...link('a5-x', 'c9', 'spawned'), kind: 'ran' as const },
+      ],
+    };
+    expect(foldTree(tree, true, 'threads')[0]?.children).toEqual([]);
+    const sessions = foldTree(tree, true, 'sessions')[0]?.children ?? [];
+    expect(sessions.map((c) => c.node.id)).toEqual(['s5']);
+    expect(sessions[0]?.children).toEqual([]);
+    const all = foldTree(tree, true, 'commands')[0]?.children[0]?.children[0];
+    expect(all?.node.id).toBe('a5-x');
+    expect(all?.children.map((c) => c.node.id)).toEqual(['c9']);
   });
 });

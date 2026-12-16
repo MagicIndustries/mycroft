@@ -11,6 +11,7 @@ import { busMessageService } from '../busMessage/busMessage.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { threadService } from '../thread/thread.service.js';
+import { readCommand } from './commands.js';
 import { cards } from './threads.service.js';
 
 // Everything that is working, as things and the lines between them: each
@@ -30,40 +31,11 @@ import { cards } from './threads.service.js';
 // A display choice, not a measured figure: how many of the latest tool calls
 // are listed under one session or sub-agent.
 const COMMANDS_SHOWN = 100;
-
-const INPUT_KEYS = ['command', 'file_path', 'path', 'pattern', 'description', 'query', 'url'];
-
-/** One tool call, from either source, as the tree lists it. */
-export function readCommand(event: {
-  id: number;
-  type: string;
-  payload: unknown;
-  createdAt: Date;
-}): TreeCommand {
-  const payload = (event.payload ?? {}) as Payload;
-  const base = { key: `e${event.id}`, at: event.createdAt };
-  if (event.type === 'harness.tool')
-    return {
-      ...base,
-      name: str(payload['name']) ?? 'tool',
-      summary: str(payload['arguments']) ?? '',
-      failed: typeof payload['failed'] === 'boolean' ? payload['failed'] : null,
-      durationMs: typeof payload['durationMs'] === 'number' ? payload['durationMs'] : null,
-    };
-  const input = (payload['tool_input'] ?? {}) as Payload;
-  const known = INPUT_KEYS.map((key) => str(input[key])).find((value) => value !== null);
-  const first = Object.values(input)
-    .map(str)
-    .find((value) => value !== null);
-  return {
-    ...base,
-    name: str(payload['tool_name']) ?? 'tool',
-    summary: (known ?? first ?? '').replace(/\s+/g, ' '),
-    // Claude Code's hook is sent as the call starts, so how it ended is not known.
-    failed: null,
-    durationMs: null,
-  };
-}
+// Display choices too: how many of the latest tool calls of each session and
+// sub-agent, and of the latest things Mycroft did in each of its threads, are
+// put in the graph itself. The rest are behind the count.
+const COMMANDS_IN_GRAPH = 5;
+const ACTIONS_IN_GRAPH = 30;
 
 // The framework's list ceiling, as in the console's overview.
 const RECENT = 200;
@@ -137,11 +109,15 @@ export const threadTreeService = {
     const sessions = await agentSessionService.findForThreads([...ids]);
     const sessionIds = sessions.map((s) => s.id);
     const ownIds = rows.filter((r) => r.owner === 'mycroft').map((r) => r.id);
-    const [events, messages, counts, acted] = await Promise.all([
+    const [events, messages, counts, acted, recent, actions] = await Promise.all([
       sessionEventService.findSubAgentEvents(sessionIds),
       busMessageService.findSentBy(sessionIds),
       sessionEventService.countCommands(sessionIds),
       orchestratorActionService.countByThread(ownIds),
+      sessionEventService.findRecentCommands(sessionIds, COMMANDS_IN_GRAPH),
+      Promise.all(
+        ownIds.map((id) => orchestratorActionService.findLatestForOwnThread(id, ACTIONS_IN_GRAPH)),
+      ),
     ]);
     const commands = (sessionId: number, agent: string) =>
       Number(counts.find((c) => c.session_id === sessionId && c.agent === agent)?.calls ?? 0);
@@ -159,6 +135,10 @@ export const threadTreeService = {
         state: thread.state,
         detail: thread.blocked ?? thread.needs[0]?.reason ?? thread.project,
         owner: thread.owner,
+        meta:
+          [thread.project, thread.model ? `model ${thread.model}` : null]
+            .filter(Boolean)
+            .join(' · ') || null,
         startedAt: thread.createdAt,
         endedAt: thread.closedAt,
         // For one of Mycroft's own threads: everything it did as part of it.
@@ -169,6 +149,25 @@ export const threadTreeService = {
       // A parent older than the list reaches back is not drawn; its child then stands alone.
       if (thread.parent_id !== null && ids.has(thread.parent_id))
         link(`t${thread.parent_id}`, `t${thread.id}`, 'split', { relation: thread.relation });
+    }
+    // Each thing Mycroft did, under the thread of its own it was part of.
+    for (const action of actions.flat()) {
+      const at = action.createdAt;
+      nodes.push({
+        id: `o${action.id}`,
+        kind: 'action',
+        owner: 'mycroft',
+        label: action.summary,
+        state: action.failed ? 'failed' : 'done',
+        detail: action.kind,
+        meta: null,
+        startedAt: at,
+        endedAt: new Date(at.getTime() + (action.durationMs ?? 0)),
+        commands: 0,
+      });
+      link(`t${action.ownThread_id}`, `o${action.id}`, 'did');
+      if (action.thread_id !== null && ids.has(action.thread_id))
+        link(`o${action.id}`, `t${action.thread_id}`, 'acted_on');
     }
     // What Mycroft did for each of the operator's threads, as a line between the two.
     for (const a of acted)
@@ -181,6 +180,11 @@ export const threadTreeService = {
         id: `s${session.id}`,
         kind: 'session',
         owner: 'operator',
+        meta:
+          threads
+            .find((t) => t.id === session.thread_id)
+            ?.workers.filter((w) => w.session_id === session.id)
+            .map((w) => [w.model, w.effort, w.node].filter(Boolean).join(' · '))[0] || null,
         label: session.title,
         state: session.state,
         detail: session.note ?? session.task,
@@ -194,6 +198,7 @@ export const threadTreeService = {
           id: `a${session.id}-${agent.id}`,
           kind: 'agent',
           owner: 'operator',
+          meta: null,
           label: agent.task ?? agent.type,
           // A sub-agent cannot outlive the session that started it.
           state: agent.endedAt || ended ? 'finished' : 'running',
@@ -204,6 +209,30 @@ export const threadTreeService = {
         });
         link(`s${session.id}`, `a${session.id}-${agent.id}`, 'spawned');
       }
+    }
+    // The latest tool calls, under the session or sub-agent that made them.
+    const drawn = new Set(nodes.map((n) => n.id));
+    for (const event of recent) {
+      if (event.session_id === null || !drawn.has(`s${event.session_id}`)) continue;
+      const command = readCommand(event);
+      const by = `a${event.session_id}-${event.agent}`;
+      nodes.push({
+        id: `c${event.id}`,
+        kind: 'command',
+        owner: 'operator',
+        label: `${command.name} ${command.summary}`.trim(),
+        state: command.failed ? 'failed' : 'done',
+        detail: null,
+        meta: null,
+        startedAt: command.at,
+        endedAt: command.at,
+        commands: 0,
+      });
+      link(
+        event.agent !== '' && drawn.has(by) ? by : `s${event.session_id}`,
+        `c${event.id}`,
+        'ran',
+      );
     }
     const known = new Set(sessionIds);
     const sent = new Map<string, number>();

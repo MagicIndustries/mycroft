@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
   ThreadCard,
+  ThreadDepth,
+  ThreadTree,
+  TreeNode,
   ThreadSaid,
   ThreadTranscript,
   TranscriptItem,
@@ -28,6 +32,7 @@ import {
 } from './consoleModel.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
+import { foldTree, type Branch } from './treeModel.js';
 
 // The console: every thread on the left, what was said in the middle, and one
 // prompt line at the bottom that is always where the operator is typing.
@@ -102,6 +107,126 @@ export function OwnToggle({
   );
 }
 
+const DEPTH_LABEL: Record<ThreadDepth, string> = {
+  threads: 'threads',
+  sessions: 'sessions',
+  agents: 'sub-agents',
+  commands: 'commands',
+};
+
+/**
+ * How far down threads are opened up, used wherever threads are listed: each
+ * step shows everything the one before it does, and one level more.
+ */
+export function DepthControl({
+  depth,
+  onChange,
+}: {
+  depth: ThreadDepth;
+  onChange: (depth: ThreadDepth) => void;
+}) {
+  return (
+    <span title="How far down threads are opened up" className="flex gap-1">
+      <span className="text-muted-foreground">show:</span>
+      {THREAD_DEPTH.map((level) => (
+        <button
+          key={level}
+          type="button"
+          aria-pressed={depth === level}
+          onClick={() => onChange(level)}
+          className={cn(
+            'hover:underline',
+            depth === level ? 'text-primary' : 'text-muted-foreground',
+          )}
+        >
+          {THREAD_DEPTH.indexOf(level) > 0 ? '› ' : ''}
+          {DEPTH_LABEL[level]}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** How a thing below a thread is marked in a list: a session, a sub-agent, a thing Mycroft did, a tool call. */
+export function subMark(node: TreeNode): { shape: string; tone: string; says: string } {
+  const live = node.state === 'working' || node.state === 'running';
+  const failed = node.state === 'failed';
+  const shape =
+    node.kind === 'session'
+      ? '▪'
+      : node.kind === 'agent'
+        ? '▫'
+        : node.kind === 'action'
+          ? '◆'
+          : '›';
+  const what =
+    node.kind === 'session'
+      ? 'session'
+      : node.kind === 'agent'
+        ? 'sub-agent'
+        : node.kind === 'action'
+          ? 'done by Mycroft'
+          : 'command';
+  return {
+    shape,
+    tone: failed ? 'text-warning' : live ? 'text-success' : 'text-muted-foreground',
+    says: `${what}, ${node.state}`,
+  };
+}
+
+/** What sits under a thread in the list, as far down as the depth asked for. */
+function SubRows({ branches, level }: { branches: Branch[]; level: number }) {
+  return (
+    <ul>
+      {branches.map((branch) => {
+        const mark = subMark(branch.node);
+        const quiet = branch.node.kind === 'command' || branch.node.kind === 'action';
+        return (
+          <li key={branch.node.id}>
+            <p
+              className={cn(
+                'flex items-baseline gap-1.5 truncate py-px pr-3 text-[11px]',
+                quiet ? 'text-muted-foreground' : 'text-foreground',
+              )}
+              style={{ paddingLeft: `${1.5 + level}rem` }}
+              title={[branch.node.label, branch.node.meta, branch.node.detail]
+                .filter(Boolean)
+                .join(' · ')}
+            >
+              <span className={mark.tone}>
+                <span aria-hidden="true">{mark.shape}</span>
+                <span className="sr-only">{mark.says}</span>
+              </span>
+              <span className="min-w-0 truncate">
+                {branch.node.label}
+                {branch.node.meta ? (
+                  <span className="text-muted-foreground"> · {branch.node.meta}</span>
+                ) : null}
+              </span>
+            </p>
+            {branch.children.length > 0 ? (
+              <SubRows branches={branch.children} level={level + 1} />
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What a thread runs on and where, in a line: model, effort, node, project, as far as each is known. */
+export function runsOn(thread: ThreadCard): string {
+  const worker = thread.workers.find((w) => w.state !== 'ended') ?? thread.workers[0];
+  return [
+    worker?.model ?? (thread.model ? `${thread.model} (next)` : null),
+    worker?.effort,
+    worker?.node,
+    thread.project,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 const HELP: [string, string][] = [
   ['text', 'a prompt: for the thread in focus, or a new thread'],
   ['/new text', 'a new thread, even with one in focus'],
@@ -111,6 +236,7 @@ const HELP: [string, string][] = [
   ['@name', 'focus that thread (Tab completes)'],
   ['/title text', 'rename the thread'],
   ['/project name', 'say which project it works in'],
+  ['/model name', 'the model its next session starts on'],
   ['/split text', 'a new thread this one waits on'],
   ['/aside text', 'a new thread this one does not wait on'],
   ['Tab', 'take a suggested split or rename (Esc leaves it)'],
@@ -127,11 +253,14 @@ function Rail({
   selection,
   now,
   onPick,
+  under,
 }: {
   threads: ListedThread[];
   selection: number[];
   now: Date;
   onPick: (id: number, add: boolean) => void;
+  /** What sits under each thread, by its id, when threads are opened up. */
+  under: Map<number, Branch[]>;
 }) {
   let last: ThreadCard['state'] | null = null;
   return (
@@ -202,7 +331,20 @@ function Rail({
                   {busy.length > 1 ? ` (+${busy.length - 1})` : ''}
                   {thread.queued > 0 ? ` · ${thread.queued} queued` : ''}
                 </span>
+                {runsOn(thread) ? (
+                  <span className="block truncate pl-5 text-[11px] text-muted-foreground/80">
+                    {runsOn(thread)}
+                  </span>
+                ) : null}
+                {busy[0]?.command ? (
+                  <span className="block truncate pl-5 text-[11px] text-success">
+                    › {busy[0].command}
+                  </span>
+                ) : null}
               </button>
+              {(under.get(thread.id)?.length ?? 0) > 0 ? (
+                <SubRows branches={under.get(thread.id) ?? []} level={Math.min(depth, 4)} />
+              ) : null}
             </li>
           );
         })}
@@ -385,6 +527,10 @@ function Context({
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Project</p>
             <p>{thread.project ?? 'None yet: say /project and a name'}</p>
           </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Model</p>
+            <p>{thread.model ?? 'The default: say /model and a name'}</p>
+          </div>
           {list(
             'Waits on',
             waitsOn.some((t) => t.state !== 'done') ? 'text-primary' : 'text-muted-foreground',
@@ -427,9 +573,19 @@ function Context({
                       {worker.title}
                     </Link>{' '}
                     <span className="text-muted-foreground">
-                      {worker.state}
-                      {worker.model ? ` · ${worker.model}` : ''}
+                      {[
+                        worker.state,
+                        worker.model,
+                        worker.effort,
+                        worker.node,
+                        worker.permissionMode,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
+                    {worker.command ? (
+                      <span className="block truncate text-success">› {worker.command}</span>
+                    ) : null}
                     {worker.line ? <span className="block">{worker.line}</span> : null}
                     <span className="block break-all text-muted-foreground">{worker.cwd}</span>
                     {worker.needsNote ? (
@@ -502,6 +658,26 @@ export function ThreadConsole() {
     [overview.data, showOwn],
   );
   const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
+  // Opened up past threads, the list also shows what is working under each one.
+  const depth = operator.settings.threadDepth;
+  const graph = threadApi.tree.useQuery({
+    queryKey: [...KEY, 'tree'],
+    enabled: depth !== 'threads',
+  });
+  const under = useMemo(() => {
+    const map = new Map<number, Branch[]>();
+    if (depth === 'threads' || graph.data?.status !== 200) return map;
+    const walk = (branch: Branch) => {
+      if (branch.node.kind !== 'thread') return;
+      map.set(
+        Number(branch.node.id.slice(1)),
+        branch.children.filter((c) => c.node.kind !== 'thread'),
+      );
+      for (const child of branch.children) walk(child);
+    };
+    for (const root of foldTree(graph.data.body as ThreadTree, showOwn, depth)) walk(root);
+    return map;
+  }, [graph.data, depth, showOwn]);
   const focused = threads.find((t) => t.id === target) ?? null;
 
   // The prompt's history is the history of where it is aimed.
@@ -677,6 +853,10 @@ export function ThreadConsole() {
         </span>
         <span className="text-muted-foreground">{running} running</span>
         <span className="ml-auto flex gap-4 text-muted-foreground">
+          <DepthControl
+            depth={depth}
+            onChange={(level) => void operator.save({ threadDepth: level })}
+          />
           <OwnToggle
             show={showOwn}
             onChange={(show) => void operator.save({ showMycroftThreads: show })}
@@ -694,6 +874,7 @@ export function ThreadConsole() {
       </header>
       <div className="flex min-h-0 flex-1">
         <Rail
+          under={under}
           threads={listed}
           selection={selection}
           now={now}

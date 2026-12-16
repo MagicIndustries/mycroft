@@ -49,6 +49,7 @@ describe('readOperatorSettings', () => {
       timeZone: null,
       density: 'compact',
       showMycroftThreads: false,
+      threadDepth: 'threads',
     });
   });
 });

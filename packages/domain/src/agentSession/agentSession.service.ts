@@ -58,6 +58,8 @@ export const agentSessionService = {
         thread_id: null,
         ...data,
         machine_id: null,
+        modelSeen: null,
+        effort: null,
         lastMessage: null,
         awaitingReply: false,
         lastSeenAt: new Date(),

@@ -115,6 +115,8 @@ export const BridgeSplitProposeSchema = z.object({
   relation: z.enum(THREAD_RELATION),
   /** The prompt the new thread starts with. */
   ask: z.string().trim().min(1),
+  /** The model the new thread should run on, by its name in the catalogue; left out for the parent's. */
+  model: z.string().trim().min(1).max(100).optional(),
 });
 export type BridgeSplitPropose = z.infer<typeof BridgeSplitProposeSchema>;
 

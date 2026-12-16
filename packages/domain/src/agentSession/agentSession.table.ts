@@ -57,6 +57,11 @@ export const agentSession = pgTable('agent_session', {
   // only by a person, so a card is always where it was.
   position: integer('position').notNull().default(0),
   archived: boolean('archived').notNull().default(false),
+  // What the session itself last reported it was running on: the model, and
+  // its effort or reasoning setting where it has one. `model` above is what was
+  // asked for; these are what it said it got.
+  modelSeen: text('model_seen'),
+  effort: text('effort'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

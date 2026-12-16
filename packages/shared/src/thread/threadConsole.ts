@@ -27,7 +27,15 @@ export const ThreadWorkerSchema = z.object({
   needsNote: z.string().nullable(),
   /** Its own line on where the work stands, when it has given one. */
   line: z.string().nullable(),
+  /** The model it reports running on, else the one asked for. */
   model: z.string().nullable(),
+  /** Its effort or reasoning setting, when its model has one and reports it. */
+  effort: z.string().nullable(),
+  permissionMode: z.string().nullable(),
+  /** The machine it runs on. */
+  node: z.string(),
+  /** The tool call it is making right now, when it is working and reports them. */
+  command: z.string().nullable(),
   /** The folder it works in. */
   cwd: z.string(),
 });
@@ -110,6 +118,8 @@ export const ThreadTranscriptQuerySchema = z.object({
 export const ThreadSaySchema = z.object({
   text: z.string().min(1),
   thread_id: z.number().int().nullable(),
+  /** For a line that starts a new thread: the model it runs on, by its catalogue name. */
+  model: z.string().min(1).max(100).nullable().optional(),
 });
 export type ThreadSay = z.infer<typeof ThreadSaySchema>;
 
@@ -124,6 +134,12 @@ export type ThreadSuggested = z.infer<typeof ThreadSuggestedSchema>;
 
 export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
 
+// How far down threads are opened up wherever they are listed: only the
+// threads; then the sessions working for each (and, under Mycroft's own
+// threads, each thing it did); then the sub-agents; then the tool calls.
+export const THREAD_DEPTH = ['threads', 'sessions', 'agents', 'commands'] as const;
+export type ThreadDepth = (typeof THREAD_DEPTH)[number];
+
 // ---- the tree ----
 //
 // Everything that is working, as things and the lines between them: threads,
@@ -132,8 +148,18 @@ export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
 // the same answer feeds the indented history screen now and a drawn or 3D
 // view later without changing shape.
 
-export const TREE_NODE_KIND = ['thread', 'session', 'agent'] as const;
-export const TREE_LINK_KIND = ['split', 'works_for', 'spawned', 'messaged', 'acted_on'] as const;
+// `action` is one thing Mycroft did by itself, under one of its own threads;
+// `command` is one tool call, under the session or sub-agent that made it.
+export const TREE_NODE_KIND = ['thread', 'session', 'agent', 'action', 'command'] as const;
+export const TREE_LINK_KIND = [
+  'split',
+  'works_for',
+  'spawned',
+  'did',
+  'ran',
+  'messaged',
+  'acted_on',
+] as const;
 
 export const TreeNodeSchema = z.object({
   /** Unique across kinds: t4, s79, a79-<agent id>. */
@@ -149,6 +175,8 @@ export const TreeNodeSchema = z.object({
   state: z.string(),
   /** What it is on, in a line; null when it has not said. */
   detail: z.string().nullable(),
+  /** What it runs on and where, in a line: model, effort, node, project, as far as each is known. */
+  meta: z.string().nullable(),
   startedAt: z.coerce.date(),
   endedAt: z.coerce.date().nullable(),
   /**
