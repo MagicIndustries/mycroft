@@ -32,6 +32,7 @@ import {
 } from './consoleModel.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
+import { SessionCard } from './ThreadCards.js';
 import { foldTree, type Branch } from './treeModel.js';
 
 // The console: every thread on the left, what was said in the middle, and one
@@ -174,42 +175,19 @@ export function subMark(node: TreeNode): { shape: string; tone: string; says: st
   };
 }
 
-/** What sits under a thread in the list, as far down as the depth asked for. */
-function SubRows({ branches, level }: { branches: Branch[]; level: number }) {
+/**
+ * What is working under a thread, in the list: its sessions as small cards with
+ * their sub-agents inside. The record of what Mycroft did and of each tool
+ * call is not listed here; it is behind the counts on the threads screen.
+ */
+function SubRows({ branches, depth, now }: { branches: Branch[]; depth: ThreadDepth; now: Date }) {
+  const sessions = branches.filter((b) => b.node.kind === 'session');
+  if (sessions.length === 0) return null;
   return (
-    <ul>
-      {branches.map((branch) => {
-        const mark = subMark(branch.node);
-        const quiet = branch.node.kind === 'command' || branch.node.kind === 'action';
-        return (
-          <li key={branch.node.id}>
-            <p
-              className={cn(
-                'flex items-baseline gap-1.5 truncate py-px pr-3 text-[11px]',
-                quiet ? 'text-muted-foreground' : 'text-foreground',
-              )}
-              style={{ paddingLeft: `${1.5 + level}rem` }}
-              title={[branch.node.label, branch.node.meta, branch.node.detail]
-                .filter(Boolean)
-                .join(' · ')}
-            >
-              <span className={mark.tone}>
-                <span aria-hidden="true">{mark.shape}</span>
-                <span className="sr-only">{mark.says}</span>
-              </span>
-              <span className="min-w-0 truncate">
-                {branch.node.label}
-                {branch.node.meta ? (
-                  <span className="text-muted-foreground"> · {branch.node.meta}</span>
-                ) : null}
-              </span>
-            </p>
-            {branch.children.length > 0 ? (
-              <SubRows branches={branch.children} level={level + 1} />
-            ) : null}
-          </li>
-        );
-      })}
+    <ul className="space-y-1 pb-1.5 pl-7 pr-2">
+      {sessions.map((session) => (
+        <SessionCard key={session.node.id} branch={session} depth={depth} now={now} compact />
+      ))}
     </ul>
   );
 }
@@ -254,6 +232,7 @@ function Rail({
   now,
   onPick,
   under,
+  showDepth,
 }: {
   threads: ListedThread[];
   selection: number[];
@@ -261,6 +240,7 @@ function Rail({
   onPick: (id: number, add: boolean) => void;
   /** What sits under each thread, by its id, when threads are opened up. */
   under: Map<number, Branch[]>;
+  showDepth: ThreadDepth;
 }) {
   let last: ThreadCard['state'] | null = null;
   return (
@@ -342,9 +322,7 @@ function Rail({
                   </span>
                 ) : null}
               </button>
-              {(under.get(thread.id)?.length ?? 0) > 0 ? (
-                <SubRows branches={under.get(thread.id) ?? []} level={Math.min(depth, 4)} />
-              ) : null}
+              <SubRows branches={under.get(thread.id) ?? []} depth={showDepth} now={now} />
             </li>
           );
         })}
@@ -675,7 +653,7 @@ export function ThreadConsole() {
       );
       for (const child of branch.children) walk(child);
     };
-    for (const root of foldTree(graph.data.body as ThreadTree, showOwn, depth)) walk(root);
+    for (const root of foldTree(graph.data.body as ThreadTree, showOwn, 'commands')) walk(root);
     return map;
   }, [graph.data, depth, showOwn]);
   const focused = threads.find((t) => t.id === target) ?? null;
@@ -862,7 +840,7 @@ export function ThreadConsole() {
             onChange={(show) => void operator.save({ showMycroftThreads: show })}
           />
           <Link to="/console/tree" className="hover:underline">
-            Tree
+            Threads
           </Link>
           <Link to="/sessions" className="hover:underline">
             Sessions
@@ -875,6 +853,7 @@ export function ThreadConsole() {
       <div className="flex min-h-0 flex-1">
         <Rail
           under={under}
+          showDepth={depth}
           threads={listed}
           selection={selection}
           now={now}

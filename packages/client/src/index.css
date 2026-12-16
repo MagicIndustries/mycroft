@@ -154,3 +154,28 @@ body {
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
 }
+
+/* A card that has just appeared draws the eye once, then settles: the beat of
+   a new thread, session or sub-agent starting. */
+@keyframes beat-in {
+  from {
+    opacity: 0.2;
+    transform: translateY(-4px);
+    box-shadow: 0 0 0 2px var(--ring);
+  }
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.beat-in {
+  animation: beat-in 1.6s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .beat-in {
+    animation: none;
+  }
+}
