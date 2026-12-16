@@ -134,41 +134,55 @@ const IDLE_CLOSE_AFTER_MS = 20_000;
 // asks to be told, so this file need not know what a finished thread means.
 const sleepHandlers: ((session: Session) => Promise<void>)[] = [];
 
+/**
+ * Put this session to sleep if it has finished and nothing holds it for more
+ * work. `idleFor` is how long it must have sat finished first.
+ */
+async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
+  const session = await agentSessionService.findById(sessionId);
+  if (
+    !session ||
+    session.state !== 'idle' ||
+    session.launch !== 'background' ||
+    session.thread_id === null ||
+    session.awaitingReply ||
+    session.needs !== 'nothing' ||
+    Date.now() - (session.stateSince?.getTime() ?? 0) < idleFor
+  )
+    return;
+  const thread = await threadService.findById(session.thread_id);
+  if (!thread || thread.owner !== 'operator') return;
+  // A closed thread has nothing left to hold a session for, whoever started
+  // it. An open one is left alone unless another session proposed it.
+  if (thread.closedAt === null) {
+    if (thread.splitBy !== 'session') return;
+    // Held for more work: a thread it waits on is still open, or something it
+    // proposed is still waiting on the operator.
+    const waitsOn = (await threadService.findChildren(thread.id)).some(
+      (c) => c.relation === 'blocking' && c.closedAt === null,
+    );
+    const proposed = (await threadNudgeService.findPending([thread.id])).length > 0;
+    if (waitsOn || proposed) return;
+  }
+  if (!(await claudeCode.stop(session.externalId))) return;
+  await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
+  await agentSessionService.announce(sessionId);
+  await threadService.announce(thread.id);
+  void noteOwn({
+    kind: 'close_session',
+    thread_id: thread.id,
+    session_id: sessionId,
+    summary:
+      thread.closedAt === null
+        ? `Put the session ${session.title} to sleep: it had finished and nothing was waiting on it`
+        : `Put the session ${session.title} to sleep: its thread is closed`,
+  });
+  for (const told of sleepHandlers) await told(session).catch(() => undefined);
+}
+
 function watchIdle(sessionId: number, actor: Actor): void {
   setTimeout(() => {
-    void (async () => {
-      const session = await agentSessionService.findById(sessionId);
-      if (
-        !session ||
-        session.state !== 'idle' ||
-        session.launch !== 'background' ||
-        session.thread_id === null ||
-        session.awaitingReply ||
-        session.needs !== 'nothing' ||
-        Date.now() - (session.stateSince?.getTime() ?? 0) < IDLE_CLOSE_AFTER_MS - 2_000
-      )
-        return;
-      const thread = await threadService.findById(session.thread_id);
-      if (!thread || thread.owner !== 'operator' || thread.splitBy !== 'session') return;
-      // Held for more work: a thread it waits on is still open, or something it
-      // proposed is still waiting on the operator.
-      const waitsOn = (await threadService.findChildren(thread.id)).some(
-        (c) => c.relation === 'blocking' && c.closedAt === null,
-      );
-      const proposed = (await threadNudgeService.findPending([thread.id])).length > 0;
-      if (waitsOn || proposed) return;
-      if (!(await claudeCode.stop(session.externalId))) return;
-      await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
-      await agentSessionService.announce(sessionId);
-      await threadService.announce(thread.id);
-      void noteOwn({
-        kind: 'close_session',
-        thread_id: thread.id,
-        session_id: sessionId,
-        summary: `Put the session ${session.title} to sleep: it had finished and nothing was waiting on it`,
-      });
-      for (const told of sleepHandlers) await told(session).catch(() => undefined);
-    })().catch(() => undefined);
+    void sleepIfDone(sessionId, actor, IDLE_CLOSE_AFTER_MS - 2_000).catch(() => undefined);
   }, IDLE_CLOSE_AFTER_MS).unref();
 }
 
@@ -860,6 +874,16 @@ export const bridgeService = {
     );
     if (sender) await agentSessionService.announce(sender.id);
     return { id: message.id };
+  },
+
+  /**
+   * A thread was closed: put its finished sessions to sleep now. One still
+   * working is put to sleep when its turn ends, by the usual watch.
+   */
+  async restThread(threadId: number): Promise<void> {
+    const actor = await systemActor();
+    for (const session of await agentSessionService.findForThreads([threadId]))
+      await sleepIfDone(session.id, actor, 0).catch(() => undefined);
   },
 
   /** Ask to be told when Mycroft puts a finished session to sleep. */
