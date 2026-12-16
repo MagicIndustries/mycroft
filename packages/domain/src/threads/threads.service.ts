@@ -1,6 +1,6 @@
 import { hostname } from 'node:os';
 import { basename } from 'node:path';
-import type { Actor } from '@hodor/core';
+import { createSystemActor, type Actor } from '@hodor/core';
 import { SESSION_MODEL_DEFAULT } from '@app/shared/agentSession/agentSession.constants.js';
 import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
 import { asTyped, parseLine } from '@app/shared/thread/line.js';
@@ -18,6 +18,7 @@ import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/threadEntry.schemas.js';
 import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/threadNudge.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
 import { machineService } from '../machine/machine.service.js';
@@ -71,6 +72,13 @@ const DELIVERY: Record<BridgeDelivery, string> = {
 };
 
 const NOT_HANDED = 'It was not handed to a session. Say /go to send it.';
+
+// Machines are not users: what Mycroft closes by itself is the System user's write.
+let system: Actor | null = null;
+async function systemActorOf(): Promise<Actor> {
+  if (!system) system = createSystemActor((await authService.seedSystem()).user_id);
+  return system;
+}
 
 // How an entry in a split thread says it was first typed in the parent.
 const CARRIED = 'Carried over from';
@@ -512,6 +520,50 @@ async function resultOf(threadId: number): Promise<string | null> {
   return null;
 }
 
+/** Close a thread, and send the thread that waits on it how it ended. */
+async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise<void> {
+  await threadService.update(target.id, { closedAt: new Date() }, actor);
+  await touch(target.id, actor);
+  if (target.parent_id !== null && target.relation === 'blocking') {
+    const result = await resultOf(target.id);
+    void tellThread(
+      target.parent_id,
+      [
+        `Mycroft: the thread "${target.title}", which split out of this one and which this one waited on, has been closed by ${by}.`,
+        result ? `Its last report:\n${result}` : 'It left no report.',
+      ].join('\n'),
+      actor,
+    ).catch(() => undefined);
+    await touch(target.parent_id, actor);
+  }
+}
+
+// A thread that a session proposed is finished when its session has reported
+// its result and been put to sleep with nothing waiting on it: Mycroft closes
+// it, which also sends that result to a thread that waited on it. A thread the
+// operator started, split or took from a suggestion is theirs to close, and is
+// never closed here.
+bridgeService.onSleep(async (session) => {
+  if (session.thread_id === null) return;
+  const thread = await threadService.findById(session.thread_id);
+  if (!thread || thread.closedAt || thread.owner !== 'operator' || thread.splitBy !== 'session')
+    return;
+  const reported = await sessionEventService.findOfTypeForSession(session.id, 'bus.result');
+  if (reported.length === 0) return;
+  const actor = await systemActorOf();
+  await closeThread(
+    thread,
+    actor,
+    'Mycroft, because its session reported its result and had nothing left to do',
+  );
+  void noteOwn({
+    kind: 'close_thread',
+    thread_id: thread.id,
+    session_id: session.id,
+    summary: `Closed "${thread.title}": a session proposed it, and its session reported its result and finished`,
+  });
+});
+
 async function startThread(text: string, actor: Actor, model?: string | null): Promise<ThreadSaid> {
   const thread = await threadService.create(
     {
@@ -842,21 +894,7 @@ export const threadsService = {
           target.id,
           `"${target.title}" still waits on ${waitsOn.map((c) => `"${c.title}"`).join(', ')}. Say /done anyway to close it regardless.`,
         );
-      await threadService.update(target.id, { closedAt: new Date() }, actor);
-      await touch(target.id, actor);
-      // The thread that waits on this one is sent how it ended.
-      if (target.parent_id !== null && target.relation === 'blocking') {
-        const result = await resultOf(target.id);
-        void tellThread(
-          target.parent_id,
-          [
-            `Mycroft: the thread "${target.title}", which split out of this one and which this one waited on, has been closed by the operator.`,
-            result ? `Its last report:\n${result}` : 'It left no report.',
-          ].join('\n'),
-          actor,
-        ).catch(() => undefined);
-        await touch(target.parent_id, actor);
-      }
+      await closeThread(target, actor, 'the operator');
       const live = (await agentSessionService.findForThreads([target.id])).filter(
         (s) => s.state !== 'ended',
       ).length;

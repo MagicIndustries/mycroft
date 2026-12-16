@@ -9,6 +9,7 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'close_session',
   'deliver_message',
   'split_thread',
+  'close_thread',
   'tell_thread',
   'bring_repo',
   'route_model',

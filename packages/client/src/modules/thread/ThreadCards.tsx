@@ -10,7 +10,7 @@ import { cn } from '../../lib/utils.js';
 import { elapsed } from '../agentSession/sessionDisplay.js';
 import { STATE_LABEL } from './consoleModel.js';
 import { threadApi } from './thread.api.js';
-import { isOver, leaving, ofKind, tally, type Branch } from './treeModel.js';
+import { hasOpenThreads, isOver, leaving, ofKind, tally, type Branch } from './treeModel.js';
 
 // Threads as cards that grow as the work does. A thread is a card; the session
 // working for it is a card inside it; that session's sub-agents are chips
@@ -289,6 +289,7 @@ function OwnBody({ branch }: { branch: Branch }) {
     deliver_message: 'messages carried',
     tell_thread: 'sessions told',
     split_thread: 'threads split',
+    close_thread: 'threads closed',
     bring_repo: 'repos brought in',
     route_model: 'models chosen',
     other: 'other',
@@ -366,11 +367,31 @@ export function ThreadCardView({
   const sessions = ofKind(branch, 'session');
   const children = ofKind(branch, 'thread');
   const sum = tally(branch);
+  // A closed thread leaves the view: it fades, then only keeps a line for itself
+  // when something that split out of it is still open.
+  const closed = node.state === 'done';
+  const going = closed && leaving(node, Date.now());
+  if (closed && !going) {
+    if (!hasOpenThreads(branch)) return null;
+    return (
+      <li className="min-w-0">
+        <p className="truncate text-[11px] text-muted-foreground">
+          ✓ {node.label} <span className="opacity-70">(closed)</span>
+        </p>
+        <ul className="ml-4 mt-1 space-y-2 border-l border-primary/30 pl-3">
+          {children.map((child) => (
+            <ThreadCardView key={child.node.id} branch={child} depth={depth} now={now} />
+          ))}
+        </ul>
+      </li>
+    );
+  }
   return (
     <li className="min-w-0">
       <article
         className={cn(
-          'beat-in rounded-md border border-border border-l-4 bg-card px-3 py-2',
+          going ? 'fade-away' : 'beat-in',
+          'rounded-md border border-border border-l-4 bg-card px-3 py-2',
           tone.bar,
         )}
       >
