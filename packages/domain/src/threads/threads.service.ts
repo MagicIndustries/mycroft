@@ -524,6 +524,8 @@ async function resultOf(threadId: number): Promise<string | null> {
 async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise<void> {
   await threadService.update(target.id, { closedAt: new Date() }, actor);
   await touch(target.id, actor);
+  // Nothing more will be asked of its sessions; a later /reopen wakes them.
+  void bridgeService.restThread(target.id).catch(() => undefined);
   if (target.parent_id !== null && target.relation === 'blocking') {
     const result = await resultOf(target.id);
     void tellThread(
@@ -895,13 +897,13 @@ export const threadsService = {
           `"${target.title}" still waits on ${waitsOn.map((c) => `"${c.title}"`).join(', ')}. Say /done anyway to close it regardless.`,
         );
       await closeThread(target, actor, 'the operator');
-      const live = (await agentSessionService.findForThreads([target.id])).filter(
-        (s) => s.state !== 'ended',
+      const working = (await agentSessionService.findForThreads([target.id])).filter(
+        (s) => s.state === 'working' || s.state === 'held',
       ).length;
       return said(
         'changed',
         target.id,
-        `Closed "${target.title}".${live > 0 ? ` It still has ${live === 1 ? 'a session' : `${live} sessions`} open; end ${live === 1 ? 'it' : 'them'} under Sessions.` : ''}`,
+        `Closed "${target.title}".${working > 0 ? ` ${working === 1 ? 'Its session is' : `${working} of its sessions are`} still working, and will be put to sleep when the turn ends.` : ''}`,
       );
     }
 
