@@ -185,11 +185,11 @@ h1, h2, h3, h4, h5, h6 {
 @keyframes fade-away {
   from {
     opacity: 1;
-    max-height: 14rem;
+    max-height: 60rem;
   }
   70% {
     opacity: 0;
-    max-height: 14rem;
+    max-height: 60rem;
   }
   to {
     opacity: 0;

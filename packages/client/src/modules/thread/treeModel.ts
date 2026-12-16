@@ -149,6 +149,14 @@ export const isOver = (node: TreeNode) => node.state === 'ended' || node.state =
 // fading. It matches the fade in index.css, with room for the news to arrive.
 export const FADE_MS = 8_000;
 
-/** Whether a session that is over finished recently enough to be shown leaving. */
+/** Whether a session that is over, or a thread that is closed, finished recently enough to be shown leaving. */
 export const leaving = (node: TreeNode, now: number) =>
-  isOver(node) && node.endedAt !== null && now - new Date(node.endedAt).getTime() < FADE_MS;
+  (isOver(node) || (node.kind === 'thread' && node.state === 'done')) &&
+  node.endedAt !== null &&
+  now - new Date(node.endedAt).getTime() < FADE_MS;
+
+/** Whether anything under a closed thread is still open, so its place in the tree has to be kept. */
+export const hasOpenThreads = (branch: Branch): boolean =>
+  branch.children.some(
+    (c) => c.node.kind === 'thread' && (c.node.state !== 'done' || hasOpenThreads(c)),
+  );

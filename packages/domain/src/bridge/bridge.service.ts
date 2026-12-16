@@ -130,6 +130,10 @@ const IDLE_CLOSE_AFTER_MS = 20_000;
  * is stopped, and it is started again from its own conversation the next time
  * something is sent to it.
  */
+// What else wants to know that a session was put to sleep. The threads code
+// asks to be told, so this file need not know what a finished thread means.
+const sleepHandlers: ((session: Session) => Promise<void>)[] = [];
+
 function watchIdle(sessionId: number, actor: Actor): void {
   setTimeout(() => {
     void (async () => {
@@ -163,6 +167,7 @@ function watchIdle(sessionId: number, actor: Actor): void {
         session_id: sessionId,
         summary: `Put the session ${session.title} to sleep: it had finished and nothing was waiting on it`,
       });
+      for (const told of sleepHandlers) await told(session).catch(() => undefined);
     })().catch(() => undefined);
   }, IDLE_CLOSE_AFTER_MS).unref();
 }
@@ -855,6 +860,11 @@ export const bridgeService = {
     );
     if (sender) await agentSessionService.announce(sender.id);
     return { id: message.id };
+  },
+
+  /** Ask to be told when Mycroft puts a finished session to sleep. */
+  onSleep(told: (session: Session) => Promise<void>): void {
+    sleepHandlers.push(told);
   },
 
   /** A session's bus tools are connected: let its start-up carry on. */
