@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadTree } from '@app/shared/thread/threadConsole.js';
-import { foldTree } from './treeModel.js';
+import { foldTree, tally } from './treeModel.js';
 
 const node = (id: string, kind: 'thread' | 'session' | 'agent', day: number) => ({
   id,
@@ -46,7 +46,7 @@ describe('the thread tree', () => {
     expect(t1?.children.map((c) => c.node.id)).toEqual(['t2', 's5']);
     expect(t1?.children[0]?.via?.relation).toBe('blocking');
     expect(t1?.children[1]?.children.map((c) => c.node.id)).toEqual(['a5-x']);
-    expect(t1?.children[1]?.messaged).toEqual([{ label: 's6', count: 2 }]);
+    expect(t1?.children[1]?.messaged).toMatchObject([{ label: 's6', count: 2 }]);
   });
   it('puts a thread whose parent is not in the graph at the top, and survives a loop', () => {
     const roots = foldTree({
@@ -63,7 +63,7 @@ describe('the thread tree', () => {
     expect(foldTree(tree, false).map((r) => r.node.id)).toEqual(['t1']);
     const shown = foldTree(tree, true);
     expect(shown.map((r) => r.node.id)).toEqual(['t1', 't8']);
-    expect(shown[1]?.messaged).toEqual([{ label: 't1', count: 4 }]);
+    expect(shown[1]?.messaged).toMatchObject([{ label: 't1', count: 4 }]);
   });
   it('opens threads up only as far as the depth asked for', () => {
     const tree = {
@@ -86,5 +86,30 @@ describe('the thread tree', () => {
     const all = foldTree(tree, true, 'commands')[0]?.children[0]?.children[0];
     expect(all?.node.id).toBe('a5-x');
     expect(all?.children.map((c) => c.node.id)).toEqual(['c9']);
+  });
+  it('counts what is at work under a thread, leaving split threads to count their own', () => {
+    const [root] = foldTree({
+      nodes: [
+        node('t1', 'thread', 10),
+        node('t2', 'thread', 11),
+        { ...node('s5', 'session', 10), state: 'working', commands: 4 },
+        { ...node('a5-x', 'agent', 10), state: 'running', commands: 2 },
+        { ...node('s6', 'session', 11), commands: 9 },
+      ],
+      links: [
+        link('t1', 't2', 'split'),
+        link('t1', 's5', 'works_for'),
+        link('s5', 'a5-x', 'spawned'),
+        link('t2', 's6', 'works_for'),
+      ],
+    });
+    expect(root && tally(root)).toEqual({
+      sessions: 1,
+      working: 1,
+      agents: 1,
+      agentsRunning: 1,
+      commands: 6,
+      threads: 1,
+    });
   });
 });

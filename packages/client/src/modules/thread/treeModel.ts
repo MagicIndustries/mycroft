@@ -14,7 +14,7 @@ export interface Branch {
   via: TreeLink | null;
   children: Branch[];
   /** Other sessions this one has messaged, which is not a branch of the tree. */
-  messaged: { label: string; count: number }[];
+  messaged: { label: string; count: number; node: TreeNode | null }[];
 }
 
 const NESTS = new Set<TreeLink['kind']>(['split', 'works_for', 'spawned', 'did', 'ran']);
@@ -69,7 +69,11 @@ export function foldTree(
       );
     const messaged = tree.links
       .filter((l) => (l.kind === 'messaged' || l.kind === 'acted_on') && l.from === node.id)
-      .map((l) => ({ label: byId.get(l.to)?.label ?? l.to, count: l.count }));
+      .map((l) => ({
+        label: byId.get(l.to)?.label ?? l.to,
+        count: l.count,
+        node: byId.get(l.to) ?? null,
+      }));
     return { node, via, children, messaged };
   };
   return (
@@ -80,3 +84,53 @@ export function foldTree(
       .map((n) => build(n, null, new Set()))
   );
 }
+
+export interface Tally {
+  sessions: number;
+  working: number;
+  agents: number;
+  agentsRunning: number;
+  /** Tool calls known for its sessions and their sub-agents. */
+  commands: number;
+  /** Threads split out of it, at any depth. */
+  threads: number;
+}
+
+/** What is at work under one thread, counted from its branch; split threads count as threads, not into the rest. */
+export function tally(branch: Branch): Tally {
+  const sum: Tally = {
+    sessions: 0,
+    working: 0,
+    agents: 0,
+    agentsRunning: 0,
+    commands: 0,
+    threads: 0,
+  };
+  const within = (b: Branch, own: boolean) => {
+    for (const child of b.children) {
+      const kind = child.node.kind;
+      if (kind === 'thread') {
+        sum.threads += 1;
+        within(child, false);
+        continue;
+      }
+      if (!own) continue;
+      if (kind === 'session') {
+        sum.sessions += 1;
+        if (child.node.state === 'working') sum.working += 1;
+        sum.commands += child.node.commands;
+      } else if (kind === 'agent') {
+        sum.agents += 1;
+        if (child.node.state === 'running') sum.agentsRunning += 1;
+        sum.commands += child.node.commands;
+      }
+      within(child, true);
+    }
+  };
+  within(branch, true);
+  return sum;
+}
+
+/** The children of a branch that are of one kind. */
+export const ofKind = (branch: Branch, kind: TreeNode['kind']) =>
+  branch.children.filter((c) => c.node.kind === kind);
