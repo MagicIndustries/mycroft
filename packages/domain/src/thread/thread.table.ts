@@ -11,7 +11,11 @@ import {
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { project } from '../project/project.table.js';
 import { user } from '../user/user.table.js';
-import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.constants.js';
+import type {
+  ThreadOwner,
+  ThreadRelation,
+  ThreadSplitBy,
+} from '@app/shared/thread/thread.constants.js';
 
 export const thread = pgTable('thread', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
@@ -31,6 +35,7 @@ export const thread = pgTable('thread', {
   relation: varchar('relation', { length: 255 }).$type<ThreadRelation>(),
   splitFrom: text('split_from'),
   splitBy: varchar('split_by', { length: 255 }).$type<ThreadSplitBy>(),
+  owner: varchar('owner', { length: 255 }).$type<ThreadOwner>().notNull().default('operator'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

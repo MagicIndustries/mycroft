@@ -36,7 +36,16 @@
 export type CapabilityGrants = Record<string, readonly string[]>;
 
 export const capabilityGrants: CapabilityGrants = {
-  admin: ['thread-nudge:read', 'thread-nudge:create', 'thread-nudge:update', 'thread-nudge:delete'],
+  admin: [
+    'thread-nudge:read',
+    'thread-nudge:create',
+    'thread-nudge:update',
+    'thread-nudge:delete',
+    'orchestrator-action:read',
+    'orchestrator-action:create',
+    'orchestrator-action:update',
+    'orchestrator-action:delete',
+  ],
 };
 
 /**

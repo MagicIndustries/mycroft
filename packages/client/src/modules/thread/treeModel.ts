@@ -19,7 +19,15 @@ const NESTS = new Set<TreeLink['kind']>(['split', 'works_for', 'spawned']);
  * it, oldest first, then its sessions. A node whose parent is not in the graph
  * stands at the top, and a loop in the links is cut where it would repeat.
  */
-export function foldTree(tree: ThreadTree): Branch[] {
+export function foldTree(all: ThreadTree, showOwn = true): Branch[] {
+  // Mycroft's own threads, and every line to or from them, are left out unless asked for.
+  const hidden = new Set(
+    showOwn ? [] : all.nodes.filter((n) => n.owner === 'mycroft').map((n) => n.id),
+  );
+  const tree: ThreadTree = {
+    nodes: all.nodes.filter((n) => !hidden.has(n.id)),
+    links: all.links.filter((l) => !hidden.has(l.from) && !hidden.has(l.to)),
+  };
   const byId = new Map(tree.nodes.map((n) => [n.id, n]));
   const nesting = tree.links.filter((l) => NESTS.has(l.kind) && byId.has(l.from) && byId.has(l.to));
   const parentLink = new Map(nesting.map((l) => [l.to, l]));
@@ -33,7 +41,7 @@ export function foldTree(tree: ThreadTree): Branch[] {
       .map((l) => build(byId.get(l.to) as TreeNode, l, inside))
       .sort((a, b) => order[a.node.kind] - order[b.node.kind] || at(a.node) - at(b.node));
     const messaged = tree.links
-      .filter((l) => l.kind === 'messaged' && l.from === node.id)
+      .filter((l) => (l.kind === 'messaged' || l.kind === 'acted_on') && l.from === node.id)
       .map((l) => ({ label: byId.get(l.to)?.label ?? l.to, count: l.count }));
     return { node, via, children, messaged };
   };

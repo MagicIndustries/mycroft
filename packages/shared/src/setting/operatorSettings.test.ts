@@ -42,7 +42,13 @@ describe('readOperatorSettings', () => {
         'day.startsAt': '06:30',
         'day.timeZone': 'Not/AZone',
         'board.density': 'compact',
+        'threads.showMycroft': 'yes',
       }),
-    ).toEqual({ dayStartsAt: '06:30', timeZone: null, density: 'compact' });
+    ).toEqual({
+      dayStartsAt: '06:30',
+      timeZone: null,
+      density: 'compact',
+      showMycroftThreads: false,
+    });
   });
 });

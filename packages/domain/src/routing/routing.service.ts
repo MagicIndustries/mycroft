@@ -1,3 +1,4 @@
+import { noteOwn } from '../orchestrator/own.js';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type {
   RouteRequest,
@@ -95,6 +96,15 @@ export const routingService = {
       },
       actor,
     );
+    void noteOwn({
+      kind: 'route_model',
+      summary: chosen
+        ? `Chose the model ${chosen.name} for a task${project ? ` in ${project.name}` : ''}: ${answer.ok ? answer.reason : ''}`
+        : `Could not choose a model: ${answer.ok ? `unknown model ${answer.model}` : answer.out.slice(0, 300)}`,
+      failed: !chosen,
+      durationMs,
+      detail: { route_id: decision.id },
+    });
     if (!answer.ok) return { error: answer.out };
     if (!chosen) return { error: `The judge named an unknown model: ${answer.model}` };
     return { id: decision.id, model: chosen.name, reason: answer.reason, durationMs };

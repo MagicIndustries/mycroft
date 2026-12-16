@@ -9,6 +9,7 @@ import { deployTargetContract } from '@app/shared/deployTarget/deployTarget.cont
 import { environmentContract } from '@app/shared/environment/environment.contract.js';
 import { instructionPartContract } from '@app/shared/instructionPart/instructionPart.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
+import { orchestratorActionContract } from '@app/shared/orchestratorAction/orchestratorAction.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
 import { partProposalContract } from '@app/shared/partProposal/partProposal.contract.js';
@@ -37,6 +38,7 @@ export const modulesContract = {
   environments: environmentContract,
   instructionParts: instructionPartContract,
   modelOptions: modelOptionContract,
+  orchestratorActions: orchestratorActionContract,
   organisations: organisationContract,
   parkedItems: parkedItemContract,
   partProposals: partProposalContract,

@@ -13,6 +13,7 @@ import { instructionPartCapabilities } from './instructionPart/instructionPart.c
 import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
+import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
@@ -49,6 +50,7 @@ export const capabilityGroups = [
   instructionPartVersionCapabilities.$group,
   machineCapabilities.$group,
   modelOptionCapabilities.$group,
+  orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,
   parkedItemCapabilities.$group,
   partProposalCapabilities.$group,

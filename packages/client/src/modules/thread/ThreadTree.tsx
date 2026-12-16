@@ -10,8 +10,9 @@ import { cn } from '../../lib/utils.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
 import { STATE_LABEL } from './consoleModel.js';
-import { GLYPH, SPLIT_MARK } from './ThreadConsole.js';
+import { GLYPH, OwnToggle, SPLIT_MARK } from './ThreadConsole.js';
 import { foldTree, type Branch } from './treeModel.js';
+import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
 
 // Every thread charted with what split out of it and what is working for it:
@@ -110,6 +111,9 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
           <span className="sr-only">{glyph.says}</span>
         </span>
         <span className="min-w-0 truncate">{label}</span>
+        {node.owner === 'mycroft' ? (
+          <span className="shrink-0 text-[11px] text-primary">mycroft's own</span>
+        ) : null}
         <span className="shrink-0 text-[11px] text-muted-foreground">
           {node.kind === 'thread' ? '' : `${node.kind === 'agent' ? 'sub-agent' : 'session'} · `}
           {glyph.says.toLowerCase()}
@@ -119,7 +123,7 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
             ? `ran ${elapsed(node.startedAt, new Date(node.endedAt))}`
             : `${elapsed(node.startedAt, now)} so far`}
           {branch.messaged.length > 0
-            ? ` · messaged ${branch.messaged.map((m) => `${m.label}${m.count > 1 ? ` ×${m.count}` : ''}`).join(', ')}`
+            ? ` · ${node.owner === 'mycroft' ? 'worked for' : 'messaged'} ${branch.messaged.map((m) => `${m.label}${m.count > 1 ? ` ×${m.count}` : ''}`).join(', ')}`
             : ''}
         </span>
         {node.commands > 0 ? (
@@ -129,7 +133,8 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
             onClick={() => setOpen(!open)}
             className="shrink-0 text-[11px] text-primary hover:underline"
           >
-            {open ? '▾' : '▸'} {node.commands} {node.commands === 1 ? 'command' : 'commands'}
+            {open ? '▾' : '▸'} {node.commands}{' '}
+            {node.owner === 'mycroft' ? 'done' : node.commands === 1 ? 'command' : 'commands'}
           </button>
         ) : null}
         {node.detail ? (
@@ -155,8 +160,11 @@ export function ThreadTree() {
   useLiveInvalidate(null, EVENTS, KEYS);
   const tree = threadApi.tree.useQuery({ queryKey: [...KEY] });
   const body = tree.data?.status === 200 ? (tree.data.body as Tree) : null;
-  const roots = useMemo(() => (body ? foldTree(body) : []), [body]);
-  const count = (kind: TreeNode['kind']) => body?.nodes.filter((n) => n.kind === kind).length ?? 0;
+  const operator = useOperatorSettings();
+  const showOwn = operator.settings.showMycroftThreads;
+  const roots = useMemo(() => (body ? foldTree(body, showOwn) : []), [body, showOwn]);
+  const count = (kind: TreeNode['kind']) =>
+    body?.nodes.filter((n) => n.kind === kind && (showOwn || n.owner !== 'mycroft')).length ?? 0;
 
   return (
     <div className="flex h-dvh flex-col bg-background font-mono text-sm text-foreground">
@@ -166,6 +174,10 @@ export function ThreadTree() {
           {count('thread')} threads · {count('session')} sessions · {count('agent')} sub-agents
         </span>
         <span className="ml-auto flex gap-4 text-muted-foreground">
+          <OwnToggle
+            show={showOwn}
+            onChange={(show) => void operator.save({ showMycroftThreads: show })}
+          />
           <Link to="/console" className="hover:underline">
             Console
           </Link>

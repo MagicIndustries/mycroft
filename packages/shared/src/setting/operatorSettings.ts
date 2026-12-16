@@ -9,6 +9,7 @@ export const OPERATOR_SETTING_KEYS = {
   dayStartsAt: 'day.startsAt',
   timeZone: 'day.timeZone',
   density: 'board.density',
+  showMycroftThreads: 'threads.showMycroft',
 } as const;
 
 export const BOARD_DENSITIES = ['comfortable', 'compact'] as const;
@@ -35,6 +36,8 @@ export const OperatorSettingsSchema = z.object({
   /** The zone that time of day is read in; null means the server's own. */
   timeZone: z.string().refine(isTimeZone, 'Not a time zone this system knows').nullable(),
   density: z.enum(BOARD_DENSITIES),
+  /** Whether Mycroft's own threads are listed beside this person's, wherever threads are shown. */
+  showMycroftThreads: z.boolean(),
 });
 export type OperatorSettings = z.infer<typeof OperatorSettingsSchema>;
 
@@ -44,6 +47,7 @@ export const OPERATOR_SETTING_DEFAULTS: OperatorSettings = {
   dayStartsAt: '00:00',
   timeZone: null,
   density: 'comfortable',
+  showMycroftThreads: false,
 };
 
 /** A person's settings out of the settings store, with the default for anything unset or unreadable. */
@@ -57,6 +61,7 @@ export function readOperatorSettings(stored: Record<string, unknown>): OperatorS
     dayStartsAt: pick('dayStartsAt'),
     timeZone: pick('timeZone'),
     density: pick('density'),
+    showMycroftThreads: pick('showMycroftThreads'),
   };
 }
 

@@ -1,3 +1,4 @@
+import { noteOwn } from '../orchestrator/own.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -290,6 +291,13 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   );
 }
 
+const HOW: Record<BridgeSendResult['how'], string> = {
+  held: 'it was waiting and has it now',
+  working: 'it arrives when its current turn ends',
+  woken: 'it was idle and was restarted to receive it',
+  queued: 'it waits for its next prompt in a terminal',
+};
+
 async function sendMessage(
   target: Session,
   sender: Session | undefined,
@@ -322,6 +330,13 @@ async function sendMessage(
     actor,
   );
   await agentSessionService.announce(target.id);
+  void noteOwn({
+    kind: 'deliver_message',
+    thread_id: target.thread_id,
+    session_id: target.id,
+    summary: `Carried a message from ${sender?.title ?? 'Mycroft or the operator'} to ${target.title}: ${HOW[how]}`,
+    detail: { message_id: message.id, how },
+  });
   return { to: target.title, how };
 }
 
@@ -648,6 +663,15 @@ export const bridgeService = {
         ...(option ? { model: option.modelRef } : {}),
       });
       if (!started.ok) pendingStarts.delete(title);
+      void noteOwn({
+        kind: 'start_session',
+        thread_id: input.thread_id ?? null,
+        summary: started.ok
+          ? `Started the session ${title} in ${cwd}`
+          : `Could not start the session ${title}: ${started.out.slice(0, 300)}`,
+        failed: !started.ok,
+        detail: { model: option?.modelRef ?? null, permissionMode: permissionMode ?? null },
+      });
     }
     await sessionEventService.create(
       {

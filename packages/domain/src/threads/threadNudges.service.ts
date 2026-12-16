@@ -11,6 +11,7 @@ import { authService } from '../auth/auth.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
+import { own } from '../orchestrator/own.js';
 import { judgeSplit } from './splitJudge.js';
 import { carriedIds, nudgeView, splitOff } from './threads.service.js';
 
@@ -87,18 +88,38 @@ export const threadNudgesService = {
       for (const a of answered)
         if (!titles.has(a.thread_id))
           titles.set(a.thread_id, (await threadService.findById(a.thread_id))?.title ?? '');
-      const judged = await judgeSplit({
-        title: thread.title,
-        summary: thread.summary,
-        prompts: prompts.map((p) => p.body),
-        draft: line.text,
-        examples: answered.map((a) => ({
-          thread: titles.get(a.thread_id) ?? '',
-          draft: a.draft,
-          suggested: a.kind === 'rename' ? `rename to ${a.title}` : `new thread ${a.title}`,
-          outcome: a.outcome,
-        })),
-      });
+      const judged = await own(
+        {
+          kind: 'check_draft',
+          thread_id: thread.id,
+          doing: 'Looking at a draft',
+          detail: { draft: line.text.slice(0, 300) },
+        },
+        () =>
+          judgeSplit({
+            title: thread.title,
+            summary: thread.summary,
+            prompts: prompts.map((p) => p.body),
+            draft: line.text,
+            examples: answered.map((a) => ({
+              thread: titles.get(a.thread_id) ?? '',
+              draft: a.draft,
+              suggested: a.kind === 'rename' ? `rename to ${a.title}` : `new thread ${a.title}`,
+              outcome: a.outcome,
+            })),
+          }),
+        (j) =>
+          !j.ok
+            ? { summary: `Could not judge a draft: ${j.out.slice(0, 300)}`, failed: true }
+            : {
+                summary:
+                  j.answer.verdict === 'same'
+                    ? 'Looked at a draft being typed: the same work'
+                    : j.answer.verdict === 'broader'
+                      ? `Looked at a draft being typed: the work has grown, a better name would be "${j.answer.title}"`
+                      : `Looked at a draft being typed: different work, which could be its own thread "${j.answer.title}"`,
+              },
+      );
       // A suggestion made from an earlier look at this draft is replaced by
       // this one, or taken back when the draft no longer supports it.
       const pending = (await threadNudgeService.findPending([thread.id])).filter(

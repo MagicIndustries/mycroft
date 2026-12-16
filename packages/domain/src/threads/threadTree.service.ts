@@ -8,6 +8,7 @@ import type {
 } from '@app/shared/thread/threadConsole.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { cards } from './threads.service.js';
@@ -135,10 +136,12 @@ export const threadTreeService = {
     const ids = new Set(rows.map((r) => r.id));
     const sessions = await agentSessionService.findForThreads([...ids]);
     const sessionIds = sessions.map((s) => s.id);
-    const [events, messages, counts] = await Promise.all([
+    const ownIds = rows.filter((r) => r.owner === 'mycroft').map((r) => r.id);
+    const [events, messages, counts, acted] = await Promise.all([
       sessionEventService.findSubAgentEvents(sessionIds),
       busMessageService.findSentBy(sessionIds),
       sessionEventService.countCommands(sessionIds),
+      orchestratorActionService.countByThread(ownIds),
     ]);
     const commands = (sessionId: number, agent: string) =>
       Number(counts.find((c) => c.session_id === sessionId && c.agent === agent)?.calls ?? 0);
@@ -155,20 +158,29 @@ export const threadTreeService = {
         label: thread.title,
         state: thread.state,
         detail: thread.blocked ?? thread.needs[0]?.reason ?? thread.project,
+        owner: thread.owner,
         startedAt: thread.createdAt,
         endedAt: thread.closedAt,
-        commands: 0,
+        // For one of Mycroft's own threads: everything it did as part of it.
+        commands: acted
+          .filter((a) => a.ownThread_id === thread.id)
+          .reduce((sum, a) => sum + Number(a.actions), 0),
       });
       // A parent older than the list reaches back is not drawn; its child then stands alone.
       if (thread.parent_id !== null && ids.has(thread.parent_id))
         link(`t${thread.parent_id}`, `t${thread.id}`, 'split', { relation: thread.relation });
     }
+    // What Mycroft did for each of the operator's threads, as a line between the two.
+    for (const a of acted)
+      if (a.thread_id !== null && ids.has(a.thread_id))
+        link(`t${a.ownThread_id}`, `t${a.thread_id}`, 'acted_on', { count: Number(a.actions) });
     for (const session of sessions) {
       if (session.thread_id === null) continue;
       const ended = session.state === 'ended';
       nodes.push({
         id: `s${session.id}`,
         kind: 'session',
+        owner: 'operator',
         label: session.title,
         state: session.state,
         detail: session.note ?? session.task,
@@ -181,6 +193,7 @@ export const threadTreeService = {
         nodes.push({
           id: `a${session.id}-${agent.id}`,
           kind: 'agent',
+          owner: 'operator',
           label: agent.task ?? agent.type,
           // A sub-agent cannot outlive the session that started it.
           state: agent.endedAt || ended ? 'finished' : 'running',
@@ -209,8 +222,25 @@ export const threadTreeService = {
 
   /** The latest tool calls of one session (`s82`) or sub-agent (`a82-<id>`) of the tree, newest first. */
   async commands(node: string): Promise<TreeCommands> {
-    const match = /^[sa](\d+)(?:-(.+))?$/.exec(node);
+    const match = /^[tsa](\d+)(?:-(.+))?$/.exec(node);
     if (!match) return { items: [] };
+    // One of Mycroft's own threads: what it did, in the same shape as a tool call.
+    if (node.startsWith('t')) {
+      const actions = await orchestratorActionService.findLatestForOwnThread(
+        Number(match[1]),
+        COMMANDS_SHOWN,
+      );
+      return {
+        items: actions.map((a) => ({
+          key: `o${a.id}`,
+          at: a.createdAt,
+          name: a.kind,
+          summary: a.summary,
+          failed: a.failed,
+          durationMs: a.durationMs,
+        })),
+      };
+    }
     const rows = await sessionEventService.findCommands(
       Number(match[1]),
       node.startsWith('a') ? (match[2] ?? '') : '',
