@@ -43,6 +43,16 @@ const me = sessionId;
 mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
   const a = req.params.arguments ?? {};
+  // Refuse a call with a field missing here, naming this tool's own fields: the
+  // server's refusal names its own (report_result's summary is its `text`), and
+  // a session that reads that retries with the wrong field and gives up.
+  const tool = tools.find((t) => t.name === req.params.name);
+  const missing = (tool?.inputSchema.required ?? []).filter((k) => a[k] === undefined || a[k] === null || a[k] === '');
+  if (missing.length > 0) {
+    const takes = Object.keys(tool.inputSchema.properties).map((k) => '`' + k + '`').join(', ');
+    const sent = Object.keys(a).map((k) => '`' + k + '`').join(', ') || 'nothing';
+    return { isError: true, content: [{ type: 'text', text: `${tool.name} was not done: it needs ${missing.map((k) => '`' + k + '`').join(', ')}. Its fields are ${takes}; you sent ${sent}. Call it again with the right fields.` }] };
+  }
   let out;
   if (req.params.name === 'send_message') out = a.to === 'mycroft' ? await post('/reports', { kind: 'message', from: me, text: a.text }) : await post('/messages', { to: a.to, from: me, text: a.text });
   else if (req.params.name === 'report_result') out = await post('/reports', { kind: 'result', from: me, text: a.summary });

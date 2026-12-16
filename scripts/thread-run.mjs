@@ -215,11 +215,11 @@ if (proposed) {
     'the threads the operator started are still open',
   );
   const sessions = (await call('GET', '/console/tree')).nodes.filter(
-    (n) => n.kind === 'session' && [A, B, C].some((id) => n.label.startsWith(`t${id}-`)),
+    (n) => n.kind === 'session' && [A, B].some((id) => n.label.startsWith(`t${id}-`)),
   );
   expect(
     sessions.every((n) => n.state !== 'asleep'),
-    'no session of a thread the operator started was put to sleep',
+    'no session of an open thread the operator started was put to sleep',
   );
   if (finished) {
     await beat();
