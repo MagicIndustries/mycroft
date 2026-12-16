@@ -62,6 +62,10 @@ export const agentSession = pgTable('agent_session', {
   // asked for; these are what it said it got.
   modelSeen: text('model_seen'),
   effort: text('effort'),
+  // Mycroft stopped its process because it had finished and nothing was waiting
+  // on it. It reads as ended, and is started again where it left off the next
+  // time something is sent to it.
+  asleep: boolean('asleep').notNull().default(false),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

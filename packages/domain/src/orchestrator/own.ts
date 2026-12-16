@@ -28,6 +28,7 @@ const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   check_draft: 'watching',
   title_thread: 'watching',
   start_session: 'sessions',
+  close_session: 'sessions',
   deliver_message: 'sessions',
   tell_thread: 'sessions',
   split_thread: 'arranging',

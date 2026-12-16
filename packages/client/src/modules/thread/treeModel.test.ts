@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadTree } from '@app/shared/thread/threadConsole.js';
-import { foldTree, tally } from './treeModel.js';
+import { foldTree, leaving, tally } from './treeModel.js';
 
 const node = (id: string, kind: 'thread' | 'session' | 'agent', day: number) => ({
   id,
@@ -110,6 +110,19 @@ describe('the thread tree', () => {
       agentsRunning: 1,
       commands: 6,
       threads: 1,
+      over: 0,
     });
+  });
+  it('shows a session that is over only while it is leaving', () => {
+    const asleep = {
+      ...node('s5', 'session', 10),
+      state: 'asleep',
+      endedAt: new Date('2026-12-16T10:00:00Z'),
+    };
+    expect(leaving(asleep, new Date('2026-12-16T10:00:03Z').getTime())).toBe(true);
+    expect(leaving(asleep, new Date('2026-12-16T10:01:00Z').getTime())).toBe(false);
+    expect(leaving({ ...asleep, state: 'idle' }, new Date('2026-12-16T10:00:03Z').getTime())).toBe(
+      false,
+    );
   });
 });

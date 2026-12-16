@@ -226,7 +226,7 @@ async function handover(thread: ThreadRow, entries: ThreadEntryRow[]): Promise<s
 /** Tell the session working on a thread something, when it has one that is running. */
 async function tellThread(threadId: number, text: string, actor: Actor): Promise<boolean> {
   const sessions = await agentSessionService.findForThreads([threadId]);
-  const live = [...sessions].reverse().find((s) => s.state !== 'ended');
+  const live = [...sessions].reverse().find((s) => s.state !== 'ended' || s.asleep);
   if (!live) return false;
   const sent = (await bridgeService.sendFromMycroft(live.id, text, actor)) !== null;
   void noteOwn({
@@ -254,7 +254,7 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
     );
   try {
     const sessions = await agentSessionService.findForThreads([thread.id]);
-    const live = [...sessions].reverse().find((s) => s.state !== 'ended');
+    const live = [...sessions].reverse().find((s) => s.state !== 'ended' || s.asleep);
     if (live) {
       const sent = await bridgeService.sendFromOperator(live.id, entry.body, actor);
       if (sent) {
