@@ -2,22 +2,36 @@
 // A run-through of threads, splits, sub-agents and Mycroft's own threads,
 // driven through the control API so it can be watched live in the console.
 //
-//   node scripts/thread-run.mjs <token-file> [base-url]
+//   node scripts/thread-run.mjs <token-file> [base-url] [--pace <seconds>]
+//
+// --pace holds for that many seconds before each step, and before a proposal
+// is taken, so each new thing has time to be seen before the next one starts.
+// Without it the steps follow one another as fast as the sessions allow.
 //
 // It starts real sessions. It waits by asking the server what has happened,
 // never by sleeping for a fixed time, so it takes as long as the sessions do
 // and no longer. It prints each step with the time since the run began.
 import fs from 'node:fs';
 
-const [tokenFile, base = 'http://localhost:4577/control'] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const paceAt = args.indexOf('--pace');
+const pace = paceAt === -1 ? 0 : Number(args[paceAt + 1]);
+if (paceAt !== -1) args.splice(paceAt, 2);
+if (!Number.isFinite(pace) || pace < 0) {
+  console.error('--pace needs a number of seconds');
+  process.exit(2);
+}
+const [tokenFile, base = 'http://localhost:4577/control'] = args;
 if (!tokenFile) {
-  console.error('usage: node scripts/thread-run.mjs <token-file> [base-url]');
+  console.error('usage: node scripts/thread-run.mjs <token-file> [base-url] [--pace <seconds>]');
   process.exit(2);
 }
 const token = fs.readFileSync(tokenFile, 'utf8').trim();
 const began = Date.now();
 const clock = () => `${String(Math.round((Date.now() - began) / 1000)).padStart(4)}s`;
 const log = (text) => console.log(`${clock()}  ${text}`);
+/** Hold before the next step, when a pace was asked for. */
+const beat = () => (pace > 0 ? new Promise((r) => setTimeout(r, pace * 1000)) : Promise.resolve());
 
 async function call(method, path, body) {
   const res = await fetch(base + path, {
@@ -91,6 +105,7 @@ const watcher = (async () => {
     for (const t of await threads()) {
       if (t.nudge && t.nudge.source === 'session' && !taken.has(t.nudge.id)) {
         taken.add(t.nudge.id);
+        await beat();
         const answer = await call('POST', '/console/nudges/take', { id: t.nudge.id });
         log(`   took a session's proposal: "${t.nudge.title}" (${t.nudge.relation}) -> ${answer.message}`);
       }
@@ -104,6 +119,7 @@ await until('the main thread to be named and running', async () => {
   const t = await thread(A);
   return t && t.workers.length > 0 ? t : null;
 });
+await beat();
 log('2. sending a drifting draft to the split check (as the console does while you type)');
 const checked = await call('POST', '/console/suggest', {
   thread_id: A,
@@ -112,6 +128,7 @@ const checked = await call('POST', '/console/suggest', {
 expect(checked.nudge?.kind === 'split', `the check suggested a split: ${checked.nudge?.title ?? 'nothing'}`);
 let B = null;
 if (checked.nudge) {
+  await beat();
   const took = await call('POST', '/console/nudges/take', { id: checked.nudge.id });
   B = took.thread_id;
   expect(took.did === 'focus' && B !== A, `taking it made a new thread (${B})`);
@@ -123,6 +140,7 @@ if (checked.nudge) {
 }
 
 // ---- 3. A split by command, on a different model
+await beat();
 log('3. /split by command');
 const split = await say(
   '/split use the Agent tool to start one sub-agent that lists the files in the parent thread folder, then call report_result with the list',
@@ -144,9 +162,11 @@ for (const child of await children()) {
 watching = false;
 await watcher;
 
+await beat();
 const refused = await say('/done', A);
 expect(refused.did === 'error', `closing the main thread is refused while it waits: ${refused.message}`);
 for (const child of (await children()).filter((t) => t.relation === 'blocking')) {
+  await beat();
   const closed = await say('/done', child.id);
   expect(closed.did === 'changed', `closed "${child.title}"`);
 }
@@ -196,6 +216,7 @@ if (proposed) {
     'no session of a thread the operator started was put to sleep',
   );
   if (slept) {
+    await beat();
     const sent = await say('add one more sentence to the file you wrote, then stop', proposed.id);
     expect(sent.did === 'sent', `sending to the sleeping thread: ${sent.message}`);
     const woke = await until('it to wake', async () => {
@@ -206,5 +227,6 @@ if (proposed) {
   }
 }
 
+if (pace > 0) log(`paced: ${pace}s held before each step`);
 log(failures.length === 0 ? 'ALL PASSED' : `${failures.length} FAILED:\n  - ${failures.join('\n  - ')}`);
 process.exit(failures.length === 0 ? 0 : 1);
