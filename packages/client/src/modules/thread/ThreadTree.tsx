@@ -110,11 +110,11 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
           <span aria-hidden="true">{glyph.shape}</span>
           <span className="sr-only">{glyph.says}</span>
         </span>
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="max-w-[45%] shrink-0 truncate">{label}</span>
         {node.owner === 'mycroft' ? (
           <span className="shrink-0 text-[11px] text-primary">mycroft's own</span>
         ) : null}
-        <span className="shrink-0 text-[11px] text-muted-foreground">
+        <span className="min-w-0 truncate text-[11px] text-muted-foreground">
           {node.kind === 'thread' ? '' : `${node.kind === 'agent' ? 'sub-agent' : 'session'} · `}
           {glyph.says.toLowerCase()}
           {split ? ` · ${split.says}` : ''}
