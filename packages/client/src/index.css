@@ -179,3 +179,33 @@ h1, h2, h3, h4, h5, h6 {
     animation: none;
   }
 }
+
+/* A session that has finished and been put to sleep leaves the view over a few
+   seconds: it fades, then gives up its room. */
+@keyframes fade-away {
+  from {
+    opacity: 1;
+    max-height: 14rem;
+  }
+  70% {
+    opacity: 0;
+    max-height: 14rem;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+    margin: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+  }
+}
+.fade-away {
+  overflow: hidden;
+  animation: fade-away 5s ease-in forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-away {
+    animation-duration: 0.01s;
+  }
+}

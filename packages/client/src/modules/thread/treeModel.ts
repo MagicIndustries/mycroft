@@ -94,6 +94,8 @@ export interface Tally {
   commands: number;
   /** Threads split out of it, at any depth. */
   threads: number;
+  /** Sessions that have ended or been put to sleep. */
+  over: number;
 }
 
 /** What is at work under one thread, counted from its branch; split threads count as threads, not into the rest. */
@@ -105,6 +107,7 @@ export function tally(branch: Branch): Tally {
     agentsRunning: 0,
     commands: 0,
     threads: 0,
+    over: 0,
   };
   const within = (b: Branch, own: boolean) => {
     for (const child of b.children) {
@@ -115,6 +118,10 @@ export function tally(branch: Branch): Tally {
         continue;
       }
       if (!own) continue;
+      if (kind === 'session' && isOver(child.node)) {
+        sum.over += 1;
+        continue;
+      }
       if (kind === 'session') {
         sum.sessions += 1;
         if (child.node.state === 'working') sum.working += 1;
@@ -134,3 +141,14 @@ export function tally(branch: Branch): Tally {
 /** The children of a branch that are of one kind. */
 export const ofKind = (branch: Branch, kind: TreeNode['kind']) =>
   branch.children.filter((c) => c.node.kind === kind);
+
+/** A session that has ended or been put to sleep: its work is over for now. */
+export const isOver = (node: TreeNode) => node.state === 'ended' || node.state === 'asleep';
+
+// A display choice: how long after a session is over its card is still drawn,
+// fading. It matches the fade in index.css, with room for the news to arrive.
+export const FADE_MS = 8_000;
+
+/** Whether a session that is over finished recently enough to be shown leaving. */
+export const leaving = (node: TreeNode, now: number) =>
+  isOver(node) && node.endedAt !== null && now - new Date(node.endedAt).getTime() < FADE_MS;

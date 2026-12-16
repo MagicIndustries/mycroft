@@ -10,7 +10,7 @@ import { cn } from '../../lib/utils.js';
 import { elapsed } from '../agentSession/sessionDisplay.js';
 import { STATE_LABEL } from './consoleModel.js';
 import { threadApi } from './thread.api.js';
-import { ofKind, tally, type Branch } from './treeModel.js';
+import { isOver, leaving, ofKind, tally, type Branch } from './treeModel.js';
 
 // Threads as cards that grow as the work does. A thread is a card; the session
 // working for it is a card inside it; that session's sub-agents are chips
@@ -199,10 +199,14 @@ export function SessionCard({
   const agents = ofKind(branch, 'agent');
   const running = agents.filter((a) => a.node.state === 'running').length;
   const doing = ofKind(branch, 'command')[0];
+  // A session whose work is over is drawn only while it leaves.
+  const over = isOver(node);
+  if (over && !leaving(node, Date.now())) return null;
   return (
     <li
       className={cn(
-        'beat-in min-w-0 rounded border border-border border-l-2 bg-background',
+        over ? 'fade-away' : 'beat-in',
+        'min-w-0 rounded border border-border border-l-2 bg-background',
         tone.bar,
         compact ? 'px-2 py-1' : 'px-2.5 py-1.5',
       )}
@@ -281,6 +285,7 @@ function OwnBody({ branch }: { branch: Branch }) {
     check_draft: 'drafts looked at',
     title_thread: 'threads named',
     start_session: 'sessions started',
+    close_session: 'sessions put to sleep',
     deliver_message: 'messages carried',
     tell_thread: 'sessions told',
     split_thread: 'threads split',
@@ -422,6 +427,11 @@ export function ThreadCardView({
                 <Chip tone={sum.working > 0 ? 'text-success' : undefined}>
                   ▪ {sum.sessions} session{sum.sessions === 1 ? '' : 's'}
                   {sum.working > 0 ? `, ${sum.working} working` : ''}
+                </Chip>
+              ) : null}
+              {sum.over > 0 ? (
+                <Chip title="Sessions that finished and were ended or put to sleep. One asleep is woken by the next thing sent to it.">
+                  ▪ {sum.over} asleep or ended
                 </Chip>
               ) : null}
               {depth === 'threads' && sum.agents > 0 ? (

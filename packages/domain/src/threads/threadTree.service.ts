@@ -186,7 +186,8 @@ export const threadTreeService = {
             ?.workers.filter((w) => w.session_id === session.id)
             .map((w) => [w.model, w.effort, w.node].filter(Boolean).join(' · '))[0] || null,
         label: session.title,
-        state: session.state,
+        // Asleep: stopped by Mycroft with nothing waiting on it, and woken by the next thing sent.
+        state: ended && session.asleep ? 'asleep' : session.state,
         detail: session.note ?? session.task,
         startedAt: session.createdAt,
         endedAt: ended ? session.stateSince : null,

@@ -1,3 +1,5 @@
+import { threadService } from '../thread/thread.service.js';
+import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -113,6 +115,56 @@ function watchForTools(sessionId: number, externalId: string, actor: Actor): voi
       await agentSessionService.announce(sessionId);
     })().catch(() => undefined);
   }, TOOLS_MISSING_AFTER_MS).unref();
+}
+
+// PLACEHOLDER, not measured: how long a session may sit finished, with nothing
+// waiting on it, before Mycroft puts it to sleep. Replace it from how soon
+// after a turn ends more work is usually sent.
+const IDLE_CLOSE_AFTER_MS = 20_000;
+
+/**
+ * Put a finished session to sleep when nothing is holding it for more work.
+ * Only a session working for a thread that another session proposed: a thread
+ * the operator started, split or took from a suggestion is theirs, and neither
+ * it nor its session is ever closed for them. Asleep is not gone: its process
+ * is stopped, and it is started again from its own conversation the next time
+ * something is sent to it.
+ */
+function watchIdle(sessionId: number, actor: Actor): void {
+  setTimeout(() => {
+    void (async () => {
+      const session = await agentSessionService.findById(sessionId);
+      if (
+        !session ||
+        session.state !== 'idle' ||
+        session.launch !== 'background' ||
+        session.thread_id === null ||
+        session.awaitingReply ||
+        session.needs !== 'nothing' ||
+        Date.now() - (session.stateSince?.getTime() ?? 0) < IDLE_CLOSE_AFTER_MS - 2_000
+      )
+        return;
+      const thread = await threadService.findById(session.thread_id);
+      if (!thread || thread.owner !== 'operator' || thread.splitBy !== 'session') return;
+      // Held for more work: a thread it waits on is still open, or something it
+      // proposed is still waiting on the operator.
+      const waitsOn = (await threadService.findChildren(thread.id)).some(
+        (c) => c.relation === 'blocking' && c.closedAt === null,
+      );
+      const proposed = (await threadNudgeService.findPending([thread.id])).length > 0;
+      if (waitsOn || proposed) return;
+      if (!(await claudeCode.stop(session.externalId))) return;
+      await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
+      await agentSessionService.announce(sessionId);
+      await threadService.announce(thread.id);
+      void noteOwn({
+        kind: 'close_session',
+        thread_id: thread.id,
+        session_id: sessionId,
+        summary: `Put the session ${session.title} to sleep: it had finished and nothing was waiting on it`,
+      });
+    })().catch(() => undefined);
+  }, IDLE_CLOSE_AFTER_MS).unref();
 }
 
 // Sessions parked at the end of a turn, waiting for mail. Held in this process:
@@ -299,11 +351,17 @@ const HOW: Record<BridgeSendResult['how'], string> = {
 };
 
 async function sendMessage(
-  target: Session,
+  asked: Session,
   sender: Session | undefined,
   text: string,
   actor: Actor,
 ): Promise<BridgeSendResult> {
+  // A session Mycroft put to sleep is woken by having something sent to it.
+  const revive = asked.state === 'ended' && asked.asleep;
+  const target = revive
+    ? ((await agentSessionService.update(asked.id, { state: 'idle', asleep: false }, actor)) ??
+      asked)
+    : asked;
   const message = await busMessageService.create(
     {
       fromSession_id: sender?.id ?? null,
@@ -320,7 +378,7 @@ async function sendMessage(
   if (sender && !target.awaitingReply)
     await agentSessionService.update(sender.id, { awaitingReply: true }, actor);
 
-  const how = await deliver(target, actor);
+  const how = await deliver(target, actor, revive);
   await sessionEventService.create(
     {
       session_id: target.id,
@@ -383,7 +441,13 @@ export const bridgeService = {
       // Mycroft stopped this process to restart it: the session is not over.
       if (waking.has(session.id)) return {};
       connected.delete(session.externalId);
-      await agentSessionService.update(session.id, { ...seen, state: 'ended' }, actor);
+      // A session that ends by itself is not asleep; one Mycroft is putting to
+      // sleep is marked so after this, by the code that stopped it.
+      await agentSessionService.update(
+        session.id,
+        { ...seen, state: 'ended', asleep: false },
+        actor,
+      );
       held.get(session.id)?.({});
       return {};
     }
@@ -418,6 +482,7 @@ export const bridgeService = {
           actor,
         );
         await handoverService.turnEnded(session.id, { reply: lastMessage, failed: false }, actor);
+        watchIdle(session.id, actor);
         return {};
       }
       // It asked someone something: keep the turn open so the answer lands
@@ -558,7 +623,7 @@ export const bridgeService = {
     actor: Actor,
   ): Promise<BridgeSendResult | null> {
     const target = await agentSessionService.findById(sessionId);
-    if (!target || target.state === 'ended') return null;
+    if (!target || (target.state === 'ended' && !target.asleep)) return null;
     // The operator has answered: whatever it wanted from them, it has had.
     if (target.needs !== 'nothing')
       await agentSessionService.update(target.id, { needs: 'nothing', needsNote: null }, actor);
@@ -572,7 +637,7 @@ export const bridgeService = {
     actor: Actor,
   ): Promise<BridgeSendResult | null> {
     const target = await agentSessionService.findById(sessionId);
-    if (!target || target.state === 'ended') return null;
+    if (!target || (target.state === 'ended' && !target.asleep)) return null;
     return sendMessage(target, undefined, text, actor);
   },
 
@@ -821,7 +886,11 @@ export const bridgeService = {
   },
 };
 
-async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult['how']> {
+async function deliver(
+  target: Session,
+  actor: Actor,
+  revive = false,
+): Promise<BridgeSendResult['how']> {
   const release = held.get(target.id);
   if (release) {
     const mail = await take(target, actor);
@@ -841,8 +910,10 @@ async function deliver(target: Session, actor: Actor): Promise<BridgeSendResult[
 
   // Idle. Only a background session can be restarted from outside; one a person
   // started in a terminal keeps its mail until that person's next prompt.
+  // One Mycroft put to sleep is no longer listed by Claude Code, and is
+  // started again from its own conversation all the same.
   const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
-  if (agent?.kind !== 'background') return 'queued';
+  if (agent?.kind !== 'background' && !revive) return 'queued';
   const messages = await busMessageService.findQueuedFor(target.id);
   waking.add(target.id);
   const rulesFile = target.project_id

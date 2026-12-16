@@ -176,5 +176,35 @@ expect(count('action') > 0 && count('thread', 'mycroft') > 0, "Mycroft's own thr
 const models = new Set(tree.nodes.filter((n) => n.kind === 'session' && n.meta).map((n) => n.meta.split(' · ')[0]));
 expect(models.size >= 2, `sessions ran on more than one model: ${[...models].join(', ')}`);
 
+// ---- 6. A finished session of a thread a session proposed is put to sleep, and wakes when sent to
+const proposed = kids.find((t) => t.splitBy === 'session' && t.closedAt === null);
+if (proposed) {
+  log(`6. waiting for the session of "${proposed.title}" to be put to sleep`);
+  const sessionOf = async () =>
+    (await call('GET', '/console/tree')).nodes.find(
+      (n) => n.kind === 'session' && n.label.startsWith(`t${proposed.id}-`),
+    );
+  const slept = await until('it to be put to sleep', async () =>
+    (await sessionOf())?.state === 'asleep' ? true : null,
+  );
+  expect(Boolean(slept), 'Mycroft put its finished session to sleep');
+  const mine = (await call('GET', '/console/tree')).nodes.filter(
+    (n) => n.kind === 'session' && [A, B, C].some((id) => n.label.startsWith(`t${id}-`)),
+  );
+  expect(
+    mine.every((n) => n.state !== 'asleep'),
+    'no session of a thread the operator started was put to sleep',
+  );
+  if (slept) {
+    const sent = await say('add one more sentence to the file you wrote, then stop', proposed.id);
+    expect(sent.did === 'sent', `sending to the sleeping thread: ${sent.message}`);
+    const woke = await until('it to wake', async () => {
+      const s = await sessionOf();
+      return s && s.state !== 'asleep' && s.state !== 'ended' ? s : null;
+    });
+    expect(Boolean(woke), `it woke to take the prompt (${woke?.state ?? 'never'})`);
+  }
+}
+
 log(failures.length === 0 ? 'ALL PASSED' : `${failures.length} FAILED:\n  - ${failures.join('\n  - ')}`);
 process.exit(failures.length === 0 ? 0 : 1);
