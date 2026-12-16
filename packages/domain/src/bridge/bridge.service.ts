@@ -711,8 +711,12 @@ export const bridgeService = {
         items.push({ key: `e${event.id}`, at: event.createdAt, kind, text, peer: null });
       const prompt = str(payload['prompt']);
       const reply = str(payload['last_assistant_message']);
+      // A sub-agent's result is handed to its session as a prompt. It is the
+      // session's own work coming back, not something the operator typed.
+      if (event.type === 'hook.UserPromptSubmit' && prompt?.startsWith('<agent-message'))
+        item('lifecycle', 'A sub-agent handed its result back to the session');
       // A prompt that is bus mail is already in the list as the message itself.
-      if (
+      else if (
         event.type === 'hook.UserPromptSubmit' &&
         prompt &&
         !prompt.startsWith('<mycroft-message')
