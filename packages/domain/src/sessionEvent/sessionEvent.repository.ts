@@ -81,6 +81,45 @@ export const sessionEventRepository = {
       .orderBy(desc(sessionEvent.id))
       .limit(limit);
   },
+  /** The latest tool call of each of these sessions. */
+  findLatestCommands(sessionIds: number[]): Promise<SessionEventRow[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .selectDistinctOn([sessionEvent.session_id])
+      .from(sessionEvent)
+      .where(
+        and(inArray(sessionEvent.session_id, sessionIds), inArray(sessionEvent.type, COMMANDS)),
+      )
+      .orderBy(sessionEvent.session_id, desc(sessionEvent.id));
+  },
+  /** The latest few tool calls of each of these sessions and of each of their sub-agents, newest first. */
+  async findRecentCommands(
+    sessionIds: number[],
+    each: number,
+  ): Promise<(SessionEventRow & { agent: string })[]> {
+    if (sessionIds.length === 0) return [];
+    const ranked = db
+      .select({
+        id: sessionEvent.id,
+        agent: agentId.as('agent'),
+        place:
+          sql<number>`row_number() over (partition by ${sessionEvent.session_id}, ${agentId} order by ${sessionEvent.id} desc)`.as(
+            'place',
+          ),
+      })
+      .from(sessionEvent)
+      .where(
+        and(inArray(sessionEvent.session_id, sessionIds), inArray(sessionEvent.type, COMMANDS)),
+      )
+      .as('ranked');
+    const rows = await db
+      .select({ event: sessionEvent, agent: ranked.agent })
+      .from(sessionEvent)
+      .innerJoin(ranked, eq(ranked.id, sessionEvent.id))
+      .where(sql`${ranked.place} <= ${each}`)
+      .orderBy(desc(sessionEvent.id));
+    return rows.map((r) => ({ ...r.event, agent: r.agent }));
+  },
   /** The newest events of a session, newest first. */
   findLatestForSession(sessionId: number, limit: number): Promise<SessionEventRow[]> {
     return db

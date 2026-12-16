@@ -34,7 +34,7 @@ export const threadNudgeRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(threadNudge[query.sortBy]) : desc(threadNudge[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${threadNudge.kind}) like ${match}`, sql`lower(${threadNudge.source}) like ${match}`, sql`lower(${threadNudge.title}) like ${match}`, sql`lower(${threadNudge.relation}) like ${match}`, sql`lower(${threadNudge.reason}) like ${match}`, sql`lower(${threadNudge.draft}) like ${match}`, sql`lower(${threadNudge.outcome}) like ${match}`)
+      ? or(sql`lower(${threadNudge.kind}) like ${match}`, sql`lower(${threadNudge.source}) like ${match}`, sql`lower(${threadNudge.title}) like ${match}`, sql`lower(${threadNudge.relation}) like ${match}`, sql`lower(${threadNudge.reason}) like ${match}`, sql`lower(${threadNudge.draft}) like ${match}`, sql`lower(${threadNudge.outcome}) like ${match}`, sql`lower(${threadNudge.model}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(threadNudge).where(listWhere)

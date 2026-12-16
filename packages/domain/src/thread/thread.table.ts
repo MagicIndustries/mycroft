@@ -35,6 +35,9 @@ export const thread = pgTable('thread', {
   relation: varchar('relation', { length: 255 }).$type<ThreadRelation>(),
   splitFrom: text('split_from'),
   splitBy: varchar('split_by', { length: 255 }).$type<ThreadSplitBy>(),
+  // The model its sessions are started on, by its name in the catalogue; null
+  // leaves it to the default.
+  model: text('model'),
   owner: varchar('owner', { length: 255 }).$type<ThreadOwner>().notNull().default('operator'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),

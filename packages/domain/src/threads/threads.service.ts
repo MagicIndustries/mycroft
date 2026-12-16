@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { basename } from 'node:path';
 import type { Actor } from '@hodor/core';
 import { SESSION_MODEL_DEFAULT } from '@app/shared/agentSession/agentSession.constants.js';
@@ -19,6 +20,10 @@ import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/thre
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
+import { machineService } from '../machine/machine.service.js';
+import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
+import { readCommand } from './commands.js';
+import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { threadService } from '../thread/thread.service.js';
@@ -84,6 +89,9 @@ export const nudgeView = (nudge: ThreadNudgeRow): ThreadNudgeView => ({
   carries: carriedIds(nudge).length,
 });
 
+// Sessions with no machine recorded run where this server runs.
+const HERE = hostname().replace(/\.local$/, '');
+
 const said = (did: ThreadSaid['did'], thread_id: number | null, message: string): ThreadSaid => ({
   did,
   thread_id,
@@ -102,6 +110,16 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     projectService.findAll(),
     threadNudgeService.findPending(ids),
   ]);
+  const machineName = new Map<number, string>();
+  for (const id of new Set(sessions.flatMap((s) => (s.machine_id === null ? [] : [s.machine_id]))))
+    machineName.set(id, (await machineService.findById(id))?.name ?? `machine ${id}`);
+  const commandNow = new Map(
+    (
+      await sessionEventService.findLatestCommands(
+        sessions.filter((s) => s.state === 'working').map((s) => s.id),
+      )
+    ).map((e) => [e.session_id, readCommand(e)]),
+  );
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const now = new Date();
   return rows.map((row) => {
@@ -114,7 +132,17 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       needsNote: s.needsNote,
       line: s.note ?? s.task,
       cwd: s.cwd,
-      model: s.model,
+      // What it said it runs on, when it has said; else what was asked for.
+      model: s.modelSeen ?? s.model,
+      effort: s.effort,
+      permissionMode: s.permissionMode,
+      node: (s.machine_id !== null ? machineName.get(s.machine_id) : null) ?? HERE,
+      // What it is running right now: only while it works, and only from a
+      // model or harness that reports its tool calls.
+      command:
+        s.state === 'working'
+          ? ((c) => (c ? `${c.name} ${c.summary}`.trim() : null))(commandNow.get(s.id))
+          : null,
     }));
     const sessionIds = new Set(mine.map((s) => s.id));
     const needs = board.needs.filter((n) => sessionIds.has(n.session_id));
@@ -285,7 +313,7 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
         project_id: thread.project_id,
         title: name,
         task: thread.title.slice(0, 200),
-        model: SESSION_MODEL_DEFAULT,
+        model: thread.model ?? SESSION_MODEL_DEFAULT,
         body,
         thread_id: thread.id,
       },
@@ -383,6 +411,8 @@ export interface SplitInput {
   prompt: string | null;
   /** Earlier prompts of the parent that belong to the new work. */
   carried: ThreadEntryRow[];
+  /** The model the new thread runs on; absent or null for its parent's. */
+  model?: string | null;
 }
 
 /**
@@ -409,6 +439,8 @@ export async function splitOff(
       splitFrom: input.why,
       splitBy: input.by,
       owner: 'operator',
+      // A split thread runs on the model asked for it, else its parent's.
+      model: input.model ?? parent.model,
     },
     actor,
   );
@@ -480,7 +512,7 @@ async function resultOf(threadId: number): Promise<string | null> {
   return null;
 }
 
-async function startThread(text: string, actor: Actor): Promise<ThreadSaid> {
+async function startThread(text: string, actor: Actor, model?: string | null): Promise<ThreadSaid> {
   const thread = await threadService.create(
     {
       title: firstTitle(text),
@@ -495,6 +527,7 @@ async function startThread(text: string, actor: Actor): Promise<ThreadSaid> {
       splitFrom: null,
       splitBy: null,
       owner: 'operator',
+      model: model ?? null,
     },
     actor,
   );
@@ -649,7 +682,7 @@ export const threadsService = {
         : said('error', null, 'Name a thread to focus on.');
 
     if (line.do === 'prompt') {
-      if (!target || line.fresh) return startThread(line.text, actor);
+      if (!target || line.fresh) return startThread(line.text, actor, input.model);
       if (target.closedAt)
         return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
       // A suggestion to split that was showing as this was sent was not taken.
@@ -742,6 +775,25 @@ export const threadsService = {
 
     // What is left changes the thread itself, so it needs one.
     if (!target) return said('error', null, `/${line.do} needs a thread: focus one, or use @name.`);
+
+    if (line.do === 'model') {
+      const wanted = line.text.toLowerCase();
+      const options = await modelOptionService.findEnabled();
+      const option = options.find((o) => o.name.toLowerCase() === wanted);
+      if (!option && wanted !== SESSION_MODEL_DEFAULT)
+        return said(
+          'error',
+          target.id,
+          `No model called "${line.text}" is enabled. Use one of: ${options.map((o) => o.name).join(', ')}, or default.`,
+        );
+      await threadService.update(target.id, { model: option?.name ?? null }, actor);
+      await touch(target.id, actor);
+      return said(
+        'changed',
+        target.id,
+        `"${target.title}" starts its next session on ${option?.name ?? 'the default model'}. A session already running keeps the model it has.`,
+      );
+    }
 
     if (line.do === 'title') {
       const title = line.text.slice(0, 80);

@@ -10,6 +10,7 @@
 //   /go               send the thread's oldest queued line now
 //   /title text       rename the thread
 //   /project name     say which project the thread works in
+//   /model name       say which model the thread's next session starts on
 //   /split text       a new thread split out of the one in focus, which waits
 //                     for it; alone, on a split thread, it makes it one the
 //                     parent waits for
@@ -27,14 +28,14 @@ import type { ThreadRelation } from './thread.constants.js';
 
 export type ParsedLine =
   | { do: 'prompt' | 'note' | 'later'; text: string; to: string | null; fresh: boolean }
-  | { do: 'title' | 'project'; text: string; to: string | null }
+  | { do: 'title' | 'project' | 'model'; text: string; to: string | null }
   | { do: 'split'; text: string; to: string | null; relation: ThreadRelation }
   | { do: 'relate'; to: string | null; relation: ThreadRelation }
   | { do: 'done'; to: string | null; anyway: boolean }
   | { do: 'reopen' | 'go' | 'focus'; to: string | null }
   | { do: 'error'; message: string };
 
-const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project']);
+const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project', 'model']);
 const ALONE = new Set(['done', 'reopen', 'go']);
 
 export function parseLine(raw: string): ParsedLine {
@@ -59,7 +60,7 @@ export function parseLine(raw: string): ParsedLine {
   if (word && WITH_TEXT.has(word)) {
     const text = rest.slice(command[0].length).trim();
     if (text === '') return { do: 'error', message: `/${word} needs some text after it.` };
-    if (word === 'title' || word === 'project') return { do: word, text, to };
+    if (word === 'title' || word === 'project' || word === 'model') return { do: word, text, to };
     if (word === 'note' || word === 'later') return { do: word, text, to, fresh: false };
     return { do: 'prompt', text, to, fresh: word === 'new' };
   }

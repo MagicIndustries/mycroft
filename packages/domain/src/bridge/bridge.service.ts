@@ -365,7 +365,14 @@ export const bridgeService = {
       actor,
     );
     if (!session) return {};
-    const seen = { lastSeenAt: new Date() };
+    // What the session says it is running on, kept as it changes.
+    const effortNow = str((body['effort'] as Record<string, unknown> | undefined)?.['level']);
+    const modelNow = str(body['model']);
+    const seen = {
+      lastSeenAt: new Date(),
+      ...(modelNow && modelNow !== session.modelSeen ? { modelSeen: modelNow } : {}),
+      ...(effortNow && effortNow !== session.effort ? { effort: effortNow } : {}),
+    };
 
     if (event === 'SessionStart') watchForTools(session.id, session.externalId, actor);
     // A restarted session is about to be handed a prompt that needs the bus.

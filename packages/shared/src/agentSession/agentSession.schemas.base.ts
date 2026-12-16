@@ -28,6 +28,8 @@ export const AgentSessionSchemaBase = z.object({
   stateSince: z.coerce.date().nullable(),
   position: z.number().int().default(0),
   archived: z.boolean().default(false),
+  modelSeen: z.string().nullable(),
+  effort: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

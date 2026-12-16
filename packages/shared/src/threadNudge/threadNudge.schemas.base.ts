@@ -16,6 +16,7 @@ export const ThreadNudgeSchemaBase = z.object({
   outcome: z.enum(THREAD_NUDGE_OUTCOME),
   child_id: z.number().int().nullable(),
   session_id: z.number().int().nullable(),
+  model: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

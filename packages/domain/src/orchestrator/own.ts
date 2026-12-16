@@ -66,6 +66,7 @@ function ownThreadId(which: OwnThread): Promise<number> {
           splitFrom: null,
           splitBy: null,
           owner: 'mycroft',
+          model: null,
         },
         await systemActor(),
       );

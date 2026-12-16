@@ -8,6 +8,7 @@ import type {
 } from '@app/shared/thread/threadConsole.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
@@ -169,6 +170,7 @@ export const threadNudgesService = {
           outcome: 'pending',
           child_id: null,
           session_id: null,
+          model: null,
         },
         actor,
       );
@@ -214,6 +216,7 @@ export const threadNudgesService = {
         // own unsent line goes with them to the new thread, to be finished there.
         prompt: bySession ? nudge.draft : null,
         carried,
+        model: nudge.model,
       },
       actor,
     );
@@ -247,6 +250,11 @@ export const threadNudgesService = {
         ok: false,
         text: 'This session does not belong to a thread, so there is nothing to split.',
       };
+    if (input.model && !(await modelOptionService.findByName(input.model))?.enabled)
+      return {
+        ok: false,
+        text: `Mycroft has no model called "${input.model}" enabled. Leave the model out, or name one of: ${(await modelOptionService.findEnabled()).map((m) => m.name).join(', ')}.`,
+      };
     const actor = await systemActor();
     await threadNudgeService.create(
       {
@@ -261,6 +269,7 @@ export const threadNudgesService = {
         outcome: 'pending',
         child_id: null,
         session_id: session.id,
+        model: input.model ?? null,
       },
       actor,
     );

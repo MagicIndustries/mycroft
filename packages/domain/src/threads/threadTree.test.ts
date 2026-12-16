@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readCommand, subAgentsOf } from './threadTree.service.js';
+import { readCommand } from './commands.js';
+import { subAgentsOf } from './threadTree.service.js';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 15, 10, minute));
 const event = (type: string, minute: number, payload: Record<string, unknown>) => ({
@@ -74,5 +75,15 @@ describe('a tool call, whichever model made it', () => {
       failed: true,
       durationMs: 12,
     });
+  });
+  it('shortens the name of a tool that comes from a tool server', () => {
+    const named = (tool_name: string) =>
+      readCommand({ id: 1, type: 'hook.PreToolUse', createdAt: at(1), payload: { tool_name } })
+        .name;
+    expect(named('mcp__plugin_mycroft-bridge_mycroft__propose_split')).toBe(
+      'mycroft:propose_split',
+    );
+    expect(named('mcp__claude_ai_Figma__whoami')).toBe('claude_ai_Figma:whoami');
+    expect(named('Bash')).toBe('Bash');
   });
 });

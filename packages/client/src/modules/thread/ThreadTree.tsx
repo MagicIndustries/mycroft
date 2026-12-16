@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type {
   ThreadCard,
+  ThreadDepth,
   ThreadTree as Tree,
   TreeCommands,
   TreeNode,
@@ -10,7 +11,7 @@ import { cn } from '../../lib/utils.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
 import { STATE_LABEL } from './consoleModel.js';
-import { GLYPH, OwnToggle, SPLIT_MARK } from './ThreadConsole.js';
+import { DepthControl, GLYPH, OwnToggle, SPLIT_MARK, subMark } from './ThreadConsole.js';
 import { foldTree, type Branch } from './treeModel.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
@@ -29,12 +30,7 @@ const isThreadState = (state: string): state is ThreadCard['state'] => state in 
 function mark(node: TreeNode): { shape: string; tone: string; says: string } {
   if (node.kind === 'thread' && isThreadState(node.state))
     return { ...GLYPH[node.state], says: STATE_LABEL[node.state] };
-  const live = node.state === 'working' || node.state === 'running';
-  return {
-    shape: node.kind === 'session' ? '▪' : '▫',
-    tone: live ? 'text-success' : 'text-muted-foreground',
-    says: node.state,
-  };
+  return { ...subMark(node), says: node.state };
 }
 
 /** The tool calls a session or sub-agent is known to have made, newest first. */
@@ -79,7 +75,7 @@ function Commands({ node }: { node: TreeNode }) {
   );
 }
 
-function Row({ branch, now }: { branch: Branch; now: Date }) {
+function Row({ branch, now, depth }: { branch: Branch; now: Date; depth: ThreadDepth }) {
   const { node, via } = branch;
   const [open, setOpen] = useState(false);
   const glyph = mark(node);
@@ -115,7 +111,10 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
           <span className="shrink-0 text-[11px] text-primary">mycroft's own</span>
         ) : null}
         <span className="min-w-0 truncate text-[11px] text-muted-foreground">
-          {node.kind === 'thread' ? '' : `${node.kind === 'agent' ? 'sub-agent' : 'session'} · `}
+          {node.kind === 'thread'
+            ? ''
+            : `${node.kind === 'agent' ? 'sub-agent' : node.kind === 'action' ? 'done by Mycroft' : node.kind} · `}
+          {node.meta ? `${node.meta} · ` : ''}
           {glyph.says.toLowerCase()}
           {split ? ` · ${split.says}` : ''}
           {' · '}
@@ -126,7 +125,7 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
             ? ` · ${node.owner === 'mycroft' ? 'worked for' : 'messaged'} ${branch.messaged.map((m) => `${m.label}${m.count > 1 ? ` ×${m.count}` : ''}`).join(', ')}`
             : ''}
         </span>
-        {node.commands > 0 ? (
+        {node.commands > 0 && depth !== 'commands' ? (
           <button
             type="button"
             aria-expanded={open}
@@ -147,7 +146,7 @@ function Row({ branch, now }: { branch: Branch; now: Date }) {
       {branch.children.length > 0 ? (
         <ul className={cn('ml-[0.3rem] border-l pl-4', node.kind !== 'thread' && 'border-dashed')}>
           {branch.children.map((child) => (
-            <Row key={child.node.id} branch={child} now={now} />
+            <Row key={child.node.id} branch={child} now={now} depth={depth} />
           ))}
         </ul>
       ) : null}
@@ -162,7 +161,8 @@ export function ThreadTree() {
   const body = tree.data?.status === 200 ? (tree.data.body as Tree) : null;
   const operator = useOperatorSettings();
   const showOwn = operator.settings.showMycroftThreads;
-  const roots = useMemo(() => (body ? foldTree(body, showOwn) : []), [body, showOwn]);
+  const depth = operator.settings.threadDepth;
+  const roots = useMemo(() => (body ? foldTree(body, showOwn, depth) : []), [body, showOwn, depth]);
   const count = (kind: TreeNode['kind']) =>
     body?.nodes.filter((n) => n.kind === kind && (showOwn || n.owner !== 'mycroft')).length ?? 0;
 
@@ -174,6 +174,10 @@ export function ThreadTree() {
           {count('thread')} threads · {count('session')} sessions · {count('agent')} sub-agents
         </span>
         <span className="ml-auto flex gap-4 text-muted-foreground">
+          <DepthControl
+            depth={depth}
+            onChange={(level) => void operator.save({ threadDepth: level })}
+          />
           <OwnToggle
             show={showOwn}
             onChange={(show) => void operator.save({ showMycroftThreads: show })}
@@ -196,7 +200,7 @@ export function ThreadTree() {
         ) : (
           <ul className="space-y-2">
             {roots.map((root) => (
-              <Row key={root.node.id} branch={root} now={now} />
+              <Row key={root.node.id} branch={root} now={now} depth={depth} />
             ))}
           </ul>
         )}

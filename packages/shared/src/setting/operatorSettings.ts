@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { THREAD_DEPTH } from '../thread/threadConsole.js';
 
 // One person's settings for the console, kept in the settings store under the
 // keys below (each person's own value wins over the app-wide one). They live
@@ -10,6 +11,7 @@ export const OPERATOR_SETTING_KEYS = {
   timeZone: 'day.timeZone',
   density: 'board.density',
   showMycroftThreads: 'threads.showMycroft',
+  threadDepth: 'threads.depth',
 } as const;
 
 export const BOARD_DENSITIES = ['comfortable', 'compact'] as const;
@@ -38,6 +40,8 @@ export const OperatorSettingsSchema = z.object({
   density: z.enum(BOARD_DENSITIES),
   /** Whether Mycroft's own threads are listed beside this person's, wherever threads are shown. */
   showMycroftThreads: z.boolean(),
+  /** How far down threads are opened up wherever they are listed. */
+  threadDepth: z.enum(THREAD_DEPTH),
 });
 export type OperatorSettings = z.infer<typeof OperatorSettingsSchema>;
 
@@ -48,6 +52,7 @@ export const OPERATOR_SETTING_DEFAULTS: OperatorSettings = {
   timeZone: null,
   density: 'comfortable',
   showMycroftThreads: false,
+  threadDepth: 'threads',
 };
 
 /** A person's settings out of the settings store, with the default for anything unset or unreadable. */
@@ -62,6 +67,7 @@ export function readOperatorSettings(stored: Record<string, unknown>): OperatorS
     timeZone: pick('timeZone'),
     density: pick('density'),
     showMycroftThreads: pick('showMycroftThreads'),
+    threadDepth: pick('threadDepth'),
   };
 }
 
