@@ -3,9 +3,9 @@ import {
   ModelOptionSchemaBase,
   ModelOptionPublicSchemaBase,
   ModelOptionCreateSchemaBase,
-  ModelOptionUpdateSchemaBase,
   ModelOptionQuerySchemaBase,
 } from './modelOption.schemas.base.js';
+import { updateOf } from '../updateOf.js';
 
 // Owned forever — hodor never touches this file. Every import site uses these
 // names, so overriding here wins everywhere (e.g. ModelOptionSchemaBase.extend({...})).
@@ -19,7 +19,8 @@ export type ModelOptionPublic = z.infer<typeof ModelOptionPublicSchema>;
 export const ModelOptionCreateSchema = ModelOptionCreateSchemaBase;
 export type ModelOptionCreate = z.infer<typeof ModelOptionCreateSchema>;
 
-export const ModelOptionUpdateSchema = ModelOptionUpdateSchemaBase;
+// Not the generated base: that one writes defaults over fields a PATCH left out.
+export const ModelOptionUpdateSchema = updateOf(ModelOptionCreateSchemaBase);
 export type ModelOptionUpdate = z.infer<typeof ModelOptionUpdateSchema>;
 
 export const ModelOptionQuerySchema = ModelOptionQuerySchemaBase;

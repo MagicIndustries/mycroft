@@ -3,9 +3,9 @@ import {
   EnvironmentSchemaBase,
   EnvironmentPublicSchemaBase,
   EnvironmentCreateSchemaBase,
-  EnvironmentUpdateSchemaBase,
   EnvironmentQuerySchemaBase,
 } from './environment.schemas.base.js';
+import { updateOf } from '../updateOf.js';
 
 // Owned forever — hodor never touches this file. Every import site uses these
 // names, so overriding here wins everywhere (e.g. EnvironmentSchemaBase.extend({...})).
@@ -19,7 +19,8 @@ export type EnvironmentPublic = z.infer<typeof EnvironmentPublicSchema>;
 export const EnvironmentCreateSchema = EnvironmentCreateSchemaBase;
 export type EnvironmentCreate = z.infer<typeof EnvironmentCreateSchema>;
 
-export const EnvironmentUpdateSchema = EnvironmentUpdateSchemaBase;
+// Not the generated base: that one writes defaults over fields a PATCH left out.
+export const EnvironmentUpdateSchema = updateOf(EnvironmentCreateSchemaBase);
 export type EnvironmentUpdate = z.infer<typeof EnvironmentUpdateSchema>;
 
 export const EnvironmentQuerySchema = EnvironmentQuerySchemaBase;
