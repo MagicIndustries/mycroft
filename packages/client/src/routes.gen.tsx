@@ -27,6 +27,7 @@ import { secretRoutes } from './modules/secret/secret.routes.js';
 import { serviceRoutes } from './modules/service/service.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
+import { termRoutes } from './modules/term/term.routes.js';
 import { threadRoutes } from './modules/thread/thread.routes.js';
 import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
 import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
@@ -64,6 +65,7 @@ export const moduleRoutes = [
   ...serviceRoutes,
   ...sessionEventRoutes,
   ...settingRoutes,
+  ...termRoutes,
   ...threadRoutes,
   ...threadEntryRoutes,
   ...threadNudgeRoutes,

@@ -37,6 +37,7 @@ import { sessionEventRouter } from './routers/sessionEvent.router.js';
 import { sessionInstructionRouter } from './routers/sessionInstruction.router.js';
 import { sessionReadRouter } from './routers/sessionRead.router.js';
 import { settingRouter } from './routers/setting.router.js';
+import { termRouter } from './routers/term.router.js';
 import { threadRouter } from './routers/thread.router.js';
 import { threadEntryRouter } from './routers/threadEntry.router.js';
 import { threadNudgeRouter } from './routers/threadNudge.router.js';
@@ -83,6 +84,7 @@ export const routers = [
   sessionInstructionRouter,
   sessionReadRouter,
   settingRouter,
+  termRouter,
   threadRouter,
   threadEntryRouter,
   threadNudgeRouter,

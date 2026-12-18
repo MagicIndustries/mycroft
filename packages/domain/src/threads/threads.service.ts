@@ -1208,6 +1208,9 @@ export const threadsService = {
         );
       const moved =
         (await threadService.update(target.id, { project_id: match.one.id }, actor)) ?? target;
+      // The operator's word on where a thread belongs, kept as a link that says so.
+      await projectLinksService.add(target.id, match.one.id, 'operator', actor);
+      void projectLinksService.learn(target.id, match.one.id, actor);
       await touch(target.id, actor);
       const entries = await threadEntryService.findForThreads([target.id]);
       const waiting = entries.filter(

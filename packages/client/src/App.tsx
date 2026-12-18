@@ -5,6 +5,7 @@ import {
   Gavel,
   GitMerge,
   ShieldAlert,
+  Tags,
   ShieldQuestion,
   Rocket,
   Target,
@@ -48,6 +49,7 @@ import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.
 import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabilities.js';
 import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
 import { decisionCapabilities } from '@app/shared/decision/decision.capabilities.js';
+import { termCapabilities } from '@app/shared/term/term.capabilities.js';
 import { riskCheckCapabilities } from '@app/shared/riskCheck/riskCheck.capabilities.js';
 import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
@@ -198,6 +200,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: ShieldQuestion,
     cap: riskCheckCapabilities.read,
+  },
+  {
+    to: '/terms',
+    label: 'Terms',
+    group: 'Console',
+    icon: Tags,
+    cap: termCapabilities.read,
   },
   {
     to: '/partProposals',
