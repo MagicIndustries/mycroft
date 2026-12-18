@@ -1,7 +1,16 @@
-import { pgTable, integer, bigint, boolean, text } from 'drizzle-orm/pg-core';
+import {
+  type AnyPgColumn,
+  pgTable,
+  integer,
+  bigint,
+  boolean,
+  text,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { organisation } from '../organisation/organisation.table.js';
 import { user } from '../user/user.table.js';
+import type { ProjectKind } from '@app/shared/project/project.constants.js';
 
 export const project = pgTable('project', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
@@ -25,6 +34,15 @@ export const project = pgTable('project', {
   // Whether the operator is told when this project's repo gains commits on its
   // main branch or a new tag (see repoChanges/).
   alertsOnChanges: boolean('alerts_on_changes').notNull().default(false),
+  kind: varchar('kind', { length: 255 }).$type<ProjectKind>().notNull().default('repo'),
+  // The project this one is part of, when it is: an initiative inside a
+  // longer-running one. A thread of this project is also a thread of that one.
+  parent_id: integer('parent_id').references((): AnyPgColumn => project.id, {
+    onDelete: 'restrict',
+  }),
+  // Other words the operator uses for it, separated by commas. A prompt that
+  // uses one is about this project.
+  aliases: text('aliases'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

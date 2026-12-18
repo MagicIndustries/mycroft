@@ -9,6 +9,7 @@ export const RepoSchemaBase = z.object({
   remoteUrl: z.string().nullable(),
   defaultBranch: z.string().nullable(),
   notes: z.string().nullable(),
+  aliases: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

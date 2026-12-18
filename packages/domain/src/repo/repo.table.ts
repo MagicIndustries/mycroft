@@ -12,6 +12,9 @@ export const repo = pgTable('repo', {
   remoteUrl: text('remote_url'),
   defaultBranch: text('default_branch'),
   notes: text('notes'),
+  // Other words the operator uses for it, separated by commas ("core", "the
+  // hub"). A prompt that uses one is about this repo.
+  aliases: text('aliases'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

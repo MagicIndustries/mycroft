@@ -34,7 +34,7 @@ export const repoRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(repo[query.sortBy]) : desc(repo[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${repo.name}) like ${match}`, sql`lower(${repo.remoteUrl}) like ${match}`, sql`lower(${repo.defaultBranch}) like ${match}`, sql`lower(${repo.notes}) like ${match}`)
+      ? or(sql`lower(${repo.name}) like ${match}`, sql`lower(${repo.remoteUrl}) like ${match}`, sql`lower(${repo.defaultBranch}) like ${match}`, sql`lower(${repo.notes}) like ${match}`, sql`lower(${repo.aliases}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(repo).where(listWhere)

@@ -1,6 +1,7 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
+import { PROJECT_KIND } from './project.constants.js';
 
 export const ProjectSchemaBase = z.object({
   id: z.number().int(),
@@ -11,6 +12,9 @@ export const ProjectSchemaBase = z.object({
   requestsNeedApproval: z.boolean().default(true),
   alertsOnRequests: z.boolean().default(true),
   alertsOnChanges: z.boolean().default(false),
+  kind: z.enum(PROJECT_KIND).default('repo'),
+  parent_id: z.number().int().nullable(),
+  aliases: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

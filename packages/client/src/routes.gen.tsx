@@ -15,6 +15,7 @@ import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { partProposalRoutes } from './modules/partProposal/partProposal.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
+import { projectRepoRoutes } from './modules/projectRepo/projectRepo.routes.js';
 import { repoRoutes } from './modules/repo/repo.routes.js';
 import { repoNeedRoutes } from './modules/repoNeed/repoNeed.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
@@ -26,6 +27,7 @@ import { settingRoutes } from './modules/setting/setting.routes.js';
 import { threadRoutes } from './modules/thread/thread.routes.js';
 import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
 import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
+import { threadProjectRoutes } from './modules/threadProject/threadProject.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
@@ -46,6 +48,7 @@ export const moduleRoutes = [
   ...partProposalRoutes,
   ...projectRoutes,
   ...projectFolderRoutes,
+  ...projectRepoRoutes,
   ...repoRoutes,
   ...repoNeedRoutes,
   ...roleRoutes,
@@ -57,6 +60,7 @@ export const moduleRoutes = [
   ...threadRoutes,
   ...threadEntryRoutes,
   ...threadNudgeRoutes,
+  ...threadProjectRoutes,
   ...userRoutes,
   ...workRequestRoutes,
 ];
