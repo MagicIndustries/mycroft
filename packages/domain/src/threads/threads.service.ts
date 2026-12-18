@@ -582,7 +582,8 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
 }
 
 // A thread that a session proposed is finished when its session has reported
-// its result and been put to sleep with nothing waiting on it: Mycroft closes
+// its result, or at least finished a turn, and been put to sleep with nothing
+// waiting on it: Mycroft closes
 // it, which also sends that result to a thread that waited on it. A thread the
 // operator started, split or took from a suggestion is theirs to close, and is
 // never closed here.
@@ -592,18 +593,21 @@ bridgeService.onSleep(async (session) => {
   if (!thread || thread.closedAt || thread.owner !== 'operator' || thread.splitBy !== 'session')
     return;
   const reported = await sessionEventService.findOfTypeForSession(session.id, 'bus.result');
-  if (reported.length === 0) return;
+  // A session that finished its turn without calling report_result (small
+  // models sometimes do) still finished: its last message stands as its result.
+  // One that never said anything has not done the work, and is left open.
+  if (reported.length === 0 && !session.lastMessage) return;
+  const how =
+    reported.length > 0
+      ? 'its session reported its result and finished'
+      : 'its session finished without reporting, so its last message was taken as the result';
   const actor = await systemActorOf();
-  await closeThread(
-    thread,
-    actor,
-    'Mycroft, because its session reported its result and had nothing left to do',
-  );
+  await closeThread(thread, actor, `Mycroft, because ${how}`);
   void noteOwn({
     kind: 'close_thread',
     thread_id: thread.id,
     session_id: session.id,
-    summary: `Closed "${thread.title}": a session proposed it, and its session reported its result and finished`,
+    summary: `Closed "${thread.title}": a session proposed it, and ${how}`,
   });
 });
 

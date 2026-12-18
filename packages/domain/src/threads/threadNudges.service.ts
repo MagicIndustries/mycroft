@@ -256,7 +256,7 @@ export const threadNudgesService = {
         text: `Mycroft has no model called "${input.model}" enabled. Leave the model out, or name one of: ${(await modelOptionService.findEnabled()).map((m) => m.name).join(', ')}.`,
       };
     const actor = await systemActor();
-    await threadNudgeService.create(
+    const nudge = await threadNudgeService.create(
       {
         thread_id: session.thread_id,
         kind: 'split',
@@ -273,6 +273,24 @@ export const threadNudgesService = {
       },
       actor,
     );
+    // The operator's rule: work split out of a thread they started begins at
+    // once, shown as it happens. A thread that a session's split made does not
+    // start more threads by itself; that waits for them, until there are limits
+    // on how much work may run.
+    const thread = await threadService.findById(session.thread_id);
+    if (thread && thread.owner === 'operator' && thread.splitBy !== 'session') {
+      const began = await threadNudgesService.take(nudge.id, actor);
+      if (began.did !== 'error') {
+        await threadNudgeService.update(nudge.id, { outcome: 'started' }, actor);
+        return {
+          ok: true,
+          text:
+            input.relation === 'blocking'
+              ? 'Started in a thread of its own; its result will be sent to you. Do not do that work here; carry on with whatever does not depend on it.'
+              : 'Started in a thread of its own. It is not yours to do here.',
+        };
+      }
+    }
     await threadService.announce(session.thread_id);
     return {
       ok: true,
