@@ -96,12 +96,26 @@ describe('the starting rules', () => {
     ).toBeNull();
   });
 
-  it('leave writes to GitHub alone until the operator switches that rule on', () => {
+  it("leave ordinary GitHub work on the operator's repos alone", () => {
     expect(decided(bash('git push -u origin feat/x'))).toBeNull();
-    const on = rules.map((r) => (r.name === 'Writes to GitHub' ? { ...r, status: 'active' } : r));
-    expect(ruleFor(on, bash('git push -u origin feat/x'))?.name).toBe('Writes to GitHub');
-    expect(ruleFor(on, bash('gh pr create --fill'))?.name).toBe('Writes to GitHub');
-    expect(ruleFor(on, bash('gh pr view 12'))).toBeNull();
+    expect(decided(bash('git push --force-with-lease origin feat/x'))).toBeNull();
+    expect(decided(bash('gh pr create --fill'))).toBeNull();
+    expect(decided(bash('gh pr merge 12 --squash'))).toBeNull();
+    expect(decided(bash('gh issue comment 4 -b done'))).toBeNull();
+    expect(decided(bash('git push origin main'))).toBeNull();
+  });
+
+  it('hold the critical GitHub changes', () => {
+    expect(decided(bash('git push --force origin main'))).toMatch(/^operator: Critical/);
+    expect(decided(bash('git push origin main --force-with-lease'))).toMatch(/^operator: Critical/);
+    expect(decided(bash('git push origin +main'))).toMatch(/^operator: Critical/);
+    expect(decided(bash('git push origin :master'))).toMatch(/^operator: Critical/);
+    expect(decided(bash('gh repo delete emagineer/core --yes'))).toMatch(/^operator: Critical/);
+    expect(decided(bash('gh secret set NPM_TOKEN < token'))).toMatch(/^operator: Critical/);
+    expect(decided(bash('gh api repos/o/r/branches/main/protection -X DELETE'))).toMatch(
+      /^operator: Critical/,
+    );
+    expect(decided(bash('gh api repos/o/r/branches/main/protection'))).toBeNull();
   });
 });
 
