@@ -37,6 +37,7 @@ import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
+import { headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
 import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
@@ -135,13 +136,14 @@ const latest = (...dates: (Date | null)[]) =>
 
 export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
   const ids = rows.map((r) => r.id);
-  const [sessions, entries, board, projects, nudges, conflicts] = await Promise.all([
+  const [sessions, entries, board, projects, nudges, conflicts, linked] = await Promise.all([
     agentSessionService.findForThreads(ids),
     threadEntryService.findForThreads(ids),
     consoleService.board(actor),
     projectService.findAll(),
     threadNudgeService.findPending(ids),
     conflictsService.views(ids),
+    projectLinksService.forThreads(ids),
   ]);
   const machineName = new Map<number, string>();
   for (const id of new Set(sessions.flatMap((s) => (s.machine_id === null ? [] : [s.machine_id]))))
@@ -184,6 +186,14 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
           ? ((c) => (c ? `${c.name} ${c.summary}`.trim() : null))(commandNow.get(s.id))
           : null,
     }));
+    const links = linked
+      .filter((l) => l.thread_id === row.id)
+      .flatMap((l) => {
+        const project = projects.find((p) => p.id === l.project_id);
+        return project
+          ? [{ project_id: project.id, name: project.name, kind: project.kind, how: l.how }]
+          : [];
+      });
     const sessionIds = new Set(mine.map((s) => s.id));
     const needs = board.needs.filter((n) => sessionIds.has(n.session_id));
     const typed = entries.filter((e) => e.thread_id === row.id);
@@ -205,6 +215,8 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       activeAt,
       nudge: ((n) => (n ? nudgeView(n) : null))(nudges.find((n) => n.thread_id === row.id)),
       conflicts: conflicts.filter((c) => c.thread_id === row.id || c.otherThread_id === row.id),
+      links,
+      headline: headlineOf(links),
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'

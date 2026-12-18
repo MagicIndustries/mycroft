@@ -84,6 +84,17 @@ export const ThreadCardSchema = ThreadSchema.extend({
   activeAt: z.coerce.date(),
   /** The oldest suggestion still waiting on the operator; null when none. */
   nudge: ThreadNudgeViewSchema.nullable(),
+  /** Every project it belongs to, and how each link was made. */
+  links: z.array(
+    z.object({
+      project_id: z.number().int(),
+      name: z.string(),
+      kind: z.string(),
+      how: z.string(),
+    }),
+  ),
+  /** The initiative, or failing that the area, it is filed under; null when it has neither. */
+  headline: z.string().nullable(),
   /** Merge conflicts it is or was on either side of, newest first. */
   conflicts: z.array(ConflictViewSchema),
 });

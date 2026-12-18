@@ -15,6 +15,7 @@ import { linksFor } from './match.js';
 
 export const projectLinksService = {
   forThread: (threadId: number) => threadProjectRepository.findForThread(threadId),
+  forThreads: (threadIds: number[]) => threadProjectRepository.findForThreads(threadIds),
 
   /**
    * Link a thread to a project, and to the projects that one is part of. A

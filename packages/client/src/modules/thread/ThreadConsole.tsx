@@ -2,6 +2,7 @@ import { addTokens, NO_TOKENS, tokenLine } from '@app/shared/agentSession/tokenU
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
   ThreadCard,
@@ -309,7 +310,7 @@ function Rail({
         </p>
       ) : null}
       <ul>
-        {threads.map(({ thread, depth, group }) => {
+        {threads.map(({ thread, depth, group, label }) => {
           const heading = group !== last;
           last = group;
           const isPinned = group === 'pinned';
@@ -328,7 +329,7 @@ function Rail({
             >
               {heading ? (
                 <p className="px-3 pb-1 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">
-                  {GROUP_LABEL[group]}
+                  {label}
                 </p>
               ) : null}
               {movable ? (
@@ -370,6 +371,11 @@ function Rail({
                 )}
                 style={depth > 0 ? { paddingLeft: `${0.75 + Math.min(depth, 4)}rem` } : undefined}
               >
+                {depth === 0 && thread.headline && !group.startsWith('project:') ? (
+                  <span className="block truncate pl-5 text-[11px] uppercase tracking-wide text-primary/80">
+                    {thread.headline}
+                  </span>
+                ) : null}
                 <span className="flex items-baseline gap-2">
                   {mark ? (
                     <span className={mark.tone} title={mark.says}>
@@ -784,7 +790,7 @@ function Pane({
           {threadId === null
             ? 'the general line'
             : thread
-              ? `${thread.project ?? 'no project yet'} · @${handle(thread.title)} · active ${elapsed(thread.activeAt, now)} ago`
+              ? `${[thread.headline, thread.project].filter(Boolean).join(' · ') || 'no project yet'} · @${handle(thread.title)} · active ${elapsed(thread.activeAt, now)} ago`
               : ' '}
         </p>
         {thread?.parent_id != null && thread.relation ? (
@@ -1034,10 +1040,36 @@ function Context({
               </ul>
             )}
           </div>
-          <p className="border-t pt-2 text-muted-foreground">
-            {thread.project ?? 'No project yet: /project and a name'} ·{' '}
-            {thread.model ?? 'default model: /model and a name'}
-          </p>
+          <div className="border-t pt-2">
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Filed under</p>
+            {thread.links.length === 0 ? (
+              <p className="text-muted-foreground">
+                {thread.project ?? 'Nothing yet: /project and a name'}
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {[...thread.links]
+                  .sort(
+                    (x, y) =>
+                      ['initiative', 'area', 'repo'].indexOf(x.kind) -
+                      ['initiative', 'area', 'repo'].indexOf(y.kind),
+                  )
+                  .map((link) => (
+                    <li key={link.project_id}>
+                      <Link to={`/projects/${link.project_id}`} className="underline">
+                        {link.name}
+                      </Link>{' '}
+                      <span className="text-muted-foreground">
+                        {link.kind} · {howWords(link.how)}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+            <p className="mt-1 text-muted-foreground">
+              model: {thread.model ?? 'the default (/model and a name)'}
+            </p>
+          </div>
         </div>
       ) : null}
       <details open={!thread}>
@@ -1086,6 +1118,7 @@ export function ThreadConsole() {
   // Mycroft's own threads are listed only when asked for.
   const operator = useOperatorSettings();
   const showOwn = operator.settings.showMycroftThreads;
+  const grouping = operator.settings.threadGrouping;
   const listed = useMemo(
     () =>
       overview.data?.status === 200
@@ -1093,9 +1126,10 @@ export function ThreadConsole() {
             (overview.data.body.threads as ThreadCard[]).filter(
               (t) => showOwn || t.owner !== 'mycroft',
             ),
+            grouping,
           )
         : [],
-    [overview.data, showOwn],
+    [overview.data, showOwn, grouping],
   );
   const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
   // Opened up past threads, the list also shows what is working under each one.
@@ -1328,6 +1362,21 @@ export function ThreadConsole() {
         </span>
         <span className="text-muted-foreground">{running} running</span>
         <span className="ml-auto flex gap-4 text-muted-foreground">
+          <button
+            type="button"
+            title="What the list of threads is grouped by: how pressing each is, what it is filed under, or the machine it runs on"
+            onClick={() =>
+              void operator.save({
+                threadGrouping:
+                  THREAD_GROUPING[
+                    (THREAD_GROUPING.indexOf(grouping) + 1) % THREAD_GROUPING.length
+                  ] ?? 'state',
+              })
+            }
+            className="hover:text-foreground"
+          >
+            group: <span className="text-primary">{grouping}</span>
+          </button>
           <DepthControl
             depth={depth}
             onChange={(level) => void operator.save({ threadDepth: level })}

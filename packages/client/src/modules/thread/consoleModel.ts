@@ -1,3 +1,4 @@
+import type { ThreadGrouping } from '@app/shared/thread/headline.js';
 import { THREAD_STATE, type ThreadCard } from '@app/shared/thread/threadConsole.js';
 
 // The console's own rules, kept apart from the screen so they can be tested:
@@ -56,9 +57,12 @@ export function needsYou(threads: ThreadCard[]): Waiting[] {
     .sort((a, b) => at(a.since) - at(b.since));
 }
 
-/** The heading a thread is listed under: pinned, or a state. */
-export type ListGroup = ThreadCard['state'] | 'pinned';
-export const GROUP_LABEL: Record<ListGroup, string> = { ...STATE_LABEL, pinned: 'Pinned' };
+/**
+ * The heading a thread is listed under: `pinned`, or a key of whatever the
+ * list is grouped by (a state, a body of work, a machine).
+ */
+export type ListGroup = string;
+export const GROUP_LABEL: Record<string, string> = { ...STATE_LABEL, pinned: 'Pinned' };
 
 export interface ListedThread {
   thread: ThreadCard;
@@ -66,9 +70,24 @@ export interface ListedThread {
   depth: number;
   /**
    * The heading it is listed under: pinned, when it or the thread it sits
-   * under is; else the most pressing state in its whole tree.
+   * under is; else what its whole tree is grouped by.
    */
   group: ListGroup;
+  /** That heading in words. */
+  label: string;
+}
+
+export const NO_PROJECT = 'No project yet';
+export const NOT_STARTED = 'Not started';
+
+/** What a thread is filed under: its initiative or area, failing that its repo project. */
+export const filedUnder = (thread: ThreadCard): string =>
+  thread.headline ?? thread.project ?? NO_PROJECT;
+
+/** Where a thread runs: the machine of a session still at work for it, else of its latest. */
+export function runsAt(thread: ThreadCard): string {
+  const live = thread.workers.find((w) => w.state !== 'ended') ?? thread.workers.at(-1);
+  return live?.node ?? NOT_STARTED;
 }
 
 /**
@@ -79,8 +98,13 @@ export interface ListedThread {
  * Pinned threads come first, in the operator's order, each with what split out
  * of it; a pinned thread that split out of another is listed up there, not
  * under its parent.
+ *
+ * The rest are grouped by `by`: how pressing each tree is (the default), what
+ * it is filed under, or where it runs. Grouped another way than by state, the
+ * groups are in the order of the most pressing thread in each, and so are the
+ * trees inside a group; a tree goes where its top thread does.
  */
-export function listThreads(threads: ThreadCard[]): ListedThread[] {
+export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state'): ListedThread[] {
   const shown = orderThreads(threads);
   const ids = new Set(shown.map((t) => t.id));
   const parentOf = (t: ThreadCard) =>
@@ -98,17 +122,31 @@ export function listThreads(threads: ThreadCard[]): ListedThread[] {
     .map((t, order) => ({ t, order, rank: rank(t, new Set()) }))
     .sort((a, b) => a.rank - b.rank || a.order - b.order);
   const out: ListedThread[] = [];
-  const walk = (t: ThreadCard, depth: number, group: ListGroup) => {
+  const walk = (t: ThreadCard, depth: number, group: ListGroup, label: string) => {
     if (out.some((row) => row.thread.id === t.id)) return;
-    out.push({ thread: t, depth, group });
-    for (const child of children(t.id)) walk(child, depth + 1, group);
+    out.push({ thread: t, depth, group, label });
+    for (const child of children(t.id)) walk(child, depth + 1, group, label);
   };
   const pinned = roots
     .filter((r) => r.t.pinOrder != null)
     .sort((a, b) => (a.t.pinOrder ?? 0) - (b.t.pinOrder ?? 0) || a.t.id - b.t.id);
-  for (const root of pinned) walk(root.t, 0, 'pinned');
-  for (const root of roots)
-    if (root.t.pinOrder == null) walk(root.t, 0, THREAD_STATE[root.rank] ?? root.t.state);
+  for (const root of pinned) walk(root.t, 0, 'pinned', GROUP_LABEL['pinned'] ?? 'Pinned');
+  const rest = roots.filter((r) => r.t.pinOrder == null);
+  if (by === 'state') {
+    for (const root of rest) {
+      const state = THREAD_STATE[root.rank] ?? root.t.state;
+      walk(root.t, 0, state, STATE_LABEL[state]);
+    }
+    return out;
+  }
+  const nameOf = by === 'project' ? filedUnder : runsAt;
+  // Roots are already in order of how pressing they are, so the first root of
+  // each group sets where the group comes.
+  const groups = new Map<string, typeof rest>();
+  for (const root of rest)
+    groups.set(nameOf(root.t), [...(groups.get(nameOf(root.t)) ?? []), root]);
+  for (const [name, members] of groups)
+    for (const root of members) walk(root.t, 0, `${by}:${name}`, name);
   return out;
 }
 
