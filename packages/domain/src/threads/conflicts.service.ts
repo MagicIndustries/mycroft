@@ -247,7 +247,17 @@ export const conflictsService = {
     const logged =
       record.decision_id === null
         ? await decisionService.create(
-            { ...body, review: 'unreviewed', reviewNote: null, reviewedAt: null },
+            {
+              ...body,
+              review: 'unreviewed',
+              reviewNote: null,
+              reviewedAt: null,
+              // How one conflict was settled says nothing about any other work.
+              scope: 'thread',
+              scopeAsked: null,
+              thread_id: session.thread_id,
+              folder_id: record.folder_id,
+            },
             actor,
           )
         : await decisionService.update(record.decision_id, body, actor);

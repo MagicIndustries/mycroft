@@ -21,6 +21,10 @@ export const decisionRouter = defineRouter(decisionContract, {
     const { items, total } = await controller.findMany(query);
     return { status: 200, body: { items, page: query.page, pageSize: query.pageSize, total } };
   },
+  views: async ({ request }) => {
+    if (!actorOf(request).can(caps.read)) throw new Forbidden();
+    return { status: 200, body: { items: await controller.views() } };
+  },
   get: async ({ params, request }) => {
     if (!actorOf(request).can(caps.read)) throw new Forbidden();
     const row = await controller.findById(params.id);

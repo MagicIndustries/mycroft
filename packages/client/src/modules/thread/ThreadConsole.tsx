@@ -42,6 +42,8 @@ import {
   RULED_BY,
   STATE as CONFLICT_STATE,
 } from '../mergeConflict/words.js';
+import { decisionApi } from '../decision/decision.api.js';
+import { REVIEW, SCOPE, WIDER } from '../decision/review.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
 import { SessionCard } from './ThreadCards.js';
@@ -508,10 +510,13 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
   }
   if (item.voice === 'record')
     return (
-      <li className="mt-2 flex gap-2 border-l-2 border-primary/50 py-0.5 pl-3 text-xs">
-        <span className="shrink-0 text-primary">◆ on record</span>
-        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item.text}</p>
-        <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>
+      <li className="mt-2 border-l-2 border-primary/50 py-0.5 pl-3 text-xs">
+        <div className="flex gap-2">
+          <span className="shrink-0 text-primary">◆ on record</span>
+          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item.text}</p>
+          <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>
+        </div>
+        {item.decision ? <DecisionControls decision={item.decision} /> : null}
       </li>
     );
   const from =
@@ -525,6 +530,61 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
       · {from}
       {item.text} · {time}
     </li>
+  );
+}
+
+/**
+ * What the operator can do with a decision where it was made: confirm it, mark
+ * it wrong, or let it apply one step wider. It says how far it applies now,
+ * and how far the session that recorded it wanted.
+ */
+function DecisionControls({ decision }: { decision: NonNullable<TranscriptItem['decision']> }) {
+  const queryClient = useQueryClient();
+  const update = decisionApi.update.useMutation({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...KEY] }),
+  });
+  const next = WIDER[decision.scope];
+  const act = (label: string, body: Record<string, unknown>, tone: string) => (
+    <button
+      type="button"
+      disabled={update.isPending}
+      onClick={() => update.mutate({ params: { id: decision.id }, body })}
+      className={cn('rounded border px-2 hover:bg-accent', tone)}
+    >
+      {label}
+    </button>
+  );
+  const reviewed = { reviewedAt: new Date() };
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      <span>
+        applies to: <span className="text-foreground">{SCOPE[decision.scope]}</span>
+        {decision.scopeAsked && decision.scopeAsked !== decision.scope
+          ? ` (the session wanted ${SCOPE[decision.scopeAsked]})`
+          : ''}
+      </span>
+      <span
+        className={
+          decision.review === 'wrong'
+            ? 'text-warning'
+            : decision.review === 'confirmed'
+              ? 'text-success'
+              : ''
+        }
+      >
+        · {(REVIEW[decision.review]?.label ?? decision.review).toLowerCase()}
+      </span>
+      {decision.review !== 'confirmed'
+        ? act('Confirm', { review: 'confirmed', ...reviewed }, 'border-success text-success')
+        : null}
+      {decision.review !== 'wrong'
+        ? act('Wrong', { review: 'wrong', ...reviewed }, 'border-warning text-warning')
+        : null}
+      {next ? act(`Widen to ${SCOPE[next]}`, { scope: next }, 'border-border') : null}
+      <Link to={`/decisions/${decision.id}`} className="underline">
+        open
+      </Link>
+    </p>
   );
 }
 

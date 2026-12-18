@@ -19,7 +19,7 @@ import {
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { UserChipById } from '../user/UserChipById.js';
 import { decisionApi } from './decision.api.js';
-import { KIND, REVIEW } from './review.js';
+import { KIND, REVIEW, SCOPE, WIDER } from './review.js';
 
 // One decision in full, and the place it is reviewed: confirm it, mark it
 // wrong, or mark it superseded, with a note. A session reading the log is told
@@ -85,6 +85,35 @@ export function DecisionView() {
       <Section title="Details">
         <ViewFieldGrid>
           <ViewField label="Kind">{KIND[row.kind] ?? row.kind}</ViewField>
+          <ViewField label="Applies to">
+            {SCOPE[row.scope]}
+            {row.scopeAsked && row.scopeAsked !== row.scope
+              ? ` (the session wanted ${SCOPE[row.scopeAsked]})`
+              : ''}
+            {WIDER[row.scope] ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-2"
+                disabled={update.isPending}
+                onClick={() =>
+                  update.mutate({
+                    params: { id: row.id },
+                    body: { scope: WIDER[row.scope] ?? row.scope },
+                  })
+                }
+              >
+                Widen to {SCOPE[WIDER[row.scope] ?? row.scope]}
+              </Button>
+            ) : null}
+          </ViewField>
+          <ViewField label="Made in">
+            {row.thread_id ? (
+              <Link to={`/console?t=${row.thread_id}`}>Thread {row.thread_id}</Link>
+            ) : (
+              <Empty />
+            )}
+          </ViewField>
           <ViewField label="Project">
             {row.project_id ? (
               <RecordName field="project_id" id={row.project_id} />
@@ -107,7 +136,7 @@ export function DecisionView() {
       <Section title="Your review">
         <p className="mb-3 text-sm text-muted-foreground">
           {row.reviewedAt ? `Reviewed ${formatWhen(row.reviewedAt)}.` : 'Not reviewed yet.'}{' '}
-          Sessions of this project are told the review and your note.
+          Sessions it applies to are told the review and your note.
         </p>
         <TextareaField
           className="max-w-xl"

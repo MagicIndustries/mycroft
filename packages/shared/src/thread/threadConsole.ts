@@ -6,6 +6,7 @@ import {
 import { NeedItemSchema } from '../agentSession/agentSession.schemas.js';
 import { ConflictViewSchema } from '../mergeConflict/conflictView.js';
 import { THREAD_NUDGE_KIND, THREAD_NUDGE_SOURCE } from '../threadNudge/threadNudge.constants.js';
+import { DECISION_REVIEW, DECISION_SCOPE } from '../decision/decision.constants.js';
 import { THREAD_OWNER, THREAD_RELATION } from './thread.constants.js';
 import { TRANSCRIPT_VOICE } from './transcriptVoice.js';
 import { ThreadSchema } from './thread.schemas.js';
@@ -113,6 +114,15 @@ export const TranscriptItemSchema = z.object({
   text: z.string(),
   /** The session it came from or the thread it went to; null for the operator's own lines. */
   who: z.string().nullable(),
+  /** For a line that is a recorded decision: what the operator can do with it in place. */
+  decision: z
+    .object({
+      id: z.number().int(),
+      scope: z.enum(DECISION_SCOPE),
+      scopeAsked: z.enum(DECISION_SCOPE).nullable(),
+      review: z.enum(DECISION_REVIEW),
+    })
+    .optional(),
 });
 export type TranscriptItem = z.infer<typeof TranscriptItemSchema>;
 

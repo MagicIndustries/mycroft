@@ -1,8 +1,17 @@
+import { initContract } from '@ts-rest/core';
 import { decisionContractBase } from './decision.contract.base.js';
+import { DecisionViewsSchema } from './decisionView.js';
 
-// Owned forever. Add custom (admin) routes by re-routering:
-//   const c = initContract();
-//   export const decisionContract = c.router({ ...decisionContractBase, myRoute: { ... } });
-// Public routes live in decision.public.contract.ts (hodor add model Decision --public <api>).
+// Owned forever. The base is the record admin; `views` is what the register
+// reads: every decision with the names of its project, repo, thread and session.
 
-export const decisionContract = decisionContractBase;
+const c = initContract();
+
+export const decisionContract = c.router({
+  ...decisionContractBase,
+  views: {
+    method: 'GET',
+    path: '/console/decisions',
+    responses: { 200: DecisionViewsSchema },
+  },
+});

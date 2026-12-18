@@ -34,7 +34,7 @@ export const decisionRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(decision[query.sortBy]) : desc(decision[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${decision.title}) like ${match}`, sql`lower(${decision.kind}) like ${match}`, sql`lower(${decision.context}) like ${match}`, sql`lower(${decision.decision}) like ${match}`, sql`lower(${decision.consequences}) like ${match}`, sql`lower(${decision.source}) like ${match}`, sql`lower(${decision.review}) like ${match}`, sql`lower(${decision.reviewNote}) like ${match}`)
+      ? or(sql`lower(${decision.title}) like ${match}`, sql`lower(${decision.kind}) like ${match}`, sql`lower(${decision.context}) like ${match}`, sql`lower(${decision.decision}) like ${match}`, sql`lower(${decision.consequences}) like ${match}`, sql`lower(${decision.source}) like ${match}`, sql`lower(${decision.review}) like ${match}`, sql`lower(${decision.reviewNote}) like ${match}`, sql`lower(${decision.scope}) like ${match}`, sql`lower(${decision.scopeAsked}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(decision).where(listWhere)

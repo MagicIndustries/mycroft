@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DECISION_SCOPE } from '../decision/decision.constants.js';
 import { THREAD_RELATION } from '../thread/thread.constants.js';
 import { BRIDGE_DELIVERY } from './bridge.constants.js';
 import {
@@ -146,7 +147,17 @@ export const BridgeDeployStatusSchema = z.object({
 export const BridgeDecisionSchema = z.object({
   from: z.string().min(1),
   title: z.string().trim().min(1).max(200),
-  kind: z.enum(['architecture', 'rule', 'product', 'process', 'assumption']),
+  kind: z.enum([
+    'architecture',
+    'rule',
+    'preference',
+    'instruction',
+    'product',
+    'process',
+    'assumption',
+  ]),
+  /** How far the session thinks it should apply; it is held to the narrowest until the operator widens it. */
+  scope: z.enum(DECISION_SCOPE).optional(),
   decision: z.string().min(1),
   context: z.string().optional(),
   consequences: z.string().optional(),
