@@ -162,6 +162,16 @@
     "Machine": {
       "api": "control",
       "audit": "full"
+    },
+    "ProjectRepo": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "ThreadProject": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

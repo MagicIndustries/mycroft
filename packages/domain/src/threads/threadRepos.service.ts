@@ -1,7 +1,10 @@
 import { basename } from 'node:path';
+import { createSystemActor, type Actor } from '@hodor/core';
+import { authService } from '../auth/auth.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
+import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { sessionName } from './state.js';
 import { addRepo, isRepo } from './workspace.js';
@@ -10,6 +13,12 @@ import { addRepo, isRepo } from './workspace.js';
 // machine has, and one of them brought into its thread folder. A worktree is
 // a copy on the thread's own branch, so bringing one in changes nothing of the
 // operator's and is done on request.
+
+let system: Actor | null = null;
+async function systemActor(): Promise<Actor> {
+  system ??= createSystemActor((await authService.seedSystem()).user_id);
+  return system;
+}
 
 async function known() {
   const [folders, projects] = await Promise.all([
@@ -20,6 +29,7 @@ async function known() {
   return folders.map((f) => ({
     name: basename(f.path),
     path: f.path,
+    project_id: f.project_id,
     project: names.get(f.project_id) ?? null,
   }));
 }
@@ -78,6 +88,10 @@ export const threadReposService = {
     const added = await addRepo(thread.id, slug, hit.path);
     if ('error' in added)
       return { ok: false, text: `Could not make a worktree of ${hit.name}: ${added.error}` };
+    // Bringing a repo in is the fact of working in it: the thread is that repo's from now on.
+    await projectLinksService
+      .add(thread.id, hit.project_id, 'repo', await systemActor())
+      .catch(() => undefined);
     return { ok: true, text: added.told.join('\n') };
   },
 };

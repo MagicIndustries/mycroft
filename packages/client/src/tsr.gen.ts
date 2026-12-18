@@ -15,6 +15,7 @@ import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.j
 import { partProposalContract } from '@app/shared/partProposal/partProposal.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
+import { projectRepoContract } from '@app/shared/projectRepo/projectRepo.contract.js';
 import { repoContract } from '@app/shared/repo/repo.contract.js';
 import { repoNeedContract } from '@app/shared/repoNeed/repoNeed.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
@@ -26,6 +27,7 @@ import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { threadContract } from '@app/shared/thread/thread.contract.js';
 import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
 import { threadNudgeContract } from '@app/shared/threadNudge/threadNudge.contract.js';
+import { threadProjectContract } from '@app/shared/threadProject/threadProject.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
 import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
@@ -46,6 +48,7 @@ export const modulesContract = {
   partProposals: partProposalContract,
   projects: projectContract,
   projectFolders: projectFolderContract,
+  projectRepos: projectRepoContract,
   repos: repoContract,
   repoNeeds: repoNeedContract,
   roles: roleContract,
@@ -57,6 +60,7 @@ export const modulesContract = {
   threads: threadContract,
   threadEntries: threadEntryContract,
   threadNudges: threadNudgeContract,
+  threadProjects: threadProjectContract,
   users: userContract,
   workRequests: workRequestContract,
 } as const;

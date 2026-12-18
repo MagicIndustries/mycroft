@@ -19,6 +19,7 @@ import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js'
 import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
+import { projectRepoCapabilities } from './projectRepo/projectRepo.capabilities.js';
 import { repoCapabilities } from './repo/repo.capabilities.js';
 import { repoNeedCapabilities } from './repoNeed/repoNeed.capabilities.js';
 import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
@@ -35,6 +36,7 @@ import { settingCapabilities } from './setting/setting.capabilities.js';
 import { threadCapabilities } from './thread/thread.capabilities.js';
 import { threadEntryCapabilities } from './threadEntry/threadEntry.capabilities.js';
 import { threadNudgeCapabilities } from './threadNudge/threadNudge.capabilities.js';
+import { threadProjectCapabilities } from './threadProject/threadProject.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
 import { workRequestCapabilities } from './workRequest/workRequest.capabilities.js';
 
@@ -58,6 +60,7 @@ export const capabilityGroups = [
   partProposalCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
+  projectRepoCapabilities.$group,
   repoCapabilities.$group,
   repoNeedCapabilities.$group,
   repoRefCapabilities.$group,
@@ -74,6 +77,7 @@ export const capabilityGroups = [
   threadCapabilities.$group,
   threadEntryCapabilities.$group,
   threadNudgeCapabilities.$group,
+  threadProjectCapabilities.$group,
   userCapabilities.$group,
   workRequestCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];

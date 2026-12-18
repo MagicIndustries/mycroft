@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { linksFor, names } from './match.js';
+
+const repos = [
+  { id: 1, name: 'emagineer-core', aliases: 'core, the hub, backend', project_id: 10 },
+  { id: 2, name: 'emagineerRN', aliases: 'rn, the app, mobile', project_id: 11 },
+  { id: 3, name: 'embricks', aliases: 'bricks library', project_id: 12 },
+];
+const projects = [
+  { id: 10, name: 'emagineer-core', kind: 'repo' as const, aliases: null },
+  { id: 11, name: 'emagineerRN', kind: 'repo' as const, aliases: null },
+  { id: 12, name: 'embricks', kind: 'repo' as const, aliases: null },
+  { id: 20, name: 'Emagineer platform', kind: 'area' as const, aliases: 'platform' },
+  { id: 21, name: 'Vulcan', kind: 'area' as const, aliases: null },
+  { id: 30, name: 'Brickieverse', kind: 'initiative' as const, aliases: 'brick room' },
+];
+const members = [
+  { project_id: 20, repo_id: 1 },
+  { project_id: 20, repo_id: 2 },
+  { project_id: 21, repo_id: 1 },
+  { project_id: 21, repo_id: 3 },
+  { project_id: 30, repo_id: 1 },
+  { project_id: 30, repo_id: 2 },
+];
+const find = (text: string) => linksFor(text, repos, projects, members);
+
+describe('names', () => {
+  it('matches a word as a word, whatever its case', () => {
+    expect(names('fix it in Core please', 'core')).toBe(true);
+    expect(names('the hardcore mode', 'core')).toBe(false);
+    expect(names('see emagineer-core/packages', 'core')).toBe(false);
+    expect(names('show it in the  app', 'the app')).toBe(true);
+  });
+});
+
+describe('linksFor', () => {
+  it('files a thread about one repo under that repo, and under no area when several hold it', () => {
+    const found = find('add a ticket in embricks for the mirrored part');
+    expect(found.repos).toEqual([3]);
+    expect(found.links).toEqual([
+      { project_id: 12, how: 'prompt' },
+      { project_id: 21, how: 'area' },
+    ]);
+    expect(found.primary).toBe(21);
+    const core = find('tidy the hub nav');
+    expect(core.links).toEqual([{ project_id: 10, how: 'prompt' }]);
+    expect(core.primary).toBe(10);
+  });
+
+  it('files work across core and the app under the one area that holds both', () => {
+    const found = find('add the referral code to the backend and show it in the app');
+    expect(found.repos).toEqual([1, 2]);
+    expect(found.links).toContainEqual({ project_id: 20, how: 'area' });
+    expect(found.primary).toBe(20);
+  });
+
+  it('puts a named initiative first, and never guesses one from its repos', () => {
+    const found = find('Brickieverse: add the next room to the app and store its settings in core');
+    expect(found.links).toContainEqual({ project_id: 30, how: 'prompt' });
+    expect(found.primary).toBe(30);
+    expect(find('change core and the app').links.map((l) => l.project_id)).not.toContain(30);
+  });
+
+  it('finds nothing in text that names nothing', () => {
+    expect(find('what should I have for lunch')).toEqual({ repos: [], links: [], primary: null });
+  });
+});

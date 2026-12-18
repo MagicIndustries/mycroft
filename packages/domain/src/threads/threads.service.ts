@@ -27,6 +27,7 @@ import { readCommand } from './commands.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
+import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
@@ -303,8 +304,16 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
       await settle(`Could not make a worktree for this thread: ${place.error}`, false);
       return;
     }
+    // Work in more than one repo is parcelled out: this thread holds the ask
+    // and the whole of it, and each repo's part is a thread of its own.
+    const across = thread.parent_id === null ? await projectLinksService.reposOf(thread.id) : [];
     const body = [
       place.brief,
+      ...(across.length > 1
+        ? [
+            `This ask touches more than one repo: ${across.join(', ')}. Do not make the changes in this thread. Work out what each repo's part is and what they must agree on (a contract, a field name, an order of work), then call propose_split once per repo, as blocking work, with an ask that stands on its own and names the repo. Each becomes a thread that brings in that repo and does its part; its result is sent back here. When they have reported, check the parts fit together and report the whole with report_result.`,
+          ]
+        : []),
       '',
       ...(await handover(thread, entries)),
       ...(earlier.length === 0
@@ -356,6 +365,9 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
   launching.add(entry.id);
   let current = thread;
   try {
+    // Records first: the repos and projects the words name. The model below
+    // only files the thread when these rules settled on nothing.
+    await projectLinksService.fromPrompt(thread.id, entry.body, actor).catch(() => []);
     const projects = await projectService.findAll();
     const answer = await own(
       { kind: 'title_thread', thread_id: thread.id, doing: 'Naming a new thread' },
@@ -384,6 +396,8 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
           },
           actor,
         )) ?? thread;
+      if (now?.project_id === null && project)
+        await projectLinksService.add(thread.id, project.id, 'model', actor);
       await threadService.announce(thread.id);
     }
   } finally {
@@ -433,7 +447,7 @@ export async function splitOff(
   input: SplitInput,
   actor: Actor,
 ): Promise<ThreadRow> {
-  const child = await threadService.create(
+  const made = await threadService.create(
     {
       title: input.title ?? firstTitle(input.prompt ?? input.why),
       titledByOperator: false,
@@ -452,6 +466,17 @@ export async function splitOff(
     },
     actor,
   );
+  // It belongs to what its parent belongs to. A part that names one repo is
+  // filed under that repo, which is what brings the repo into its folder.
+  await projectLinksService.inherit(made.id, parent.id, actor);
+  const named = await projectLinksService
+    .fromPrompt(made.id, input.prompt ?? input.why, actor)
+    .catch(() => []);
+  const only = named.length === 1 ? named[0] : undefined;
+  const child =
+    (only && only.project_id !== made.project_id
+      ? await threadService.update(made.id, { project_id: only.project_id }, actor)
+      : null) ?? made;
   void noteOwn({
     kind: 'split_thread',
     thread_id: child.id,

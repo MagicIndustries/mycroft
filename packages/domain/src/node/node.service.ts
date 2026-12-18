@@ -151,6 +151,7 @@ export const nodeService = {
               remoteUrl: await git(folder.path, 'remote', 'get-url', 'origin'),
               defaultBranch: head ? head.replace(/^origin\//, '') : null,
               notes: null,
+              aliases: null,
             },
             actor,
           ));

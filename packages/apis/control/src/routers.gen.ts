@@ -20,6 +20,7 @@ import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { partProposalRouter } from './routers/partProposal.router.js';
 import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
+import { projectRepoRouter } from './routers/projectRepo.router.js';
 import { repoRouter } from './routers/repo.router.js';
 import { repoNeedRouter } from './routers/repoNeed.router.js';
 import { repoRefRouter } from './routers/repoRef.router.js';
@@ -36,6 +37,7 @@ import { settingRouter } from './routers/setting.router.js';
 import { threadRouter } from './routers/thread.router.js';
 import { threadEntryRouter } from './routers/threadEntry.router.js';
 import { threadNudgeRouter } from './routers/threadNudge.router.js';
+import { threadProjectRouter } from './routers/threadProject.router.js';
 import { userRouter } from './routers/user.router.js';
 import { workRequestRouter } from './routers/workRequest.router.js';
 
@@ -60,6 +62,7 @@ export const routers = [
   partProposalRouter,
   projectRouter,
   projectFolderRouter,
+  projectRepoRouter,
   repoRouter,
   repoNeedRouter,
   repoRefRouter,
@@ -76,6 +79,7 @@ export const routers = [
   threadRouter,
   threadEntryRouter,
   threadNudgeRouter,
+  threadProjectRouter,
   userRouter,
   workRequestRouter,
 ] as const satisfies readonly HodorRouter[];
