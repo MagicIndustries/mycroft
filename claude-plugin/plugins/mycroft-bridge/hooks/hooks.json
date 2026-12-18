@@ -99,6 +99,16 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" ToolGate 3590 gate",
+            "timeout": 3600
+          }
+        ]
       }
     ]
   }

@@ -27,6 +27,7 @@ import type {
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { approvalService, summarise } from '../approval/approval.service.js';
+import { riskService } from '../risk/risk.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
 import { handoverService } from '../handover/handover.service.js';
@@ -458,6 +459,28 @@ export const bridgeService = {
         actor,
       );
       return {};
+    }
+    // The same tool call, sent a second time and waited on, for the tools that
+    // can reach outside the session's folder: whether a risk rule covers it and
+    // what the rule's check said. It is recorded as a risk check when a rule
+    // holds it, not as an event: the call itself is already recorded above.
+    if (event === 'ToolGate') {
+      if (!session) return {};
+      const gate = await riskService.gate(
+        session,
+        str(body['tool_name']) ?? '',
+        body['tool_input'],
+        gone,
+      );
+      return gate.decision === 'pass'
+        ? {}
+        : {
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              permissionDecision: gate.decision,
+              permissionDecisionReason: gate.reason,
+            },
+          };
     }
     await sessionEventService.create(
       { session_id: session?.id ?? null, type: `hook.${event}`, payload: body },

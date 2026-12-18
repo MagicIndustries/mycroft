@@ -25,6 +25,8 @@ import { projectRepoRouter } from './routers/projectRepo.router.js';
 import { repoRouter } from './routers/repo.router.js';
 import { repoNeedRouter } from './routers/repoNeed.router.js';
 import { repoRefRouter } from './routers/repoRef.router.js';
+import { riskCheckRouter } from './routers/riskCheck.router.js';
+import { riskRuleRouter } from './routers/riskRule.router.js';
 import { roleRouter } from './routers/role.router.js';
 import { routeDecisionRouter } from './routers/routeDecision.router.js';
 import { secretRouter } from './routers/secret.router.js';
@@ -69,6 +71,8 @@ export const routers = [
   repoRouter,
   repoNeedRouter,
   repoRefRouter,
+  riskCheckRouter,
+  riskRuleRouter,
   roleRouter,
   routeDecisionRouter,
   secretRouter,

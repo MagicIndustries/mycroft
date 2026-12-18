@@ -73,6 +73,14 @@ export const capabilityGrants: CapabilityGrants = {
     'machine:create',
     'machine:update',
     'machine:delete',
+    'risk-rule:read',
+    'risk-rule:create',
+    'risk-rule:update',
+    'risk-rule:delete',
+    'risk-check:read',
+    'risk-check:create',
+    'risk-check:update',
+    'risk-check:delete',
   ],
 };
 

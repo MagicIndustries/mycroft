@@ -182,6 +182,16 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "RiskRule": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "RiskCheck": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {
