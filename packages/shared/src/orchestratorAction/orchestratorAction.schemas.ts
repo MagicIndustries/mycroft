@@ -3,9 +3,9 @@ import {
   OrchestratorActionSchemaBase,
   OrchestratorActionPublicSchemaBase,
   OrchestratorActionCreateSchemaBase,
-  OrchestratorActionUpdateSchemaBase,
   OrchestratorActionQuerySchemaBase,
 } from './orchestratorAction.schemas.base.js';
+import { updateOf } from '../updateOf.js';
 
 // Owned forever — hodor never touches this file. Every import site uses these
 // names, so overriding here wins everywhere (e.g. OrchestratorActionSchemaBase.extend({...})).
@@ -19,7 +19,8 @@ export type OrchestratorActionPublic = z.infer<typeof OrchestratorActionPublicSc
 export const OrchestratorActionCreateSchema = OrchestratorActionCreateSchemaBase;
 export type OrchestratorActionCreate = z.infer<typeof OrchestratorActionCreateSchema>;
 
-export const OrchestratorActionUpdateSchema = OrchestratorActionUpdateSchemaBase;
+// Not the generated base: that one writes defaults over fields a PATCH left out.
+export const OrchestratorActionUpdateSchema = updateOf(OrchestratorActionCreateSchemaBase);
 export type OrchestratorActionUpdate = z.infer<typeof OrchestratorActionUpdateSchema>;
 
 export const OrchestratorActionQuerySchema = OrchestratorActionQuerySchemaBase;

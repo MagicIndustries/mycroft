@@ -6,9 +6,9 @@ import {
   AgentSessionSchemaBase,
   AgentSessionPublicSchemaBase,
   AgentSessionCreateSchemaBase,
-  AgentSessionUpdateSchemaBase,
   AgentSessionQuerySchemaBase,
 } from './agentSession.schemas.base.js';
+import { updateOf } from '../updateOf.js';
 
 // Owned forever — hodor never touches this file. Every import site uses these
 // names, so overriding here wins everywhere (e.g. AgentSessionSchemaBase.extend({...})).
@@ -22,7 +22,8 @@ export type AgentSessionPublic = z.infer<typeof AgentSessionPublicSchema>;
 export const AgentSessionCreateSchema = AgentSessionCreateSchemaBase;
 export type AgentSessionCreate = z.infer<typeof AgentSessionCreateSchema>;
 
-export const AgentSessionUpdateSchema = AgentSessionUpdateSchemaBase;
+// Not the generated base: that one writes defaults over fields a PATCH left out.
+export const AgentSessionUpdateSchema = updateOf(AgentSessionCreateSchemaBase);
 export type AgentSessionUpdate = z.infer<typeof AgentSessionUpdateSchema>;
 
 export const AgentSessionQuerySchema = AgentSessionQuerySchemaBase;
