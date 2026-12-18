@@ -161,6 +161,13 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       needsNote: s.needsNote,
       line: s.note ?? s.task,
       cwd: s.cwd,
+      tokens: {
+        input: s.tokensInput,
+        cacheWrite: s.tokensCacheWrite,
+        cacheRead: s.tokensCacheRead,
+        output: s.tokensOutput,
+        calls: s.modelCalls,
+      },
       // What it said it runs on, when it has said; else what was asked for.
       model: s.modelSeen ?? s.model,
       effort: s.effort,

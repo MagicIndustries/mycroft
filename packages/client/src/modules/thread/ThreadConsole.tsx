@@ -1,3 +1,4 @@
+import { addTokens, NO_TOKENS, tokenLine } from '@app/shared/agentSession/tokenUse.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -623,7 +624,12 @@ function Context({
             </div>
           ) : null}
           <div>
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Sessions</p>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              Sessions
+              {tokenLine(thread.workers.map((w) => w.tokens).reduce(addTokens, NO_TOKENS))
+                ? ` · ${tokenLine(thread.workers.map((w) => w.tokens).reduce(addTokens, NO_TOKENS))}`
+                : ''}
+            </p>
             {thread.workers.length === 0 ? (
               <p className="text-muted-foreground">None yet.</p>
             ) : (
@@ -644,6 +650,11 @@ function Context({
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
+                    {tokenLine(worker.tokens) ? (
+                      <span className="block text-muted-foreground">
+                        {tokenLine(worker.tokens)}
+                      </span>
+                    ) : null}
                     {worker.command ? (
                       <span className="block truncate text-success">› {worker.command}</span>
                     ) : null}

@@ -38,6 +38,14 @@ export const ThreadWorkerSchema = z.object({
   command: z.string().nullable(),
   /** The folder it works in. */
   cwd: z.string(),
+  /** Tokens its model calls have used so far; all zero when it keeps no count. */
+  tokens: z.object({
+    input: z.number().int(),
+    cacheWrite: z.number().int(),
+    cacheRead: z.number().int(),
+    output: z.number().int(),
+    calls: z.number().int(),
+  }),
 });
 export type ThreadWorker = z.infer<typeof ThreadWorkerSchema>;
 
