@@ -14,5 +14,18 @@ export const DecisionViewSchema = DecisionSchema.extend({
 });
 export type DecisionView = z.infer<typeof DecisionViewSchema>;
 
+/** Asking for the decisions and rules already written down in a project's repos to be collected. */
+export const DecisionCollectSchema = z.object({ project_id: z.coerce.number().int() });
+export type DecisionCollect = z.infer<typeof DecisionCollectSchema>;
+
+export const DecisionCollectedSchema = z.object({
+  /** One line for each file that was read, saying what came of it. */
+  files: z.array(z.string()),
+  /** How many were found, and how many of those were new to the register. */
+  found: z.number().int(),
+  added: z.number().int(),
+});
+export type DecisionCollected = z.infer<typeof DecisionCollectedSchema>;
+
 export const DecisionViewsSchema = z.object({ items: z.array(DecisionViewSchema) });
 export type DecisionViews = z.infer<typeof DecisionViewsSchema>;

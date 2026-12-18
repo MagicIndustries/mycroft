@@ -20,6 +20,7 @@ export const DecisionSchemaBase = z.object({
   scopeAsked: z.enum(DECISION_SCOPE).nullable(),
   thread_id: z.number().int().nullable(),
   folder_id: z.number().int().nullable(),
+  collectedAt: z.coerce.date().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

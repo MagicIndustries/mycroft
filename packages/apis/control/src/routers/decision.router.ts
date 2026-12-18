@@ -25,6 +25,13 @@ export const decisionRouter = defineRouter(decisionContract, {
     if (!actorOf(request).can(caps.read)) throw new Forbidden();
     return { status: 200, body: { items: await controller.views() } };
   },
+  collect: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.create)) throw new Forbidden();
+    const result = await controller.collect(body.project_id, actor);
+    if (!result) throw new NotFound('project', body.project_id);
+    return { status: 200, body: result };
+  },
   get: async ({ params, request }) => {
     if (!actorOf(request).can(caps.read)) throw new Forbidden();
     const row = await controller.findById(params.id);
