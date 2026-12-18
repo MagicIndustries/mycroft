@@ -83,6 +83,12 @@ export const harnessService = {
     let messages: ChatMessage[] = [];
     let last = '';
     let failed = false;
+    // Carried on from the session's earlier turns.
+    const used = {
+      input: session.tokensInput,
+      output: session.tokensOutput,
+      calls: session.modelCalls,
+    };
     try {
       await agentSessionService.update(
         session.id,
@@ -114,6 +120,17 @@ export const harnessService = {
           finishReason: answer.finishReason,
           ...answer.usage,
         });
+        // What the model's server says each call used, kept as a running count.
+        used.input += answer.usage.promptTokens ?? 0;
+        used.output += answer.usage.completionTokens ?? 0;
+        used.calls += 1;
+        await agentSessionService
+          .update(
+            session.id,
+            { tokensInput: used.input, tokensOutput: used.output, modelCalls: used.calls },
+            actor,
+          )
+          .catch(() => undefined);
         await say(answer.message);
 
         const calls = answer.message.tool_calls ?? [];

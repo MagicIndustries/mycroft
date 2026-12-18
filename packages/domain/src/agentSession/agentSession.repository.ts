@@ -1,4 +1,4 @@
-import { asc, eq, inArray, max, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, ne } from 'drizzle-orm';
 import { db } from '#db';
 import { agentSessionRepositoryBase as base } from './agentSession.repository.base.js';
 import { agentSession, type AgentSessionRow } from './agentSession.table.js';
@@ -32,6 +32,13 @@ export const agentSessionRepository = {
       .orderBy(asc(agentSession.id));
   },
   /** Every session that has not ended, oldest first. */
+  /** Claude Code sessions that are not archived: the ones that keep a record tokens can be read from. */
+  findCountable(): Promise<AgentSessionRow[]> {
+    return db
+      .select()
+      .from(agentSession)
+      .where(and(eq(agentSession.kind, 'claude_code'), eq(agentSession.archived, false)));
+  },
   findLive(): Promise<AgentSessionRow[]> {
     return db
       .select()

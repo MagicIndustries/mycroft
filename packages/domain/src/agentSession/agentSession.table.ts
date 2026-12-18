@@ -66,6 +66,14 @@ export const agentSession = pgTable('agent_session', {
   // on it. It reads as ended, and is started again where it left off the next
   // time something is sent to it.
   asleep: boolean('asleep').notNull().default(false),
+  // Tokens its model calls have used so far, as the model's provider counts
+  // them, and how many calls that was. Read from the session's own record at
+  // the end of each turn; all zero for a session that keeps none.
+  tokensInput: integer('tokens_input').notNull().default(0),
+  tokensCacheWrite: integer('tokens_cache_write').notNull().default(0),
+  tokensCacheRead: integer('tokens_cache_read').notNull().default(0),
+  tokensOutput: integer('tokens_output').notNull().default(0),
+  modelCalls: integer('model_calls').notNull().default(0),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

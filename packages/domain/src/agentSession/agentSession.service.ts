@@ -41,6 +41,7 @@ export const agentSessionService = {
   },
 
   findLive: () => repo.findLive(),
+  findCountable: () => repo.findCountable(),
   findBoard: () => repo.findBoard(),
   findForThreads: (ids: number[]) => repo.findForThreads(ids),
 
@@ -60,6 +61,11 @@ export const agentSessionService = {
         machine_id: null,
         modelSeen: null,
         asleep: false,
+        tokensInput: 0,
+        tokensCacheWrite: 0,
+        tokensCacheRead: 0,
+        tokensOutput: 0,
+        modelCalls: 0,
         effort: null,
         lastMessage: null,
         awaitingReply: false,

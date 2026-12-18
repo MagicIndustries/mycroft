@@ -1,3 +1,4 @@
+import { readUsage } from '../agentSession/transcriptUsage.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { noteOwn } from '../orchestrator/own.js';
@@ -138,6 +139,27 @@ const sleepHandlers: ((session: Session) => Promise<void>)[] = [];
  * Put this session to sleep if it has finished and nothing holds it for more
  * work. `idleFor` is how long it must have sat finished first.
  */
+/** Read what a session has used so far from its own record, and keep it. Never throws. */
+async function countTokens(id: number, cwd: string, externalId: string, actor: Actor) {
+  try {
+    const use = await readUsage(cwd, externalId);
+    if (use)
+      await agentSessionService.update(
+        id,
+        {
+          tokensInput: use.input,
+          tokensCacheWrite: use.cacheWrite,
+          tokensCacheRead: use.cacheRead,
+          tokensOutput: use.output,
+          modelCalls: use.calls,
+        },
+        actor,
+      );
+  } catch {
+    // The count is a reading, not the work; the next turn reads it again.
+  }
+}
+
 async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
   const session = await agentSessionService.findById(sessionId);
   if (
@@ -500,6 +522,7 @@ export const bridgeService = {
           { ...seen, lastMessage, state: 'idle' },
           actor,
         );
+        void countTokens(session.id, session.cwd, session.externalId, actor);
         await handoverService.turnEnded(session.id, { reply: lastMessage, failed: false }, actor);
         watchIdle(session.id, actor);
         return {};
