@@ -8,7 +8,10 @@
 //   /note text        filed, nothing is started
 //   /later text       queued on the thread, sent on with /go
 //   /go               send the thread's oldest queued line now
-//   /title text       rename the thread
+//   /title text       rename the thread; alone, Mycroft names it again from
+//                     the latest prompts in it, as if it had just split out
+//   /pin  /unpin      keep the thread at the top of the list, or let it go;
+//                     "/pin 2" puts it second among the pinned ones
 //   /project name     say which project the thread works in
 //   /model name       say which model the thread's next session starts on
 //   /split text       a new thread split out of the one in focus, which waits
@@ -32,11 +35,13 @@ export type ParsedLine =
   | { do: 'split'; text: string; to: string | null; relation: ThreadRelation }
   | { do: 'relate'; to: string | null; relation: ThreadRelation }
   | { do: 'done'; to: string | null; anyway: boolean }
-  | { do: 'reopen' | 'go' | 'focus'; to: string | null }
+  | { do: 'reopen' | 'go' | 'focus' | 'retitle' | 'unpin'; to: string | null }
+  /** `at` counts from one; null puts it after the threads already pinned. */
+  | { do: 'pin'; to: string | null; at: number | null }
   | { do: 'error'; message: string };
 
 const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project', 'model']);
-const ALONE = new Set(['done', 'reopen', 'go']);
+const ALONE = new Set(['reopen', 'go', 'unpin']);
 
 export function parseLine(raw: string): ParsedLine {
   let rest = raw.trim();
@@ -51,7 +56,19 @@ export function parseLine(raw: string): ParsedLine {
   const word = command?.[1];
   if (word === 'done')
     return { do: 'done', to, anyway: rest.slice(command?.[0].length).trim() === 'anyway' };
-  if (word && ALONE.has(word)) return { do: word as 'reopen' | 'go', to };
+  if (word && ALONE.has(word)) return { do: word as 'reopen' | 'go' | 'unpin', to };
+  if (word === 'pin') {
+    const place = rest.slice(command?.[0].length).trim();
+    if (place === '') return { do: 'pin', to, at: null };
+    if (!/^[1-9]\d*$/.test(place))
+      return {
+        do: 'error',
+        message: '/pin takes a place in the pinned list, as a number, or nothing.',
+      };
+    return { do: 'pin', to, at: Number(place) };
+  }
+  if (word === 'title' && rest.slice(command?.[0].length).trim() === '')
+    return { do: 'retitle', to };
   if (word === 'split' || word === 'aside') {
     const relation = word === 'split' ? 'blocking' : 'aside';
     const text = rest.slice(command?.[0].length).trim();

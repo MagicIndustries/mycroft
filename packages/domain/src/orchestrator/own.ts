@@ -58,6 +58,7 @@ function ownThreadId(which: OwnThread): Promise<number> {
         {
           title,
           titledByOperator: false,
+          pinOrder: null,
           project_id: null,
           standing: true,
           summary: null,

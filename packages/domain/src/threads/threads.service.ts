@@ -59,6 +59,10 @@ import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
 // figure tuned for threads; older ones need paging, which this does not do yet.
 const RECENT = 200;
 
+// PLACEHOLDER, not measured: how many of a thread's latest prompts are read to
+// name it again. Replace it from whether the names it gives fit.
+const RETITLE_PROMPTS = 3;
+
 // Prompts being handed to a session by this process right now, by entry id.
 // Held here because the hand-over runs in this process: one that was under way
 // when the server stopped is gone, and its entry then shows as not handed over.
@@ -451,6 +455,7 @@ export async function splitOff(
     {
       title: input.title ?? firstTitle(input.prompt ?? input.why),
       titledByOperator: false,
+      pinOrder: null,
       project_id: parent.project_id,
       standing: false,
       summary: null,
@@ -596,6 +601,7 @@ async function startThread(text: string, actor: Actor, model?: string | null): P
     {
       title: firstTitle(text),
       titledByOperator: false,
+      pinOrder: null,
       project_id: null,
       standing: false,
       summary: null,
@@ -622,7 +628,12 @@ async function startThread(text: string, actor: Actor, model?: string | null): P
 export const threadsService = {
   /** Every recent thread as the console lists it. */
   async overview(actor: Actor): Promise<ThreadsOverview> {
-    return { threads: await cards(await threadService.findRecent(RECENT), actor) };
+    const recent = await threadService.findRecent(RECENT);
+    // A pinned thread is always listed, however old it is.
+    const older = (await threadService.findPinned()).filter(
+      (p) => !recent.some((t) => t.id === p.id),
+    );
+    return { threads: await cards([...recent, ...older], actor) };
   },
 
   /**
@@ -721,6 +732,22 @@ export const threadsService = {
   },
 
   /** A line typed at the prompt. The answer says what Mycroft did with it. */
+  /**
+   * Set which threads are pinned to the top of the list, in this order. A
+   * thread left out is no longer pinned.
+   */
+  async arrange(pinned: number[], actor: Actor): Promise<ThreadSaid> {
+    const order = [...new Set(pinned)];
+    const now = await threadService.findPinned();
+    for (const t of now)
+      if (!order.includes(t.id)) await threadService.update(t.id, { pinOrder: null }, actor);
+    for (const [place, id] of order.entries())
+      if (now.find((t) => t.id === id)?.pinOrder !== place)
+        await threadService.update(id, { pinOrder: place }, actor);
+    await threadService.announce(0);
+    return said('changed', null, `${order.length} pinned.`);
+  },
+
   async say(input: ThreadSay, actor: Actor): Promise<ThreadSaid> {
     const line = parseLine(input.text);
     if (line.do === 'error') return said('error', input.thread_id, line.message);
@@ -872,6 +899,44 @@ export const threadsService = {
         target.id,
         `"${target.title}" starts its next session on ${option?.name ?? 'the default model'}. A session already running keeps the model it has.`,
       );
+    }
+
+    if (line.do === 'pin' || line.do === 'unpin') {
+      const pinned = (await threadService.findPinned())
+        .map((t) => t.id)
+        .filter((id) => id !== target.id);
+      if (line.do === 'pin')
+        pinned.splice(line.at === null ? pinned.length : line.at - 1, 0, target.id);
+      await threadsService.arrange(pinned, actor);
+      return said(
+        'changed',
+        target.id,
+        line.do === 'pin'
+          ? `Pinned "${target.title}", ${pinned.indexOf(target.id) + 1} of ${pinned.length}.`
+          : `"${target.title}" is no longer pinned.`,
+      );
+    }
+
+    if (line.do === 'retitle') {
+      const prompts = (await threadEntryService.findForThreads([target.id]))
+        .filter((e) => e.kind === 'prompt')
+        .slice(-RETITLE_PROMPTS);
+      if (prompts.length === 0)
+        return said(
+          'error',
+          target.id,
+          `Nothing has been asked in "${target.title}" to name it from.`,
+        );
+      const answer = await titleThread({
+        text: prompts.map((e) => e.body).join('\n\n'),
+        projects: [],
+        latest: true,
+      });
+      if (!answer.ok) return said('error', target.id, `Could not name it: ${answer.out}`);
+      // Kept as the operator's own choice of name, since they asked for it.
+      await threadService.update(target.id, { title: answer.title, titledByOperator: true }, actor);
+      await touch(target.id, actor);
+      return said('changed', target.id, `Renamed "${target.title}" to "${answer.title}".`);
     }
 
     if (line.do === 'title') {

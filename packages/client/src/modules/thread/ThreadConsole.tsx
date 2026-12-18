@@ -22,6 +22,9 @@ import {
   STATE_LABEL,
   SUGGEST_PAUSE_MS,
   type ListedThread,
+  type ListGroup,
+  GROUP_LABEL,
+  arrangePins,
   caretAtEdge,
   completeName,
   handle,
@@ -213,6 +216,8 @@ const HELP: [string, string][] = [
   ['@name text', 'send to a thread by a word of its title'],
   ['@name', 'focus that thread (Tab completes)'],
   ['/title text', 'rename the thread'],
+  ['/title', 'Mycroft names it again from its latest prompts'],
+  ['/pin  /unpin', 'keep it at the top of the list (or drag it there)'],
   ['/project name', 'say which project it works in'],
   ['/model name', 'the model its next session starts on'],
   ['/split text', 'a new thread this one waits on'],
@@ -233,7 +238,10 @@ function Rail({
   onPick,
   under,
   showDepth,
+  onArrange,
 }: {
+  /** The new pinned list after a drag or a pin button; absent when the operator may not change it. */
+  onArrange?: (pinned: number[]) => void;
   threads: ListedThread[];
   selection: number[];
   now: Date;
@@ -242,7 +250,31 @@ function Rail({
   under: Map<number, Branch[]>;
   showDepth: ThreadDepth;
 }) {
-  let last: ThreadCard['state'] | null = null;
+  let last: ListGroup | null = null;
+  const pinned = threads
+    .filter((r) => r.group === 'pinned' && r.depth === 0)
+    .map((r) => r.thread.id);
+  // The thread being dragged, and the row or strip it is over.
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | 'pin' | null>(null);
+  const drop = (to: Parameters<typeof arrangePins>[2]) => {
+    if (dragged !== null) onArrange?.(arrangePins(pinned, dragged, to));
+    setDragged(null);
+    setOver(null);
+  };
+  const target = (key: number | 'pin', to: Parameters<typeof arrangePins>[2]) =>
+    dragged === null
+      ? {}
+      : {
+          onDragOver: (event: React.DragEvent) => {
+            event.preventDefault();
+            setOver(key);
+          },
+          onDrop: (event: React.DragEvent) => {
+            event.preventDefault();
+            drop(to);
+          },
+        };
   return (
     <nav
       aria-label="Threads"
@@ -253,27 +285,76 @@ function Rail({
           No threads yet. Type what you want done and press Enter.
         </p>
       ) : null}
+      {dragged !== null ? (
+        <p
+          {...target('pin', { pin: true, before: null })}
+          className={cn(
+            'mx-2 mt-2 rounded border border-dashed px-2 py-1.5 text-[11px] text-muted-foreground',
+            over === 'pin' ? 'border-primary text-primary' : '',
+          )}
+        >
+          Drop here to pin it, or on a pinned thread to put it before that one.
+        </p>
+      ) : null}
       <ul>
         {threads.map(({ thread, depth, group }) => {
           const heading = group !== last;
           last = group;
+          const isPinned = group === 'pinned';
+          // A thread listed under another moves with it, so only the top of a tree is dragged.
+          const movable = onArrange !== undefined && depth === 0;
           const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
           const picked = selection.includes(thread.id);
           const busy = thread.workers.filter((w) => w.state === 'working');
           return (
-            <li key={thread.id}>
+            <li
+              key={thread.id}
+              className="group/row relative"
+              {...(depth === 0
+                ? target(thread.id, isPinned ? { pin: true, before: thread.id } : { pin: false })
+                : {})}
+            >
               {heading ? (
                 <p className="px-3 pb-1 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">
-                  {STATE_LABEL[group]}
+                  {GROUP_LABEL[group]}
                 </p>
+              ) : null}
+              {movable ? (
+                <button
+                  type="button"
+                  title={isPinned ? 'Unpin (or type /unpin)' : 'Pin to the top (or type /pin)'}
+                  onClick={() =>
+                    onArrange(
+                      arrangePins(
+                        pinned,
+                        thread.id,
+                        isPinned ? { pin: false } : { pin: true, before: null },
+                      ),
+                    )
+                  }
+                  className="absolute bottom-1 right-1 z-10 rounded bg-card px-1.5 text-[11px] text-muted-foreground opacity-0 hover:text-primary focus:opacity-100 group-hover/row:opacity-100"
+                >
+                  {isPinned ? 'unpin' : 'pin'}
+                </button>
               ) : null}
               <button
                 type="button"
+                draggable={movable}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', String(thread.id));
+                  setDragged(thread.id);
+                }}
+                onDragEnd={() => {
+                  setDragged(null);
+                  setOver(null);
+                }}
                 aria-current={picked}
                 onClick={(event) => onPick(thread.id, event.metaKey || event.ctrlKey)}
                 className={cn(
                   'block w-full border-l-2 px-3 py-1.5 text-left hover:bg-accent/50',
                   picked ? 'border-primary bg-accent' : 'border-transparent',
+                  over === thread.id && dragged !== thread.id ? 'border-t border-t-primary' : '',
                 )}
                 style={depth > 0 ? { paddingLeft: `${0.75 + Math.min(depth, 4)}rem` } : undefined}
               >
@@ -751,6 +832,9 @@ export function ThreadConsole() {
       select([answer.thread_id]);
     }
   };
+  const arrange = threadApi.arrange.useMutation({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...KEY, 'overview'] }),
+  });
   const take = threadApi.takeNudge.useMutation({ onSuccess: answered });
   const drop = threadApi.dropNudge.useMutation({ onSuccess: answered });
 
@@ -852,6 +936,9 @@ export function ThreadConsole() {
       </header>
       <div className="flex min-h-0 flex-1">
         <Rail
+          {...(canSay
+            ? { onArrange: (pinned: number[]) => arrange.mutate({ body: { pinned } }) }
+            : {})}
           under={under}
           showDepth={depth}
           threads={listed}

@@ -31,7 +31,7 @@ describe('a line typed at the prompt', () => {
     });
   });
   it('refuses a command that needs text and has none', () => {
-    expect(parseLine('/title')).toMatchObject({ do: 'error' });
+    expect(parseLine('/project')).toMatchObject({ do: 'error' });
   });
   it('puts an entry back as it was typed', () => {
     expect(asTyped('later', 'x')).toBe('/later x');
@@ -54,5 +54,15 @@ describe('a line typed at the prompt', () => {
   it('closes a thread, regardless when told so', () => {
     expect(parseLine('/done')).toEqual({ do: 'done', to: null, anyway: false });
     expect(parseLine('/done anyway')).toEqual({ do: 'done', to: null, anyway: true });
+  });
+  it('names a thread again from its latest prompts when /title has no text', () => {
+    expect(parseLine('/title')).toEqual({ do: 'retitle', to: null });
+    expect(parseLine('@news /title News feed')).toMatchObject({ do: 'title', text: 'News feed' });
+  });
+  it('pins a thread, at a place when one is given, and lets it go', () => {
+    expect(parseLine('/pin')).toEqual({ do: 'pin', to: null, at: null });
+    expect(parseLine('@news /pin 2')).toEqual({ do: 'pin', to: 'news', at: 2 });
+    expect(parseLine('/pin first')).toMatchObject({ do: 'error' });
+    expect(parseLine('/unpin')).toEqual({ do: 'unpin', to: null });
   });
 });

@@ -27,17 +27,27 @@ export function orderThreads(threads: ThreadCard[]): ThreadCard[] {
   const byState = THREAD_STATE.map((state) =>
     threads.filter((t) => t.state === state).sort((a, b) => at(b) - at(a)),
   );
-  return byState.flatMap((group, i) =>
-    THREAD_STATE[i] === 'done' ? group.slice(0, DONE_SHOWN) : group,
-  );
+  // A pinned thread is listed whatever its state, so it never counts as history.
+  const kept = (group: ThreadCard[]) => {
+    let left = DONE_SHOWN;
+    return group.filter((t) => t.pinOrder != null || left-- > 0);
+  };
+  return byState.flatMap((group, i) => (THREAD_STATE[i] === 'done' ? kept(group) : group));
 }
+
+/** The heading a thread is listed under: pinned, or a state. */
+export type ListGroup = ThreadCard['state'] | 'pinned';
+export const GROUP_LABEL: Record<ListGroup, string> = { ...STATE_LABEL, pinned: 'Pinned' };
 
 export interface ListedThread {
   thread: ThreadCard;
   /** How many splits deep it sits under a thread that is also listed. */
   depth: number;
-  /** The heading it is listed under: the most pressing state in its whole tree. */
-  group: ThreadCard['state'];
+  /**
+   * The heading it is listed under: pinned, when it or the thread it sits
+   * under is; else the most pressing state in its whole tree.
+   */
+  group: ListGroup;
 }
 
 /**
@@ -45,12 +55,17 @@ export interface ListedThread {
  * under it, indented, and a whole tree is placed by the most pressing state
  * anywhere in it, so a split thread that needs the operator lifts its parent
  * up the list with it. A thread whose parent is not listed stands on its own.
+ * Pinned threads come first, in the operator's order, each with what split out
+ * of it; a pinned thread that split out of another is listed up there, not
+ * under its parent.
  */
 export function listThreads(threads: ThreadCard[]): ListedThread[] {
   const shown = orderThreads(threads);
   const ids = new Set(shown.map((t) => t.id));
   const parentOf = (t: ThreadCard) =>
-    t.parent_id != null && t.parent_id !== t.id && ids.has(t.parent_id) ? t.parent_id : null;
+    t.pinOrder == null && t.parent_id != null && t.parent_id !== t.id && ids.has(t.parent_id)
+      ? t.parent_id
+      : null;
   const children = (id: number) => shown.filter((t) => parentOf(t) === id);
   const rank = (t: ThreadCard, seen: Set<number>): number => {
     if (seen.has(t.id)) return THREAD_STATE.length;
@@ -62,13 +77,34 @@ export function listThreads(threads: ThreadCard[]): ListedThread[] {
     .map((t, order) => ({ t, order, rank: rank(t, new Set()) }))
     .sort((a, b) => a.rank - b.rank || a.order - b.order);
   const out: ListedThread[] = [];
-  const walk = (t: ThreadCard, depth: number, group: ThreadCard['state']) => {
+  const walk = (t: ThreadCard, depth: number, group: ListGroup) => {
     if (out.some((row) => row.thread.id === t.id)) return;
     out.push({ thread: t, depth, group });
     for (const child of children(t.id)) walk(child, depth + 1, group);
   };
-  for (const root of roots) walk(root.t, 0, THREAD_STATE[root.rank] ?? root.t.state);
+  const pinned = roots
+    .filter((r) => r.t.pinOrder != null)
+    .sort((a, b) => (a.t.pinOrder ?? 0) - (b.t.pinOrder ?? 0) || a.t.id - b.t.id);
+  for (const root of pinned) walk(root.t, 0, 'pinned');
+  for (const root of roots)
+    if (root.t.pinOrder == null) walk(root.t, 0, THREAD_STATE[root.rank] ?? root.t.state);
   return out;
+}
+
+/**
+ * The pinned threads after one is dragged: put before another pinned thread,
+ * at the end of the pinned ones (`before` null), or let go (`pin` false).
+ */
+export function arrangePins(
+  pinned: number[],
+  moved: number,
+  to: { pin: true; before: number | null } | { pin: false },
+): number[] {
+  const rest = pinned.filter((id) => id !== moved);
+  if (!to.pin) return rest;
+  const at = to.before === null ? -1 : rest.indexOf(to.before);
+  rest.splice(at === -1 ? rest.length : at, 0, moved);
+  return rest;
 }
 
 // PLACEHOLDERS, not measured: how long typing has to pause before what is in

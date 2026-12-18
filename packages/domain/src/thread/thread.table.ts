@@ -39,6 +39,9 @@ export const thread = pgTable('thread', {
   // leaves it to the default.
   model: text('model'),
   owner: varchar('owner', { length: 255 }).$type<ThreadOwner>().notNull().default('operator'),
+  // Where it sits among the threads the operator pinned to the top of the
+  // list, lowest first; null for a thread that is not pinned.
+  pinOrder: integer('pin_order'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

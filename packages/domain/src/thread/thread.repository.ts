@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { db } from '#db';
 import { thread, type ThreadRow } from './thread.table.js';
 import { threadRepositoryBase as base } from './thread.repository.base.js';
@@ -12,6 +12,13 @@ export const threadRepository = {
   /** The newest threads first, up to a limit. */
   findRecent: (limit: number): Promise<ThreadRow[]> =>
     db.select().from(thread).orderBy(desc(thread.id)).limit(limit),
+  /** The threads pinned to the top of the list, in the operator's order. */
+  findPinned: (): Promise<ThreadRow[]> =>
+    db
+      .select()
+      .from(thread)
+      .where(isNotNull(thread.pinOrder))
+      .orderBy(asc(thread.pinOrder), asc(thread.id)),
   /** One of Mycroft's own threads, by its title. */
   async findOwn(title: string): Promise<ThreadRow | undefined> {
     const [row] = await db
