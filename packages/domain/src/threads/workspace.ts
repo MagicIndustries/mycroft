@@ -10,8 +10,9 @@ import { promisify } from 'node:util';
 // Every thread gets a folder of its own under one root that Mycroft owns, and
 // its session is started in that folder. The folder is a plain one, not a
 // repo. A repo the work needs is brought in beside it as a worktree on the
-// thread's own branch, so the operator's checkout and every other thread's are
-// left alone and parallel work cannot collide in a working tree.
+// thread's own branch. The worktree is of Mycroft's own clone of the repo
+// (see ownClone), never of the operator's checkout, so that checkout gains no
+// branches or worktrees and parallel work cannot collide in a working tree.
 //
 // Starting in the plain folder is what settles Claude Code's workspace trust
 // once per machine (tried 2026-12-15, Claude Code 2.1.346). A plain folder is
@@ -29,6 +30,57 @@ const run = promisify(execFile);
 // PLACEHOLDER, not measured: how long a fetch of the repo's remote may take
 // before the worktree is made from what is already here.
 const FETCH_TIMEOUT_MS = 30_000;
+
+// PLACEHOLDER, not measured: how long the first clone of a repo may take.
+const CLONE_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** Where Mycroft keeps its own clone of each repo, apart from the operator's checkouts. */
+export const reposRoot = () => process.env['MYCROFT_REPOS'] || join(homedir(), '.mycroft', 'repos');
+
+/** `owner/name` from a remote's address, or null when it has no such shape. */
+export function remoteSlug(url: string): string | null {
+  const hit = /[:/]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url.trim());
+  return hit ? `${hit[1]}/${hit[2]}` : null;
+}
+
+/**
+ * Mycroft's own clone of the repo an operator's checkout is of, made the first
+ * time it is wanted and fetched each time after. Threads branch from this, so
+ * that their branches and worktrees are never written into the operator's
+ * checkout, which stays as they left it. It is cloned from the checkout's
+ * remote; when the remote cannot be reached, from the checkout itself, which
+ * only reads it. An `error` is git's own words.
+ */
+export async function ownClone(folder: string): Promise<{ path: string } | { error: string }> {
+  const remote = await git(folder, 'remote', 'get-url', 'origin');
+  const path = join(
+    reposRoot(),
+    `${(remote && remoteSlug(remote)) ?? `local/${basename(folder)}`}.git`,
+  );
+  if (!existsSync(path)) {
+    await mkdir(join(path, '..'), { recursive: true });
+    let cloned = false;
+    for (const from of remote ? [remote, folder] : [folder]) {
+      try {
+        await run('git', ['clone', '--bare', from, path], { timeout: CLONE_TIMEOUT_MS });
+        cloned = true;
+        break;
+      } catch (error) {
+        if (from === folder) {
+          const detail = error as { stderr?: string; message?: string };
+          return { error: (detail.stderr || detail.message || String(error)).trim() };
+        }
+      }
+    }
+    if (!cloned) return { error: `could not clone ${basename(folder)}` };
+    // A bare clone keeps no remote-tracking branches unless told to.
+    if (remote) await git(path, 'remote', 'set-url', 'origin', remote);
+    await git(path, 'config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
+  }
+  await git(path, 'fetch', '--quiet', '--prune', 'origin');
+  await git(path, 'remote', 'set-head', 'origin', '--auto');
+  return { path };
+}
 
 export const workspaceRoot = () =>
   process.env['MYCROFT_WORKSPACES'] || join(homedir(), '.mycroft', 'workspaces');
@@ -126,9 +178,11 @@ export async function addRepo(
     const parentBranch =
       theirs && existsSync(theirs) ? await git(theirs, 'rev-parse', '--abbrev-ref', 'HEAD') : null;
     if (parentBranch && parentBranch !== 'HEAD') from = parentBranch;
-    const base = from ?? (await baseOf(folder));
+    const own = await ownClone(folder);
+    if ('error' in own) return own;
+    const base = from ?? (await baseOf(own.path));
     try {
-      await run('git', ['-C', folder, 'worktree', 'add', '-b', branch, tree, base]);
+      await run('git', ['-C', own.path, 'worktree', 'add', '-b', branch, tree, base]);
     } catch (error) {
       const detail = error as { stderr?: string; message?: string };
       return { error: (detail.stderr || detail.message || String(error)).trim() };
@@ -139,7 +193,7 @@ export async function addRepo(
     tree,
     told: [
       `The repo ${name} is in ${tree}, a git worktree made for this thread, on the branch ${on}. Read its CLAUDE.md first if there is one, and follow it for work in that repo.`,
-      `The operator's own checkout of this repo is at ${folder}: do not change anything there.`,
+      `It is a worktree of Mycroft's own clone of the repo, fetched from its remote just now. The operator's own checkout is at ${folder}: do not change anything there, and do not expect work that was never pushed to be here.`,
       'The worktree is a fresh checkout: dependencies are not installed, and files git does not track (such as .env) are not here. Set up what the work needs, and say so plainly if something you need is missing.',
       ...(from
         ? [
