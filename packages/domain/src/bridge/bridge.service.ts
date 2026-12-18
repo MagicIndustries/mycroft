@@ -672,6 +672,9 @@ export const bridgeService = {
     actor: Actor,
     // Where to run it instead of the project's folder: a thread's own folder.
     workdir?: string,
+    // What the router reads to choose a model, when that is not the whole of
+    // what the session is told: a thread's ask, without the brief around it.
+    ask?: string,
   ): Promise<SessionStartResult | { error: string } | null> {
     const project =
       input.project_id === null ? null : await projectService.findById(input.project_id);
@@ -684,14 +687,15 @@ export const bridgeService = {
     let reason: string | null = null;
     let route_id: number | null = null;
     if (input.model === SESSION_MODEL_AUTO) {
-      if (!project) return { error: 'Mycroft cannot choose a model without a project yet.' };
       const route = await routingService.suggest(
-        { body: input.body, project_id: project.id },
+        { body: ask ?? input.body, ...(project ? { project_id: project.id } : {}) },
         actor,
       );
-      if (!route || 'error' in route)
+      if (route && !('error' in route)) ({ model, reason, id: route_id } = route);
+      // A thread's work is not held up by the router: it starts on Claude
+      // Code's own model, and the failure is on record as a route decision.
+      else if (input.thread_id == null)
         return { error: `Mycroft could not choose a model: ${route?.error ?? 'no project'}` };
-      ({ model, reason, id: route_id } = route);
     } else if (input.model !== SESSION_MODEL_DEFAULT) {
       model = input.model;
     }

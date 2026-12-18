@@ -7,6 +7,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { sessionName } from './state.js';
+import { mergeRelayService } from './mergeRelay.service.js';
 import { addRepo, isRepo } from './workspace.js';
 
 // What a thread's session may ask for by tool: the repos and folders this
@@ -27,6 +28,7 @@ async function known() {
   ]);
   const names = new Map(projects.map((p) => [p.id, p.name]));
   return folders.map((f) => ({
+    id: f.id,
     name: basename(f.path),
     path: f.path,
     project_id: f.project_id,
@@ -88,6 +90,7 @@ export const threadReposService = {
     const added = await addRepo(thread.id, slug, hit.path);
     if ('error' in added)
       return { ok: false, text: `Could not make a worktree of ${hit.name}: ${added.error}` };
+    await mergeRelayService.note(thread.id, hit.id, added.tree, added.made).catch(() => undefined);
     // Bringing a repo in is the fact of working in it: the thread is that repo's from now on.
     await projectLinksService
       .add(thread.id, hit.project_id, 'repo', await systemActor())

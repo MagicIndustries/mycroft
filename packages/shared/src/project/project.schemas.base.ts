@@ -12,6 +12,7 @@ export const ProjectSchemaBase = z.object({
   requestsNeedApproval: z.boolean().default(true),
   alertsOnRequests: z.boolean().default(true),
   alertsOnChanges: z.boolean().default(false),
+  keepsCheckoutCurrent: z.boolean().default(true),
   kind: z.enum(PROJECT_KIND).default('repo'),
   parent_id: z.number().int().nullable(),
   aliases: z.string().nullable(),

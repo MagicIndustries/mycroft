@@ -13,6 +13,8 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'close_thread',
   'tell_thread',
   'bring_repo',
+  'relay_merge',
+  'update_checkout',
   'route_model',
   'other',
 ] as const;

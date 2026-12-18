@@ -9,5 +9,9 @@ export const orchestratorActionService = {
   // -- custom domain methods below --
   findLatestForOwnThread: (ownThreadId: number, limit: number) =>
     repo.findLatestForOwnThread(ownThreadId, limit),
+  findOfKindsForThread: (
+    threadId: number,
+    kinds: Parameters<typeof repo.findOfKindsForThread>[1],
+  ) => repo.findOfKindsForThread(threadId, kinds),
   countByThread: (ownThreadIds: number[]) => repo.countByThread(ownThreadIds),
 };

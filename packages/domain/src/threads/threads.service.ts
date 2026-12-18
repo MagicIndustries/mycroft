@@ -1,7 +1,10 @@
 import { hostname } from 'node:os';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
-import { SESSION_MODEL_DEFAULT } from '@app/shared/agentSession/agentSession.constants.js';
+import {
+  SESSION_MODEL_AUTO,
+  SESSION_MODEL_DEFAULT,
+} from '@app/shared/agentSession/agentSession.constants.js';
 import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
 import { asTyped, parseLine } from '@app/shared/thread/line.js';
 import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.constants.js';
@@ -34,6 +37,8 @@ import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
+import { mergeRelayService } from './mergeRelay.service.js';
+import { tellThread } from './tell.js';
 import { titleThread } from './titler.js';
 import { closes, isNo, isYes, readGeneralLine, type GeneralAnswer } from './generalLine.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
@@ -247,22 +252,6 @@ async function handover(thread: ThreadRow, entries: ThreadEntryRow[]): Promise<s
   ];
 }
 
-/** Tell the session working on a thread something, when it has one that is running. */
-async function tellThread(threadId: number, text: string, actor: Actor): Promise<boolean> {
-  const sessions = await agentSessionService.findForThreads([threadId]);
-  const live = [...sessions].reverse().find((s) => s.state !== 'ended' || s.asleep);
-  if (!live) return false;
-  const sent = (await bridgeService.sendFromMycroft(live.id, text, actor)) !== null;
-  void noteOwn({
-    kind: 'tell_thread',
-    thread_id: threadId,
-    session_id: live.id,
-    summary: `Told the session ${live.title}: ${firstTitle(text.replace(/^Mycroft: /, ''))}`,
-    failed: !sent,
-  });
-  return sent;
-}
-
 /**
  * Hand a prompt to the thread's session, starting one when it has none that is
  * still running. What happened is written on the entry; an entry left without
@@ -279,8 +268,17 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
   try {
     const sessions = await agentSessionService.findForThreads([thread.id]);
     const live = [...sessions].reverse().find((s) => s.state !== 'ended' || s.asleep);
+    // News of merges its session slept through goes with the prompt.
+    const untold = await mergeRelayService.takeUntold(thread.id).catch(() => null);
+    const news = untold
+      ? ['', 'Mycroft: while this session was asleep:', ...untold.split('\n').map((l) => `- ${l}`)]
+      : [];
     if (live) {
-      const sent = await bridgeService.sendFromOperator(live.id, entry.body, actor);
+      const sent = await bridgeService.sendFromOperator(
+        live.id,
+        [entry.body, ...news].join('\n'),
+        actor,
+      );
       if (sent) {
         await settle(DELIVERY[sent.how], true, live.id);
         return;
@@ -339,18 +337,25 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
             'The new ask:',
           ]),
       entry.body,
+      ...news,
     ].join('\n');
+    if (folder)
+      await mergeRelayService
+        .note(thread.id, folder.id, join(place.cwd, basename(folder.path)), place.made ?? false)
+        .catch(() => undefined);
     const started = await bridgeService.start(
       {
         project_id: thread.project_id,
         title: name,
         task: thread.title.slice(0, 200),
-        model: thread.model ?? SESSION_MODEL_DEFAULT,
+        // A thread with no model named has one chosen for it by the router.
+        model: thread.model ?? SESSION_MODEL_AUTO,
         body,
         thread_id: thread.id,
       },
       actor,
       place.cwd,
+      entry.body,
     );
     if (!started) await settle('Its project no longer exists. Say /project and a name.', false);
     else if ('error' in started)
@@ -360,7 +365,7 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
       );
     else {
       await settle(
-        `Started the session ${started.title} in ${place.cwd}${folder ? `, with ${basename(folder.path)} brought in` : ', with no repo'}.`,
+        `Started the session ${started.title} in ${place.cwd}${folder ? `, with ${basename(folder.path)} brought in` : ', with no repo'}.${started.reason ? ` The router chose ${started.model}: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
         true,
       );
     }
@@ -587,6 +592,12 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
 // it, which also sends that result to a thread that waited on it. A thread the
 // operator started, split or took from a suggestion is theirs to close, and is
 // never closed here.
+// A session that finished a turn may have committed, merged or pushed: look
+// at where every thread's branch now stands.
+bridgeService.onSleep(async () => {
+  void mergeRelayService.check().catch(() => undefined);
+});
+
 bridgeService.onSleep(async (session) => {
   if (session.thread_id === null) return;
   const thread = await threadService.findById(session.thread_id);
@@ -860,6 +871,19 @@ export const threadsService = {
       if (child.closedAt)
         lifecycle(`split-done-${child.id}`, child.closedAt, `"${child.title}" was closed`);
     }
+    // News of merges Mycroft carried to this thread, and what it did to the
+    // operator's checkout because of it.
+    for (const action of await orchestratorActionService.findOfKindsForThread(threadId, [
+      'relay_merge',
+      'update_checkout',
+    ]))
+      items.push({
+        key: `a${action.id}`,
+        at: action.createdAt,
+        kind: 'mycroft',
+        text: `${action.failed ? 'FAILED: ' : ''}${action.summary}`,
+        who: null,
+      });
     // The operator's own lines are already in the list as entries; a session's
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());
