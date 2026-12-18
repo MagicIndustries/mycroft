@@ -16,6 +16,7 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'relay_merge',
   'update_checkout',
   'conflict',
+  'risk_check',
   'route_model',
   'other',
 ] as const;

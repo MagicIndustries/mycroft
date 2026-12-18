@@ -24,6 +24,8 @@ import { projectRepoCapabilities } from './projectRepo/projectRepo.capabilities.
 import { repoCapabilities } from './repo/repo.capabilities.js';
 import { repoNeedCapabilities } from './repoNeed/repoNeed.capabilities.js';
 import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
+import { riskCheckCapabilities } from './riskCheck/riskCheck.capabilities.js';
+import { riskRuleCapabilities } from './riskRule/riskRule.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabilities.js';
 import { secretCapabilities } from './secret/secret.capabilities.js';
@@ -67,6 +69,8 @@ export const capabilityGroups = [
   repoCapabilities.$group,
   repoNeedCapabilities.$group,
   repoRefCapabilities.$group,
+  riskCheckCapabilities.$group,
+  riskRuleCapabilities.$group,
   roleCapabilities.$group,
   routeDecisionCapabilities.$group,
   secretCapabilities.$group,

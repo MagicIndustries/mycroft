@@ -1,0 +1,350 @@
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createSystemActor, type Actor } from '@hodor/core';
+import type { AgentSession } from '@app/shared/agentSession/agentSession.schemas.js';
+import type { RiskRule } from '@app/shared/riskRule/riskRule.schemas.js';
+import { alerts } from '#providers';
+import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { approvalService, summarise } from '../approval/approval.service.js';
+import { authService } from '../auth/auth.service.js';
+import { connectionService } from '../connection/connection.service.js';
+import { deployTargetService } from '../deployTarget/deployTarget.service.js';
+import { environmentService } from '../environment/environment.service.js';
+import { noteOwn } from '../orchestrator/own.js';
+import { projectService } from '../project/project.service.js';
+import { riskCheckService } from '../riskCheck/riskCheck.service.js';
+import { riskRuleService } from '../riskRule/riskRule.service.js';
+import { threadService } from '../thread/thread.service.js';
+import { threadEntryService } from '../threadEntry/threadEntry.service.js';
+import { actionOf, ruleFor, STARTING_RULES, type Action } from './risk.js';
+import { judgeRisk, reviewAction, suggestRule, type Surroundings } from './riskJudge.js';
+
+// The gate in front of risky actions.
+//
+// Every shell command and every outside tool a session is about to use comes
+// here first (Claude Code's PreToolUse hook; see the plugin's hooks.json).
+// Rules are looked up first, and they are records the operator edits in the
+// admin. An action no rule covers goes ahead untouched and nothing is asked of
+// a model. One a rule covers gets the check the rule names: the operator, an
+// independent agent, a test command, or Mycroft's own judgement of whether it
+// is high risk at all. Every action a rule held is kept as a risk check, with
+// how it ended and who decided.
+//
+// Mycroft learns in one direction only: when the operator allows something, it
+// may propose a narrower exemption. A proposal is a rule with status
+// "proposed" and does nothing until the operator activates it.
+
+const run = promisify(exec);
+
+// PLACEHOLDER, not measured: how long a rule's test command may run.
+const TEST_TIMEOUT_MS = 10 * 60_000;
+// Display lengths: how much of a test's output is kept on a check and told to
+// the session, and how many earlier checks the suggester is shown.
+const OUTPUT_KEPT = 2000;
+const PAST_SHOWN = 30;
+
+/** What the gate says of a tool call: nothing, or that it may or may not run, and why. */
+export type Gate = { decision: 'pass' } | { decision: 'allow' | 'deny'; reason: string };
+
+const NEVER = new Promise<void>(() => undefined);
+
+let system: Actor | null = null;
+async function systemActor(): Promise<Actor> {
+  system ??= createSystemActor((await authService.seedSystem()).user_id);
+  return system;
+}
+
+// The starting rules are made once, the first time the gate is used. After
+// that they are the operator's: one that was retired or deleted is not made
+// again, because the check is only whether any starting rule was ever made.
+let started: Promise<void> | null = null;
+function ensureStarting(): Promise<void> {
+  started ??= (async () => {
+    const actor = await systemActor();
+    const all = await riskRuleService.findAll();
+    if (all.some((rule) => rule.source === 'seed')) return;
+    for (const rule of STARTING_RULES)
+      await riskRuleService.create(
+        { ...rule, project_id: null, testCommand: null, source: 'seed' },
+        actor,
+      );
+  })();
+  started.catch(() => {
+    started = null;
+  });
+  return started;
+}
+
+async function surroundingsOf(session: AgentSession): Promise<Surroundings> {
+  const [project, environments, targets, connections] = await Promise.all([
+    session.project_id === null ? undefined : projectService.findById(session.project_id),
+    environmentService.findAll(),
+    deployTargetService.findAll(),
+    connectionService.findAll(),
+  ]);
+  const envName = new Map(environments.map((e) => [e.id, e.name]));
+  return {
+    project: project?.name ?? null,
+    cwd: session.cwd,
+    environments: [...environments]
+      .sort((a, b) => a.rank - b.rank)
+      .map((e) => ({ name: e.name, needsApproval: e.needsApproval })),
+    targets: targets.map((t) => ({
+      name: t.name,
+      environment: envName.get(t.environment_id) ?? 'unknown',
+      host: ((host) => (typeof host === 'string' && host ? host : null))(
+        (t.settings as Record<string, unknown> | null)?.['host'],
+      ),
+    })),
+    connections: connections
+      .filter((c) => c.project_id === null || c.project_id === session.project_id)
+      .map((c) => ({ name: c.name, command: c.command })),
+  };
+}
+
+/** After the operator allowed something: propose a narrower exemption, when there is one. */
+async function learn(rule: RiskRule, session: AgentSession, allowed: string): Promise<void> {
+  const past = await riskCheckService.findForRule(rule.id, PAST_SHOWN);
+  const suggestion = await suggestRule(
+    {
+      rule: { name: rule.name, pattern: rule.pattern, reason: rule.reason },
+      allowed,
+      past: past
+        .filter((c) => c.verdict === 'allowed' || c.verdict === 'denied')
+        .map((c) => ({ action: c.action, outcome: `${c.verdict} by ${c.decidedBy ?? 'nobody'}` })),
+    },
+    past.filter((c) => c.verdict === 'denied').map((c) => c.action),
+  );
+  if (!suggestion) return;
+  const all = await riskRuleService.findAll();
+  if (all.some((r) => r.pattern === suggestion.pattern)) return;
+  const made = await riskRuleService.create(
+    {
+      name: suggestion.name,
+      category: rule.category,
+      tool: rule.tool,
+      pattern: suggestion.pattern,
+      // The narrowest scope: the project it was seen in. Widening is the operator's.
+      project_id: session.project_id,
+      check: 'none',
+      testCommand: null,
+      rank: rule.rank - 1,
+      status: 'proposed',
+      source: 'mycroft',
+      reason: `Proposed after you allowed "${allowed.slice(0, 200)}" under "${rule.name}". ${suggestion.reason}`,
+    },
+    await systemActor(),
+  );
+  void noteOwn({
+    kind: 'risk_check',
+    thread_id: session.thread_id,
+    session_id: session.id,
+    summary: `Proposed an exemption, "${made.name}", from the rule "${rule.name}": ${suggestion.reason} It does nothing until you activate it under Risk rules.`,
+  });
+  await alerts.send({
+    kind: 'proposal',
+    title: 'Mycroft proposes a risk exemption',
+    body: `${made.name}: ${suggestion.reason}`,
+  });
+}
+
+export const riskService = {
+  ensureStarting,
+
+  /**
+   * Decide whether a session's tool call may run. `gone` resolves when the
+   * session stops waiting. Never throws: a gate that fails says so and refuses,
+   * since the caller cannot tell a failure from "nothing to check".
+   */
+  async gate(
+    session: AgentSession,
+    tool: string,
+    input: unknown,
+    gone: Promise<void> = NEVER,
+  ): Promise<Gate> {
+    const action = actionOf(tool, input, session.project_id);
+    if (!action) return { decision: 'pass' };
+    let rule: RiskRule | undefined;
+    try {
+      await ensureStarting();
+      const rules = await riskRuleService.findAll();
+      const hit = ruleFor(rules, action);
+      rule = hit ? rules.find((r) => r.id === hit.id) : undefined;
+    } catch (error) {
+      return {
+        decision: 'deny',
+        reason: `Mycroft could not look up its risk rules (${error instanceof Error ? error.message : String(error)}), so this was not run. Try again shortly.`,
+      };
+    }
+    if (!rule || rule.check === 'none') return { decision: 'pass' };
+    try {
+      return await check(session, rule, action, tool, input, gone);
+    } catch (error) {
+      return {
+        decision: 'deny',
+        reason: `Mycroft's check of this action under the rule "${rule.name}" failed (${error instanceof Error ? error.message : String(error)}), so it was not run. Try again shortly.`,
+      };
+    }
+  },
+};
+
+async function check(
+  session: AgentSession,
+  rule: RiskRule,
+  action: Action,
+  tool: string,
+  input: unknown,
+  gone: Promise<void>,
+): Promise<Gate> {
+  const actor = await systemActor();
+  const record = await riskCheckService.create(
+    {
+      session_id: session.id,
+      rule_id: rule.id,
+      tool: action.tool,
+      action: action.text,
+      check: rule.check,
+      verdict: 'pending',
+      decidedBy: null,
+      note: null,
+      approval_id: null,
+    },
+    actor,
+  );
+  const asking = summarise(tool, input);
+  const settle = async (
+    verdict: 'allowed' | 'denied' | 'timeout',
+    decidedBy: 'operator' | 'agent' | 'tests' | 'judge' | null,
+    note: string,
+  ) => {
+    await riskCheckService.update(record.id, { verdict, decidedBy, note }, actor);
+    void noteOwn({
+      kind: 'risk_check',
+      thread_id: session.thread_id,
+      session_id: session.id,
+      summary: `${verdict === 'allowed' ? 'Let through' : verdict === 'denied' ? 'Refused' : 'Left unanswered'} under "${rule.name}"${decidedBy ? `, by ${decidedBy === 'operator' ? 'you' : `the ${decidedBy}`}` : ''}: ${asking}. ${note}`,
+      failed: verdict !== 'allowed',
+    });
+  };
+
+  // Why it reached the operator, when something other than the rule sent it there.
+  let why = '';
+
+  if (rule.check === 'judge') {
+    // Looked up before asked: exactly this action, judged not high risk before.
+    const before = await riskCheckService.findJudgedLow(rule.id, action.text);
+    if (before) {
+      await settle(
+        'allowed',
+        'judge',
+        `As judged before (check ${before.id}): ${before.note ?? ''}`,
+      );
+      return { decision: 'pass' };
+    }
+    const verdict = await judgeRisk({
+      rule: { name: rule.name, reason: rule.reason },
+      tool: action.tool,
+      action: action.text,
+      around: await surroundingsOf(session),
+    });
+    if (!verdict.high) {
+      await settle('allowed', 'judge', verdict.reason);
+      return { decision: 'pass' };
+    }
+    why = verdict.reason;
+  }
+
+  if (rule.check === 'agent') {
+    const thread =
+      session.thread_id === null ? null : await threadService.findById(session.thread_id);
+    const entries =
+      session.thread_id === null
+        ? []
+        : await threadEntryService.findForThreads([session.thread_id]);
+    const review = await reviewAction({
+      rule: { name: rule.name, reason: rule.reason },
+      tool: action.tool,
+      action: action.text,
+      thread: thread?.title ?? null,
+      prompts: entries.filter((e) => e.kind === 'prompt').map((e) => e.body),
+      around: await surroundingsOf(session),
+    });
+    if (review.verdict === 'allow') {
+      await settle('allowed', 'agent', review.reason);
+      return { decision: 'pass' };
+    }
+    if (review.verdict === 'deny') {
+      await settle('denied', 'agent', review.reason);
+      return {
+        decision: 'deny',
+        reason: `An independent review under the rule "${rule.name}" refused this: ${review.reason}`,
+      };
+    }
+    why = `The reviewer passed it to you: ${review.reason}`;
+  }
+
+  if (rule.check === 'tests') {
+    if (rule.testCommand?.trim()) {
+      try {
+        await run(rule.testCommand, {
+          cwd: session.cwd,
+          timeout: TEST_TIMEOUT_MS,
+          env: { ...process.env, MYCROFT_ACTION: action.text, MYCROFT_TOOL: action.tool },
+        });
+        await settle('allowed', 'tests', `Passed: ${rule.testCommand}`);
+        return { decision: 'pass' };
+      } catch (error) {
+        const detail = error as { stdout?: string; stderr?: string; message?: string };
+        const out = `${detail.stdout ?? ''}${detail.stderr ?? ''}`.trim() || detail.message || '';
+        await settle('denied', 'tests', `Failed: ${rule.testCommand}\n${out.slice(-OUTPUT_KEPT)}`);
+        return {
+          decision: 'deny',
+          reason: `The check for the rule "${rule.name}" (${rule.testCommand}) failed, so this was not run:\n${out.slice(-OUTPUT_KEPT)}`,
+        };
+      }
+    }
+    why = 'The rule asks for a test command and names none.';
+  }
+
+  // The operator decides. The request is held open the way a permission
+  // request is, and answered from the same place in the console.
+  const note = `High risk (${rule.name}): ${asking}${why ? ` — ${why}` : ''}`;
+  await agentSessionService.update(session.id, { needs: 'permission', needsNote: note }, actor);
+  await alerts.send({
+    kind: 'permission',
+    title: `${session.title} wants to do something high risk`,
+    body: note,
+  });
+  const approval = await approvalService.open({ session_id: session.id, tool, input }, actor);
+  await riskCheckService.update(record.id, { approval_id: approval.id, note: why || null }, actor);
+  const wait = approvalService.wait(approval.id, gone);
+  await agentSessionService.announce(session.id);
+  const outcome = await wait;
+  if (typeof outcome === 'object') {
+    const said = outcome.message ? ` They said: ${outcome.message}` : '';
+    if (outcome.decision === 'allow') {
+      await settle('allowed', 'operator', `${why}${said}`.trim());
+      void learn(rule, session, action.text).catch(() => undefined);
+      return {
+        decision: 'allow',
+        reason: `The operator allowed this under the rule "${rule.name}".`,
+      };
+    }
+    await settle('denied', 'operator', `${why}${said}`.trim());
+    return {
+      decision: 'deny',
+      reason: `The operator refused this (rule "${rule.name}").${said} Do not try another way to do the same thing.`,
+    };
+  }
+  await approvalService.withdraw(approval.id, actor);
+  await agentSessionService.update(session.id, { needs: 'nothing', needsNote: null }, actor);
+  await settle(
+    'timeout',
+    null,
+    outcome === 'gone' ? 'The session stopped waiting.' : 'Nobody answered in time.',
+  );
+  return {
+    decision: 'deny',
+    reason: `This needs the operator's approval (rule "${rule.name}") and nobody answered in time. It was not run. Say so in your reply and stop; do not try another way to do the same thing.`,
+  };
+}

@@ -4,6 +4,8 @@ import {
   Activity,
   Gavel,
   GitMerge,
+  ShieldAlert,
+  ShieldQuestion,
   Rocket,
   Target,
   GitPullRequestArrow,
@@ -46,6 +48,8 @@ import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.
 import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabilities.js';
 import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
 import { decisionCapabilities } from '@app/shared/decision/decision.capabilities.js';
+import { riskCheckCapabilities } from '@app/shared/riskCheck/riskCheck.capabilities.js';
+import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
 import { threadCapabilities } from '@app/shared/thread/thread.capabilities.js';
 import { useAuth } from './auth.js';
@@ -180,6 +184,20 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: GitMerge,
     cap: mergeConflictCapabilities.read,
+  },
+  {
+    to: '/riskRules',
+    label: 'Risk rules',
+    group: 'Console',
+    icon: ShieldAlert,
+    cap: riskRuleCapabilities.read,
+  },
+  {
+    to: '/riskChecks',
+    label: 'Risk checks',
+    group: 'Console',
+    icon: ShieldQuestion,
+    cap: riskCheckCapabilities.read,
   },
   {
     to: '/partProposals',

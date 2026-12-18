@@ -19,6 +19,8 @@ import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.c
 import { projectRepoContract } from '@app/shared/projectRepo/projectRepo.contract.js';
 import { repoContract } from '@app/shared/repo/repo.contract.js';
 import { repoNeedContract } from '@app/shared/repoNeed/repoNeed.contract.js';
+import { riskCheckContract } from '@app/shared/riskCheck/riskCheck.contract.js';
+import { riskRuleContract } from '@app/shared/riskRule/riskRule.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
 import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.contract.js';
 import { secretContract } from '@app/shared/secret/secret.contract.js';
@@ -54,6 +56,8 @@ export const modulesContract = {
   projectRepos: projectRepoContract,
   repos: repoContract,
   repoNeeds: repoNeedContract,
+  riskChecks: riskCheckContract,
+  riskRules: riskRuleContract,
   roles: roleContract,
   routeDecisions: routeDecisionContract,
   secrets: secretContract,

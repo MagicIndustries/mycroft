@@ -19,6 +19,8 @@ import { projectFolderRoutes } from './modules/projectFolder/projectFolder.route
 import { projectRepoRoutes } from './modules/projectRepo/projectRepo.routes.js';
 import { repoRoutes } from './modules/repo/repo.routes.js';
 import { repoNeedRoutes } from './modules/repoNeed/repoNeed.routes.js';
+import { riskCheckRoutes } from './modules/riskCheck/riskCheck.routes.js';
+import { riskRuleRoutes } from './modules/riskRule/riskRule.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
 import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.routes.js';
 import { secretRoutes } from './modules/secret/secret.routes.js';
@@ -54,6 +56,8 @@ export const moduleRoutes = [
   ...projectRepoRoutes,
   ...repoRoutes,
   ...repoNeedRoutes,
+  ...riskCheckRoutes,
+  ...riskRuleRoutes,
   ...roleRoutes,
   ...routeDecisionRoutes,
   ...secretRoutes,

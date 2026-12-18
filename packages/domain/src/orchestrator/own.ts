@@ -20,6 +20,7 @@ export const OWN_THREADS = {
   sessions: 'Running sessions and carrying messages',
   arranging: 'Arranging threads and workspaces',
   models: 'Choosing models',
+  checking: 'Checking risky actions',
   other: 'Other work',
 } as const;
 type OwnThread = keyof typeof OWN_THREADS;
@@ -38,6 +39,7 @@ const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   relay_merge: 'arranging',
   update_checkout: 'arranging',
   conflict: 'arranging',
+  risk_check: 'checking',
   route_model: 'models',
   other: 'other',
 };
