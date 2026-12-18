@@ -1,6 +1,6 @@
 import { connectionsService } from '../connections/connections.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
-import { reportText, setupReport } from '../repoType/setupReport.js';
+import { nodeService } from '../node/node.service.js';
 import type {
   BridgeDecision,
   BridgeDeployAsk,
@@ -48,7 +48,7 @@ export const bridgeController = {
   async repoSetup(from: string) {
     const session = await agentSessionService.resolveLive(from);
     if (!session) return null;
-    return { ok: true, text: reportText(await setupReport(session.cwd), session.cwd) };
+    return { ok: true, text: await nodeService.setupFor(session.cwd) };
   },
   connections: (from: string) => connectionsService.list(from),
   reposList: (from: string) => threadReposService.list(from),

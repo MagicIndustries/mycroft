@@ -34,7 +34,7 @@ export const machineRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(machine[query.sortBy]) : desc(machine[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${machine.name}) like ${match}`, sql`lower(${machine.hostname}) like ${match}`)
+      ? or(sql`lower(${machine.name}) like ${match}`, sql`lower(${machine.hostname}) like ${match}`, sql`lower(${machine.platform}) like ${match}`, sql`lower(${machine.reposRoot}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(machine).where(listWhere)

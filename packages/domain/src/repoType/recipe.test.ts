@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lookFor, meets, shortfalls, type Runner } from './machineTools.js';
+import { elsewhere, lookFor, meets, shortfalls, type Runner } from './machineTools.js';
+import { needsOf } from './setupReport.js';
 import { packageManager, recipeFor } from './recipe.js';
 import type { FolderProbe } from './repoType.js';
 
@@ -89,6 +90,41 @@ describe('what a machine has', () => {
       false,
     );
     expect(meets({ tool: 'rust', why: '' }, null)).toBe(false);
+  });
+
+  it('takes a bare version as that major only, and a range as that major or later', () => {
+    expect(meets({ tool: 'node', version: '22', why: '' }, '26.15.0')).toBe(false);
+    expect(meets({ tool: 'node', version: '22.12.0', why: '' }, '22.24.0')).toBe(true);
+    expect(meets({ tool: 'node', version: '>=22', why: '' }, '26.15.0')).toBe(true);
+    expect(meets({ tool: 'java', version: '17', why: '' }, '26.0.2')).toBe(false);
+  });
+
+  it('finds a wanted major in a versioned Homebrew keg', async () => {
+    const kegs: Runner = async (command) =>
+      command === '/opt/homebrew/opt/node@22/bin/node' ? 'v22.24.0' : null;
+    expect(await elsewhere({ tool: 'node', version: '22', why: '' }, kegs)).toEqual({
+      bin: '/opt/homebrew/opt/node@22/bin',
+      version: '22.24.0',
+    });
+    expect(await elsewhere({ tool: 'node', version: '20', why: '' }, kegs)).toBeNull();
+    expect(await elsewhere({ tool: 'uv', version: '1', why: '' }, kegs)).toBeNull();
+  });
+
+  it('lets a declared need replace the one the files give for the same tool', () => {
+    const recipe = {
+      types: [],
+      steps: [],
+      checks: [],
+      notes: [],
+      needs: [
+        { tool: 'node' as const, version: '>=22', why: 'files' },
+        { tool: 'pnpm' as const, why: 'files' },
+      ],
+    };
+    expect(needsOf(recipe, [{ tool: 'node', version: '22', why: 'declared' }])).toEqual([
+      { tool: 'node', version: '22', why: 'declared' },
+      { tool: 'pnpm', why: 'files' },
+    ]);
   });
 
   it('lists the needs that are not met', async () => {

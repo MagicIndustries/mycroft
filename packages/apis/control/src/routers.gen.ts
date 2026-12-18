@@ -12,6 +12,7 @@ import { deploymentRouter } from './routers/deployment.router.js';
 import { environmentRouter } from './routers/environment.router.js';
 import { instructionPartRouter } from './routers/instructionPart.router.js';
 import { instructionPartVersionRouter } from './routers/instructionPartVersion.router.js';
+import { machineRouter } from './routers/machine.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
 import { orchestratorActionRouter } from './routers/orchestratorAction.router.js';
 import { organisationRouter } from './routers/organisation.router.js';
@@ -19,6 +20,8 @@ import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { partProposalRouter } from './routers/partProposal.router.js';
 import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
+import { repoRouter } from './routers/repo.router.js';
+import { repoNeedRouter } from './routers/repoNeed.router.js';
 import { repoRefRouter } from './routers/repoRef.router.js';
 import { roleRouter } from './routers/role.router.js';
 import { routeDecisionRouter } from './routers/routeDecision.router.js';
@@ -49,6 +52,7 @@ export const routers = [
   environmentRouter,
   instructionPartRouter,
   instructionPartVersionRouter,
+  machineRouter,
   modelOptionRouter,
   orchestratorActionRouter,
   organisationRouter,
@@ -56,6 +60,8 @@ export const routers = [
   partProposalRouter,
   projectRouter,
   projectFolderRouter,
+  repoRouter,
+  repoNeedRouter,
   repoRefRouter,
   roleRouter,
   routeDecisionRouter,

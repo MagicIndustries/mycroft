@@ -148,6 +148,20 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "Repo": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "RepoNeed": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "Machine": {
+      "api": "control",
+      "audit": "full"
     }
   },
   "apis": {

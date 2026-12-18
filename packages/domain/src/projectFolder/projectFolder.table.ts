@@ -2,6 +2,7 @@ import { pgTable, bigint, integer, text } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { machine } from '../machine/machine.table.js';
 import { project } from '../project/project.table.js';
+import { repo } from '../repo/repo.table.js';
 import { user } from '../user/user.table.js';
 
 export const projectFolder = pgTable('project_folder', {
@@ -12,6 +13,8 @@ export const projectFolder = pgTable('project_folder', {
   path: text('path').notNull(),
   label: text('label'),
   machine_id: integer('machine_id').references(() => machine.id, { onDelete: 'restrict' }),
+  // The repo this folder is a checkout of; null for a plain folder.
+  repo_id: integer('repo_id').references(() => repo.id, { onDelete: 'restrict' }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

@@ -15,6 +15,8 @@ import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.j
 import { partProposalContract } from '@app/shared/partProposal/partProposal.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
+import { repoContract } from '@app/shared/repo/repo.contract.js';
+import { repoNeedContract } from '@app/shared/repoNeed/repoNeed.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
 import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.contract.js';
 import { secretContract } from '@app/shared/secret/secret.contract.js';
@@ -44,6 +46,8 @@ export const modulesContract = {
   partProposals: partProposalContract,
   projects: projectContract,
   projectFolders: projectFolderContract,
+  repos: repoContract,
+  repoNeeds: repoNeedContract,
   roles: roleContract,
   routeDecisions: routeDecisionContract,
   secrets: secretContract,

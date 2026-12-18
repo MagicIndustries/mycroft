@@ -45,6 +45,18 @@ export const capabilityGrants: CapabilityGrants = {
     'orchestrator-action:create',
     'orchestrator-action:update',
     'orchestrator-action:delete',
+    'repo:read',
+    'repo:create',
+    'repo:update',
+    'repo:delete',
+    'repo-need:read',
+    'repo-need:create',
+    'repo-need:update',
+    'repo-need:delete',
+    'machine:read',
+    'machine:create',
+    'machine:update',
+    'machine:delete',
   ],
 };
 
