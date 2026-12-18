@@ -38,6 +38,7 @@ import { threadRouter } from './routers/thread.router.js';
 import { threadEntryRouter } from './routers/threadEntry.router.js';
 import { threadNudgeRouter } from './routers/threadNudge.router.js';
 import { threadProjectRouter } from './routers/threadProject.router.js';
+import { threadWorktreeRouter } from './routers/threadWorktree.router.js';
 import { userRouter } from './routers/user.router.js';
 import { workRequestRouter } from './routers/workRequest.router.js';
 
@@ -80,6 +81,7 @@ export const routers = [
   threadEntryRouter,
   threadNudgeRouter,
   threadProjectRouter,
+  threadWorktreeRouter,
   userRouter,
   workRequestRouter,
 ] as const satisfies readonly HodorRouter[];

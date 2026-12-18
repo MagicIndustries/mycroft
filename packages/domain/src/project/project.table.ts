@@ -34,6 +34,10 @@ export const project = pgTable('project', {
   // Whether the operator is told when this project's repo gains commits on its
   // main branch or a new tag (see repoChanges/).
   alertsOnChanges: boolean('alerts_on_changes').notNull().default(false),
+  // Whether the operator's own checkout of this project's repo is brought up
+  // to date (fast-forward only) when a thread's work lands on its default
+  // branch. Nothing else is ever done to that checkout.
+  keepsCheckoutCurrent: boolean('keeps_checkout_current').notNull().default(true),
   kind: varchar('kind', { length: 255 }).$type<ProjectKind>().notNull().default('repo'),
   // The project this one is part of, when it is: an initiative inside a
   // longer-running one. A thread of this project is also a thread of that one.

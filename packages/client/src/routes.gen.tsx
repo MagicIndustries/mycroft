@@ -28,6 +28,7 @@ import { threadRoutes } from './modules/thread/thread.routes.js';
 import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
 import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
 import { threadProjectRoutes } from './modules/threadProject/threadProject.routes.js';
+import { threadWorktreeRoutes } from './modules/threadWorktree/threadWorktree.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
@@ -61,6 +62,7 @@ export const moduleRoutes = [
   ...threadEntryRoutes,
   ...threadNudgeRoutes,
   ...threadProjectRoutes,
+  ...threadWorktreeRoutes,
   ...userRoutes,
   ...workRequestRoutes,
 ];

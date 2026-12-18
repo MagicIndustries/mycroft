@@ -28,6 +28,7 @@ import { threadContract } from '@app/shared/thread/thread.contract.js';
 import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
 import { threadNudgeContract } from '@app/shared/threadNudge/threadNudge.contract.js';
 import { threadProjectContract } from '@app/shared/threadProject/threadProject.contract.js';
+import { threadWorktreeContract } from '@app/shared/threadWorktree/threadWorktree.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
 import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
@@ -61,6 +62,7 @@ export const modulesContract = {
   threadEntries: threadEntryContract,
   threadNudges: threadNudgeContract,
   threadProjects: threadProjectContract,
+  threadWorktrees: threadWorktreeContract,
   users: userContract,
   workRequests: workRequestContract,
 } as const;

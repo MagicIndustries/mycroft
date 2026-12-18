@@ -43,6 +43,8 @@ const HELP = {
   alertsOnRequests: 'Tell you when work is asked of this project, and when it ends.',
   alertsOnChanges:
     'Tell you when this project’s repo gains commits on its main branch or a new tag.',
+  keepsCheckoutCurrent:
+    'When a thread’s work lands on the repo’s default branch, bring your own checkout up to date. Fast-forward only: it never merges, and it stops if your files are in the way.',
 };
 
 export function ProjectForm() {

@@ -33,6 +33,19 @@ export const orchestratorActionRepository = {
       .where(inArray(orchestratorAction.ownThread_id, ownThreadIds))
       .groupBy(orchestratorAction.ownThread_id, orchestratorAction.thread_id);
   },
+  /** What Mycroft did for one operator's thread, of these kinds, oldest first. */
+  findOfKindsForThread(
+    threadId: number,
+    kinds: OrchestratorActionRow['kind'][],
+  ): Promise<OrchestratorActionRow[]> {
+    return db
+      .select()
+      .from(orchestratorAction)
+      .where(
+        and(eq(orchestratorAction.thread_id, threadId), inArray(orchestratorAction.kind, kinds)),
+      )
+      .orderBy(orchestratorAction.id);
+  },
   /** Whether anything was done for these operator's threads; used before one is removed. */
   findForThreads(threadIds: number[]): Promise<OrchestratorActionRow[]> {
     if (threadIds.length === 0) return Promise.resolve([]);

@@ -90,9 +90,11 @@ export interface Workspace {
   cwd: string;
   /** What the session is told about where it is. */
   brief: string;
+  /** Whether the repo's worktree was made by this call, not found already there. */
+  made?: boolean;
 }
 
-async function git(repo: string, ...args: string[]): Promise<string | null> {
+export async function git(repo: string, ...args: string[]): Promise<string | null> {
   try {
     const { stdout } = await run('git', ['-C', repo, ...args], { timeout: FETCH_TIMEOUT_MS });
     return stdout.trim();
@@ -102,7 +104,7 @@ async function git(repo: string, ...args: string[]): Promise<string | null> {
 }
 
 /** The commit a thread's branch starts from: the remote's default branch, else what is checked out. */
-async function baseOf(repo: string): Promise<string> {
+export async function baseOf(repo: string): Promise<string> {
   await git(repo, 'fetch', '--quiet', 'origin');
   const head = await git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
   if (head) return head;
@@ -146,7 +148,7 @@ export async function prepareWorkspace(
 
   const added = await addRepo(threadId, slug, folder, waitedOnBy);
   if ('error' in added) return added;
-  return { cwd, brief: [home, ...added.told, MORE_REPOS].join('\n') };
+  return { cwd, brief: [home, ...added.told, MORE_REPOS].join('\n'), made: added.made };
 }
 
 const MORE_REPOS =
@@ -166,14 +168,15 @@ export async function addRepo(
    * on. A thread nothing waits on starts from the repo's default branch.
    */
   waitedOnBy: number | null = null,
-): Promise<{ tree: string; told: string[] } | { error: string }> {
+): Promise<{ tree: string; told: string[]; made: boolean } | { error: string }> {
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
   const name = basename(folder);
   const tree = join(cwd, name);
   const branch = branchName(threadId, slug);
   let from: string | null = null;
-  if (!existsSync(tree)) {
+  const made = !existsSync(tree);
+  if (made) {
     const theirs = waitedOnBy === null ? null : join(workspaceRoot(), `t${waitedOnBy}`, name);
     const parentBranch =
       theirs && existsSync(theirs) ? await git(theirs, 'rev-parse', '--abbrev-ref', 'HEAD') : null;
@@ -191,6 +194,7 @@ export async function addRepo(
   const on = (await git(tree, 'rev-parse', '--abbrev-ref', 'HEAD')) ?? branch;
   return {
     tree,
+    made,
     told: [
       `The repo ${name} is in ${tree}, a git worktree made for this thread, on the branch ${on}. Read its CLAUDE.md first if there is one, and follow it for work in that repo.`,
       `It is a worktree of Mycroft's own clone of the repo, fetched from its remote just now. The operator's own checkout is at ${folder}: do not change anything there, and do not expect work that was never pushed to be here.`,
