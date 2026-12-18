@@ -25,6 +25,7 @@ import {
   type ListGroup,
   GROUP_LABEL,
   arrangePins,
+  needsYou,
   caretAtEdge,
   completeName,
   handle,
@@ -225,6 +226,7 @@ const HELP: [string, string][] = [
   ['Tab', 'take a suggested split or rename (Esc leaves it)'],
   ['/done  /reopen', 'close the thread, or open it again'],
   ['Alt ↑ ↓', 'move through the threads'],
+  ['Alt N', 'go to the thread that has waited on you longest'],
   ['Alt Shift ↑ ↓', 'open another thread beside this one'],
   ['Esc', 'back to the general line'],
   ['↑ ↓', 'earlier lines typed here'],
@@ -849,6 +851,15 @@ export function ThreadConsole() {
       submit();
       return;
     }
+    // By the key's place on the keyboard: on a Mac, Alt N types a mark, not an n.
+    if (event.altKey && event.code === 'KeyN') {
+      const first = needsYou(threads)[0];
+      if (first) {
+        event.preventDefault();
+        select([first.thread.id]);
+      }
+      return;
+    }
     if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
       const next = step(
@@ -897,6 +908,7 @@ export function ThreadConsole() {
     }
   };
 
+  const waits = needsYou(threads);
   const waiting = threads.filter((t) => t.state === 'needs_you').length;
   const running = threads.filter((t) => t.state === 'running').length;
   const aim =
@@ -934,6 +946,33 @@ export function ThreadConsole() {
           </Link>
         </span>
       </header>
+      {waits.length > 0 ? (
+        <nav
+          aria-label="Needs you"
+          className="flex items-baseline gap-2 overflow-x-auto border-b bg-card px-4 py-1 text-xs"
+        >
+          <span className="shrink-0 text-warning">Needs you</span>
+          {waits.map(({ thread, reason, since }) => (
+            <button
+              key={thread.id}
+              type="button"
+              onClick={() => select([thread.id])}
+              title={reason}
+              className={cn(
+                'flex max-w-md shrink-0 items-baseline gap-2 rounded border px-2 py-0.5 text-left hover:border-warning',
+                selection.includes(thread.id) ? 'border-warning' : 'border-border',
+              )}
+            >
+              <span className="shrink-0 font-semibold">{thread.title}</span>
+              <span className="min-w-0 truncate text-muted-foreground">{reason}</span>
+              <span className="shrink-0 text-muted-foreground">{elapsed(since, now)}</span>
+            </button>
+          ))}
+          <span className="ml-auto shrink-0 text-muted-foreground">
+            Alt N goes to the longest wait
+          </span>
+        </nav>
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <Rail
           {...(canSay

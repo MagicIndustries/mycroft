@@ -35,6 +35,7 @@ import { orchestratorActionService } from '../orchestratorAction/orchestratorAct
 import { noteOwn, own } from '../orchestrator/own.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
 import { titleThread } from './titler.js';
+import { closes, isNo, isYes, readGeneralLine, type GeneralAnswer } from './generalLine.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
 
 // Threads: the unit the operator works in.
@@ -62,6 +63,16 @@ const RECENT = 200;
 // PLACEHOLDER, not measured: how many of a thread's latest prompts are read to
 // name it again. Replace it from whether the names it gives fit.
 const RETITLE_PROMPTS = 3;
+
+// PLACEHOLDER, not measured: how many earlier lines on the general line Mycroft
+// is shown when it reads a new one, so "that thread" and "try again" can be
+// understood. Replace it from how often it has to ask which thread is meant.
+const GENERAL_EARLIER = 6;
+
+// Lines Mycroft worked out from something typed to it that would close a
+// thread, kept until the operator's next line there: a yes lets them go ahead,
+// anything else drops them. Held in this process only, by operator.
+const held = new Map<number, string[]>();
 
 // Prompts being handed to a session by this process right now, by entry id.
 // Held here because the hand-over runs in this process: one that was under way
@@ -596,7 +607,17 @@ bridgeService.onSleep(async (session) => {
   });
 });
 
-async function startThread(text: string, actor: Actor, model?: string | null): Promise<ThreadSaid> {
+/**
+ * Start a thread from a prompt. `typed` is the line as it already stands on
+ * the general line, when Mycroft read it there first: it is moved into the new
+ * thread, so it is not listed twice.
+ */
+async function startThread(
+  text: string,
+  actor: Actor,
+  model?: string | null,
+  typed?: ThreadEntryRow,
+): Promise<ThreadSaid> {
   const thread = await threadService.create(
     {
       title: firstTitle(text),
@@ -616,13 +637,140 @@ async function startThread(text: string, actor: Actor, model?: string | null): P
     },
     actor,
   );
-  const entry = await addEntry(thread.id, 'prompt', text, true, actor);
+  const moved = typed
+    ? await threadEntryService.update(typed.id, { thread_id: thread.id }, actor)
+    : undefined;
+  if (moved) await threadService.announce(0);
+  const entry = moved ?? (await addEntry(thread.id, 'prompt', text, true, actor));
   void open(thread, entry, actor);
   return said(
     'started',
     thread.id,
     `New thread: "${thread.title}". Naming it and finding its project.`,
   );
+}
+
+async function finish(entry: ThreadEntryRow, outcome: string, actor: Actor): Promise<void> {
+  await threadEntryService.update(entry.id, { doneAt: new Date(), outcome }, actor);
+  await threadService.announce(0);
+}
+
+/**
+ * A line typed with no thread in focus is said to Mycroft. It is kept at once
+ * and read in the background, so the prompt is free for the next line; what
+ * came of it appears under it on the general line.
+ */
+async function hearGeneral(text: string, actor: Actor, model?: string | null): Promise<ThreadSaid> {
+  const waiting = held.get(actor.id);
+  held.delete(actor.id);
+  const entry = await addEntry(null, 'prompt', text, true, actor);
+  if (waiting && isYes(text)) {
+    const told: string[] = [];
+    for (const line of waiting)
+      told.push((await threadsService.say({ text: line, thread_id: null }, actor)).message);
+    await finish(entry, told.join(' '), actor);
+    return said('changed', null, told.join(' '));
+  }
+  if (waiting && isNo(text)) {
+    await finish(entry, 'Left open.', actor);
+    return said('changed', null, 'Left open.');
+  }
+  void answerGeneral(entry, text, actor, model);
+  return said('heard', null, 'Mycroft is reading it.');
+}
+
+async function answerGeneral(
+  entry: ThreadEntryRow,
+  text: string,
+  actor: Actor,
+  model?: string | null,
+): Promise<void> {
+  let answer: GeneralAnswer = { kind: 'work' };
+  try {
+    const listed = (await threadsService.overview(actor)).threads.filter(
+      (t) => t.owner !== 'mycroft',
+    );
+    const earlier = (await threadEntryService.findGeneral(RECENT))
+      .filter((e) => e.id !== entry.id)
+      .slice(-GENERAL_EARLIER)
+      .map((e) => ({
+        said: e.body,
+        came: e.outcome ?? (e.thread_id === null ? null : `It went to thread ${e.thread_id}.`),
+      }));
+    const read = await own(
+      {
+        kind: 'answer_line',
+        doing: 'Reading a line typed to Mycroft',
+        detail: { line: text.slice(0, 300) },
+      },
+      () =>
+        readGeneralLine({
+          text,
+          earlier,
+          threads: listed.map((t) => ({
+            id: t.id,
+            title: t.title,
+            state: t.state,
+            pinned: t.pinOrder != null,
+            parent: t.parent_id,
+            project: t.project,
+            now: t.needs[0]?.reason ?? t.workers.find((w) => w.state === 'working')?.line ?? null,
+          })),
+        }),
+      (r) =>
+        r.ok
+          ? {
+              summary: `Read "${firstTitle(text)}" as ${r.answer.kind === 'work' ? 'new work' : r.answer.kind === 'console' ? 'an instruction about threads' : `a ${r.answer.kind}`}`,
+              detail: { answer: r.answer },
+            }
+          : {
+              summary: `Could not read a line typed to it, so started a thread: ${r.out}`,
+              failed: true,
+            },
+    );
+    if (read.ok) answer = read.answer;
+  } catch {
+    // Not being able to read it must not lose it: it becomes a thread.
+  }
+  try {
+    if (answer.kind === 'work') {
+      await startThread(text, actor, model, entry);
+      return;
+    }
+    if (answer.kind === 'note') {
+      await threadEntryService.update(
+        entry.id,
+        { kind: 'note', outcome: 'Kept as a note. Nothing was started.' },
+        actor,
+      );
+      await threadService.announce(0);
+      return;
+    }
+    if (answer.kind === 'question') return await finish(entry, answer.reply, actor);
+    const told: string[] = [];
+    for (const line of answer.lines.filter((l) => !closes(l)))
+      told.push((await threadsService.say({ text: line, thread_id: null }, actor)).message);
+    const closing = answer.lines.filter(closes);
+    if (closing.length > 0) {
+      held.set(actor.id, closing);
+      const ids = closing.map((l) => Number(/^@(\d+)/.exec(l)?.[1]));
+      const titles = (await Promise.all(ids.map((id) => threadService.findById(id))))
+        .map((t) => (t ? `"${t.title}"` : null))
+        .filter(Boolean);
+      told.push(
+        `Say yes to close ${titles.join(', ')}; anything else leaves ${titles.length === 1 ? 'it' : 'them'} open.`,
+      );
+    }
+    // When all it worked out was a close, its own "closing it" would be untrue: nothing is closed yet.
+    const reply = closing.length === answer.lines.length ? '' : answer.reply;
+    await finish(entry, [reply, ...told].filter(Boolean).join(' '), actor);
+  } catch (error) {
+    await finish(
+      entry,
+      `Mycroft could not act on this: ${error instanceof Error ? error.message : String(error)}`,
+      actor,
+    );
+  }
 }
 
 export const threadsService = {
@@ -788,7 +936,11 @@ export const threadsService = {
         : said('error', null, 'Name a thread to focus on.');
 
     if (line.do === 'prompt') {
-      if (!target || line.fresh) return startThread(line.text, actor, input.model);
+      // /new, or a slash command meant for a session, starts a thread at once.
+      // Anything else typed with no thread in focus is said to Mycroft.
+      if (line.fresh || (!target && line.text.startsWith('/')))
+        return startThread(line.text, actor, input.model);
+      if (!target) return hearGeneral(line.text, actor, input.model);
       if (target.closedAt)
         return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
       // A suggestion to split that was showing as this was sent was not taken.

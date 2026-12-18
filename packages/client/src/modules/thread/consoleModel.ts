@@ -35,6 +35,27 @@ export function orderThreads(threads: ThreadCard[]): ThreadCard[] {
   return byState.flatMap((group, i) => (THREAD_STATE[i] === 'done' ? kept(group) : group));
 }
 
+export interface Waiting {
+  thread: ThreadCard;
+  /** Why it waits on the operator, in words. */
+  reason: string;
+  since: Date;
+}
+
+/**
+ * What waits on the operator, across every thread, longest wait first: one
+ * line per thread, for its need that has waited longest.
+ */
+export function needsYou(threads: ThreadCard[]): Waiting[] {
+  const at = (d: Date) => new Date(d).getTime();
+  return threads
+    .flatMap((thread) => {
+      const [first] = [...thread.needs].sort((a, b) => at(a.since) - at(b.since));
+      return first ? [{ thread, reason: first.detail ?? first.reason, since: first.since }] : [];
+    })
+    .sort((a, b) => at(a.since) - at(b.since));
+}
+
 /** The heading a thread is listed under: pinned, or a state. */
 export type ListGroup = ThreadCard['state'] | 'pinned';
 export const GROUP_LABEL: Record<ListGroup, string> = { ...STATE_LABEL, pinned: 'Pinned' };
