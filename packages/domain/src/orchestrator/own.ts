@@ -27,6 +27,7 @@ type OwnThread = keyof typeof OWN_THREADS;
 const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   check_draft: 'watching',
   title_thread: 'watching',
+  answer_line: 'watching',
   start_session: 'sessions',
   close_session: 'sessions',
   deliver_message: 'sessions',

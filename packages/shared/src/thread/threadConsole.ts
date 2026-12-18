@@ -233,6 +233,8 @@ export const THREAD_SAID = [
   'sent',
   'noted',
   'queued',
+  // A line typed to Mycroft itself, which it is still reading.
+  'heard',
   'changed',
   'focus',
   'error',

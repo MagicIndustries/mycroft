@@ -4,6 +4,7 @@
 
 export const ORCHESTRATOR_ACTION_KIND = [
   'title_thread',
+  'answer_line',
   'check_draft',
   'start_session',
   'close_session',

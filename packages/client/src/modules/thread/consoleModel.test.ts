@@ -5,6 +5,7 @@ import {
   caretAtEdge,
   completeName,
   listThreads,
+  needsYou,
   orderThreads,
   step,
   targetOf,
@@ -54,6 +55,31 @@ describe('the console', () => {
       [5, 1, 'pinned'],
       [3, 0, 'needs_you'],
       [2, 0, 'running'],
+    ]);
+  });
+  it('lists what waits on the operator, longest wait first, one line per thread', () => {
+    const need = (reason: string, since: string) => ({
+      reason,
+      detail: null,
+      since: new Date(since),
+    });
+    const waiting = [
+      {
+        ...card(1, 'Catalogue upkeep', 'needs_you', '2026-12-10'),
+        needs: [need('Asked you a question', '2026-12-14')],
+      },
+      { ...card(2, 'News in the app', 'running', '2026-12-14'), needs: [] },
+      {
+        ...card(3, 'Deploy the hub', 'needs_you', '2026-12-12'),
+        needs: [
+          need('Its last turn failed', '2026-12-13'),
+          need('Blocked until you allow something', '2026-12-11'),
+        ],
+      },
+    ] as unknown as ThreadCard[];
+    expect(needsYou(waiting).map((w) => [w.thread.id, w.reason])).toEqual([
+      [3, 'Blocked until you allow something'],
+      [1, 'Asked you a question'],
     ]);
   });
   it('moves a dragged thread among the pinned ones, or lets it go', () => {
