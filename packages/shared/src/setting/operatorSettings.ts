@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { THREAD_GROUPING } from '../thread/headline.js';
 import { THREAD_DEPTH } from '../thread/threadConsole.js';
 
 // One person's settings for the console, kept in the settings store under the
@@ -12,6 +13,7 @@ export const OPERATOR_SETTING_KEYS = {
   density: 'board.density',
   showMycroftThreads: 'threads.showMycroft',
   threadDepth: 'threads.depth',
+  threadGrouping: 'threads.grouping',
 } as const;
 
 export const BOARD_DENSITIES = ['comfortable', 'compact'] as const;
@@ -42,6 +44,8 @@ export const OperatorSettingsSchema = z.object({
   showMycroftThreads: z.boolean(),
   /** How far down threads are opened up wherever they are listed. */
   threadDepth: z.enum(THREAD_DEPTH),
+  /** What the list of threads is grouped by: how pressing each is, what it is filed under, or where it runs. */
+  threadGrouping: z.enum(THREAD_GROUPING),
 });
 export type OperatorSettings = z.infer<typeof OperatorSettingsSchema>;
 
@@ -53,6 +57,7 @@ export const OPERATOR_SETTING_DEFAULTS: OperatorSettings = {
   density: 'comfortable',
   showMycroftThreads: false,
   threadDepth: 'threads',
+  threadGrouping: 'state',
 };
 
 /** A person's settings out of the settings store, with the default for anything unset or unreadable. */
@@ -68,6 +73,7 @@ export function readOperatorSettings(stored: Record<string, unknown>): OperatorS
     density: pick('density'),
     showMycroftThreads: pick('showMycroftThreads'),
     threadDepth: pick('threadDepth'),
+    threadGrouping: pick('threadGrouping'),
   };
 }
 

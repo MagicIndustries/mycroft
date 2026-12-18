@@ -166,3 +166,57 @@ describe("a thread's history as it is drawn", () => {
     expect(shape).toEqual(['line', 'line', 'new', 'line', 'line']);
   });
 });
+
+describe('the list of threads, grouped another way than by state', () => {
+  const filed = (
+    id: number,
+    state: ThreadCard['state'],
+    headline: string | null,
+    project: string | null,
+    node: string | null,
+  ) =>
+    ({
+      ...card(id, `thread ${id}`, state, '2026-12-10'),
+      headline,
+      project,
+      workers: node ? [{ node, state: 'idle' }] : [],
+    }) as unknown as ThreadCard;
+  const list = [
+    filed(1, 'idle', 'Brickieverse', 'core', 'Ursa'),
+    filed(2, 'needs_you', null, 'mailhat', 'Styx'),
+    filed(3, 'running', 'Brickieverse', 'the app', 'Ursa'),
+    filed(4, 'idle', null, null, null),
+  ];
+  const shape = (by: 'project' | 'node') =>
+    listThreads(list, by).map((row) => `${row.label}:${row.thread.id}`);
+
+  it('files each thread under its initiative or area, failing that its repo project', () => {
+    expect(shape('project')).toEqual([
+      'mailhat:2',
+      'Brickieverse:3',
+      'Brickieverse:1',
+      'No project yet:4',
+    ]);
+  });
+  it('puts the group holding the most pressing thread first', () => {
+    expect(listThreads(list, 'project')[0]?.label).toBe('mailhat');
+  });
+  it('groups by the machine each runs on', () => {
+    expect(shape('node')).toEqual(['Styx:2', 'Ursa:3', 'Ursa:1', 'Not started:4']);
+  });
+  it('keeps pinned threads first whatever the grouping', () => {
+    const pinned = [...list, { ...filed(5, 'idle', 'Vulcan', 'core', 'Ursa'), pinOrder: 1 }];
+    expect(listThreads(pinned as ThreadCard[], 'project')[0]).toMatchObject({
+      group: 'pinned',
+      label: 'Pinned',
+    });
+  });
+  it('still groups by state unless told otherwise', () => {
+    expect(listThreads(list).map((row) => row.label)).toEqual([
+      'Needs you',
+      'Running',
+      'Idle',
+      'Idle',
+    ]);
+  });
+});
