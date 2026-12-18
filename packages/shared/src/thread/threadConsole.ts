@@ -132,6 +132,10 @@ export type ThreadSuggest = z.infer<typeof ThreadSuggestSchema>;
 export const ThreadSuggestedSchema = z.object({ nudge: ThreadNudgeViewSchema.nullable() });
 export type ThreadSuggested = z.infer<typeof ThreadSuggestedSchema>;
 
+/** The pinned threads, in the order they are to be listed. */
+export const ThreadArrangeSchema = z.object({ pinned: z.array(z.number().int()) });
+export type ThreadArrange = z.infer<typeof ThreadArrangeSchema>;
+
 export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
 
 // How far down threads are opened up wherever they are listed: only the

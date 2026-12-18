@@ -18,6 +18,7 @@ export const ThreadSchemaBase = z.object({
   splitBy: z.enum(THREAD_SPLIT_BY).nullable(),
   model: z.string().nullable(),
   owner: z.enum(THREAD_OWNER).default('operator'),
+  pinOrder: z.number().int().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

@@ -9,6 +9,7 @@ export const threadService = {
   ...base,
   // -- custom domain methods below --
   findRecent: (limit: number) => repo.findRecent(limit),
+  findPinned: () => repo.findPinned(),
   findOwn: (title: string) => repo.findOwn(title),
   findChildren: (parentId: number) => repo.findChildren(parentId),
   /** Tell open consoles a thread changed; id 0 is the general line. */

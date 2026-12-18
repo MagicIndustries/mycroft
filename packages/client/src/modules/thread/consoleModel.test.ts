@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadCard } from '@app/shared/thread/threadConsole.js';
 import {
+  arrangePins,
   caretAtEdge,
   completeName,
   listThreads,
@@ -38,6 +39,27 @@ describe('the console', () => {
       [4, 0, 'idle'],
       [6, 0, 'idle'],
     ]);
+  });
+  it("lists pinned threads first, in the operator's order, with what split out of them", () => {
+    const tree = [
+      { ...card(1, 'Catalogue upkeep', 'idle', '2026-12-10'), pinOrder: 1 },
+      card(2, 'News in the app', 'running', '2026-12-14'),
+      card(3, 'Deploy the hub', 'needs_you', '2026-12-12'),
+      { ...card(4, 'News widgets', 'done', '2026-12-13'), parent_id: 2, pinOrder: 0 },
+      { ...card(5, 'Match speed test', 'idle', '2026-12-11'), parent_id: 1 },
+    ] as ThreadCard[];
+    expect(listThreads(tree).map((r) => [r.thread.id, r.depth, r.group])).toEqual([
+      [4, 0, 'pinned'],
+      [1, 0, 'pinned'],
+      [5, 1, 'pinned'],
+      [3, 0, 'needs_you'],
+      [2, 0, 'running'],
+    ]);
+  });
+  it('moves a dragged thread among the pinned ones, or lets it go', () => {
+    expect(arrangePins([1, 2, 3], 3, { pin: true, before: 1 })).toEqual([3, 1, 2]);
+    expect(arrangePins([1, 2], 7, { pin: true, before: null })).toEqual([1, 2, 7]);
+    expect(arrangePins([1, 2, 3], 2, { pin: false })).toEqual([1, 3]);
   });
   it('looks at a draft again only when it has changed enough', () => {
     expect(worthChecking('/note something to file away', undefined)).toBe(false);

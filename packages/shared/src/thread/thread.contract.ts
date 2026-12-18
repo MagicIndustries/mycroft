@@ -2,6 +2,7 @@ import { initContract } from '@ts-rest/core';
 import { errorBody } from '@hodor/core/contract';
 import { threadContractBase } from './thread.contract.base.js';
 import {
+  ThreadArrangeSchema,
   ThreadNudgeAnswerSchema,
   ThreadSaidSchema,
   ThreadSaySchema,
@@ -58,6 +59,13 @@ export const threadContract = c.router({
     method: 'POST',
     path: '/console/nudges/drop',
     body: ThreadNudgeAnswerSchema,
+    responses: { 200: ThreadSaidSchema },
+  },
+  // Which threads are pinned to the top of the list, and in what order.
+  arrange: {
+    method: 'POST',
+    path: '/console/arrange',
+    body: ThreadArrangeSchema,
     responses: { 200: ThreadSaidSchema },
   },
   tree: {

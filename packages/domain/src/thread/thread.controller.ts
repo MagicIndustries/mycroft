@@ -19,6 +19,7 @@ export const threadController = {
   suggest: (input: ThreadSuggest, actor: Actor) => threadNudgesService.suggest(input, actor),
   takeNudge: (id: number, actor: Actor) => threadNudgesService.take(id, actor),
   dropNudge: (id: number, actor: Actor) => threadNudgesService.drop(id, actor),
+  arrange: (pinned: number[], actor: Actor) => threadsService.arrange(pinned, actor),
   tree: (actor: Actor) => threadTreeService.tree(actor),
   treeCommands: (node: string) => threadTreeService.commands(node),
 };

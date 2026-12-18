@@ -19,14 +19,21 @@ const NONE = 'none';
 export interface TitlerInput {
   text: string;
   projects: { name: string; description: string | null }[];
+  /**
+   * Set when `text` is the latest prompts of a thread that already exists,
+   * oldest first, and the title is to say what the work has become.
+   */
+  latest?: boolean;
 }
 export type TitlerResult =
   | { ok: true; title: string; project: string | null }
   | { ok: false; out: string };
 
-const instructions = (projects: TitlerInput['projects']) =>
+const instructions = ({ projects, latest }: TitlerInput) =>
   [
-    'You file new threads of work for the operator of an agent platform. You are given the prompt that starts a thread.',
+    latest
+      ? 'You name threads of work for the operator of an agent platform. You are given the latest prompts typed in a thread, oldest first. Name the thread for the work it is on now: the last prompt says most, the earlier ones give it context.'
+      : 'You file new threads of work for the operator of an agent platform. You are given the prompt that starts a thread.',
     'Give it a title of three to seven words, in sentence case with no full stop, that says what the work is so the operator will know it in a list.',
     `Say which project the work belongs to. Answer "${NONE}" unless the prompt makes one project clearly the right one; a wrong project starts work in the wrong place. These are the projects:`,
     ...projects.map((p) => `- ${p.name}${p.description ? `: ${p.description}` : ''}`),
@@ -59,7 +66,7 @@ export async function titleThread(input: TitlerInput): Promise<TitlerResult> {
         '--setting-sources',
         '',
         '--system-prompt',
-        instructions(input.projects),
+        instructions(input),
         '--output-format',
         'json',
         '--json-schema',
