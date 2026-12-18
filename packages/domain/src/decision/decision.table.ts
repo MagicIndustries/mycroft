@@ -34,6 +34,10 @@ export const decision = pgTable('decision', {
   // when it was working in exactly one.
   thread_id: integer('thread_id').references(() => thread.id, { onDelete: 'restrict' }),
   folder_id: integer('folder_id').references(() => projectFolder.id, { onDelete: 'restrict' }),
+  // Set when it was not made here but collected from a file that already
+  // held it (a repo's CLAUDE.md, a decision record, a notes file); `source`
+  // then says which file.
+  collectedAt: timestamp('collected_at', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

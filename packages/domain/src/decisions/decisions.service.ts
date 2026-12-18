@@ -3,7 +3,23 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { decisionService } from '../decision/decision.service.js';
 import type { DecisionKind, DecisionScope } from '@app/shared/decision/decision.constants.js';
-import { basename } from 'node:path';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, join, relative } from 'node:path';
+import type { DecisionCollected } from '@app/shared/decision/decisionView.js';
+import { noteOwn } from '../orchestrator/own.js';
+import {
+  fresh,
+  notesFolderName,
+  notSaidBefore,
+  quoted,
+  readAdr,
+  readNote,
+  versionOf,
+  type Found,
+} from './collect.js';
+import { extractRules } from './extractRules.js';
 import type { DecisionView } from '@app/shared/decision/decisionView.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
@@ -48,7 +64,140 @@ async function systemActor(): Promise<Actor> {
   return system;
 }
 
+// Where decisions and rules already written down are looked for in a repo.
+// Files of instructions are read by a model; decision records by rule.
+const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md', 'CONSTITUTION.md'];
+const RULES_FOLDER = join('.claude', 'rules');
+const RECORD_FOLDERS = ['docs/adr', 'docs/adrs', 'docs/decisions', 'adr', 'decisions'];
+
+/** The markdown files directly in a folder, by full path; none when it is not there. */
+async function markdownIn(folder: string): Promise<string[]> {
+  try {
+    return (await readdir(folder, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md'))
+      .map((entry) => join(folder, entry.name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 export const decisionsService = {
+  /**
+   * Read a project's repos on this machine for decisions and rules already
+   * written down, and put the ones not yet in the register into it. They come
+   * in unreviewed, applying to the project, with the file they came from.
+   * Nothing is changed in the repos. Null when there is no such project.
+   */
+  async collect(projectId: number, actor: Actor): Promise<DecisionCollected | null> {
+    const project = await projectService.findById(projectId);
+    if (!project) return null;
+    const files: string[] = [];
+    let found = 0;
+    let added = 0;
+    const existing = (await decisionService.findAll()).filter((d) => d.project_id === projectId);
+    const keep = async (items: Found[], folderId: number) => {
+      found += items.length;
+      const news = fresh(items, existing);
+      for (const item of news) {
+        const row = await decisionService.create(
+          {
+            project_id: projectId,
+            title: item.title,
+            kind: item.kind,
+            context: item.context,
+            decision: item.decision,
+            consequences: null,
+            source: item.source,
+            fromSession_id: null,
+            review: 'unreviewed',
+            reviewNote: null,
+            reviewedAt: null,
+            // It is written in the project's own repo, so it already holds there.
+            scope: 'project',
+            scopeAsked: null,
+            thread_id: null,
+            folder_id: folderId,
+            collectedAt: new Date(),
+          },
+          actor,
+        );
+        existing.push(row);
+      }
+      added += news.length;
+      return news.length;
+    };
+
+    for (const folder of await projectFolderService.findForProject(projectId)) {
+      if (!existsSync(folder.path)) {
+        files.push(`${folder.path}: not on this machine`);
+        continue;
+      }
+      const name = basename(folder.path);
+      const read = (path: string) => readFile(path, 'utf8').catch(() => null);
+      // Instruction files already read in this folder: a rule one of them says is not taken again from the next.
+      const readSoFar: string[] = [];
+      for (const path of [
+        ...INSTRUCTION_FILES.map((file) => join(folder.path, file)),
+        ...(await markdownIn(join(folder.path, RULES_FOLDER))),
+      ]) {
+        const text = await read(path);
+        if (text === null || text.trim() === '') continue;
+        const source = `${name}/${relative(folder.path, path)}`;
+        const mine = existing.filter((d) => d.source === source).map((d) => quoted(d.context));
+        // Read before and not changed since: nothing new can be in it.
+        if (mine.some((q) => q?.version === versionOf(text))) {
+          files.push(`${source}: already collected and not changed since`);
+          readSoFar.push(text);
+          continue;
+        }
+        const read_ = await extractRules(text, source);
+        if (!read_.ok) {
+          files.push(`${source}: could not be read for rules (${read_.out.slice(0, 200)})`);
+          continue;
+        }
+        const dropped = read_.offered - read_.found.length;
+        const unsaid = notSaidBefore(
+          read_.found,
+          readSoFar,
+          existing.flatMap((d) => ((q) => (q ? [q.quote] : []))(quoted(d.context))),
+        );
+        const repeats = read_.found.length - unsaid.length;
+        readSoFar.push(text);
+        files.push(
+          `${source}: ${read_.found.length} rule(s), ${await keep(unsaid, folder.id)} new${repeats > 0 ? `; ${repeats} already said in another file or collected before` : ''}${dropped > 0 ? `; ${dropped} left out because their quote was not in the file` : ''}`,
+        );
+      }
+      for (const dir of RECORD_FOLDERS)
+        for (const path of await markdownIn(join(folder.path, dir))) {
+          const text = await read(path);
+          const source = `${name}/${relative(folder.path, path)}`;
+          const record = text === null ? null : readAdr(text, source);
+          if (record)
+            files.push(
+              `${source}: a decision record, ${(await keep([record], folder.id)) ? 'new' : 'already in the register'}`,
+            );
+        }
+      // The notes Claude Code keeps for sessions started in this folder.
+      const notes = join(homedir(), '.claude', 'projects', notesFolderName(folder.path), 'memory');
+      const noted: Found[] = [];
+      for (const path of await markdownIn(notes)) {
+        const text = await read(path);
+        const note = text === null ? null : readNote(text, `notes for ${name}/${basename(path)}`);
+        if (note) noted.push(note);
+      }
+      if (noted.length > 0)
+        files.push(
+          `notes for ${name}: ${noted.length} note(s), ${await keep(noted, folder.id)} new`,
+        );
+    }
+    void noteOwn({
+      kind: 'other',
+      summary: `Collected decisions and rules already written down for "${project.name}": ${found} found, ${added} new to the register.`,
+    });
+    return { files, found, added };
+  },
+
   /** Every decision, newest first, with the names of what it points at. */
   async views(): Promise<DecisionView[]> {
     const rows = await decisionService.findAll();
@@ -126,6 +275,7 @@ export const decisionsService = {
         scopeAsked: input.scope ?? null,
         thread_id: session.thread_id,
         folder_id: trees.length === 1 ? (trees[0]?.folder_id ?? null) : null,
+        collectedAt: null,
       },
       await systemActor(),
     );

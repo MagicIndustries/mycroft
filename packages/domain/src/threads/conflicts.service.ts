@@ -257,6 +257,7 @@ export const conflictsService = {
               scopeAsked: null,
               thread_id: session.thread_id,
               folder_id: record.folder_id,
+              collectedAt: null,
             },
             actor,
           )

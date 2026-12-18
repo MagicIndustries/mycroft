@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { DecisionView } from '@app/shared/decision/decisionView.js';
 import { Button } from '../../components/ui/button.js';
 import { SelectField } from '../../form/SelectField.js';
+import { RecordPicker } from '../../records/RecordPicker.js';
 import { Pill } from '../../ui/RecordView.js';
 import { decisionApi } from './decision.api.js';
 import { KIND, REVIEW, SCOPE, WIDER } from './review.js';
@@ -36,6 +37,11 @@ export function DecisionList() {
   const update = decisionApi.update.useMutation({
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['decisions'] }),
   });
+  const [collectFrom, setCollectFrom] = useState<number | null>(null);
+  const collect = decisionApi.collect.useMutation({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['decisions'] }),
+  });
+  const collected = collect.data?.status === 200 ? collect.data.body : null;
   const names = (of: (row: DecisionView) => string | null) =>
     [...new Set(all.map(of).filter((name): name is string => name !== null))].sort();
   const shown = all.filter(
@@ -70,6 +76,46 @@ export function DecisionList() {
           Record a decision
         </Button>
       </header>
+
+      <div className="max-w-3xl rounded-lg border bg-card p-4">
+        <p className="text-sm font-medium">Collect what is already written down</p>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Reads a project's repos on this machine for rules and decisions already in CLAUDE.md,
+          AGENTS.md, rules files, decision records and session notes, and adds the ones not yet
+          here, unreviewed. Nothing in the repos is changed.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <RecordPicker
+            kind="project"
+            label="Project"
+            value={collectFrom}
+            onChange={setCollectFrom}
+          />
+          <Button
+            disabled={collectFrom === null || collect.isPending}
+            onClick={() =>
+              collectFrom !== null && collect.mutate({ body: { project_id: collectFrom } })
+            }
+          >
+            {collect.isPending ? 'Reading…' : 'Collect'}
+          </Button>
+        </div>
+        {collect.isError ? (
+          <p className="mt-2 text-sm text-destructive">The repos could not be read.</p>
+        ) : null}
+        {collected ? (
+          <div className="mt-3 text-sm">
+            <p>
+              {collected.found} found, {collected.added} new to the register.
+            </p>
+            <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
+              {collected.files.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
 
       <div className="grid max-w-5xl gap-4 sm:grid-cols-5">
         <SelectField
@@ -157,7 +203,11 @@ export function DecisionList() {
                       made in "{row.thread ?? `thread ${row.thread_id}`}"
                     </Link>
                   ) : null}
-                  <span>by {row.session ?? 'a person'}</span>
+                  <span>
+                    {row.collectedAt
+                      ? `collected from ${row.source ?? 'a file'}`
+                      : `by ${row.session ?? 'a person'}`}
+                  </span>
                   <span>{new Date(row.createdAt).toLocaleString()}</span>
                 </p>
               </li>
