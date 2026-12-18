@@ -2,6 +2,8 @@ import { connectionsService } from '../connections/connections.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { nodeService } from '../node/node.service.js';
 import type {
+  BridgeConflictAsk,
+  BridgeConflictReport,
   BridgeDecision,
   BridgeDeployAsk,
   BridgePartPropose,
@@ -23,6 +25,7 @@ import type {
   BridgeSend,
 } from '@app/shared/bridge/bridge.schemas.js';
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
+import { conflictsService } from '../threads/conflicts.service.js';
 import { threadNudgesService } from '../threads/threadNudges.service.js';
 import { threadReposService } from '../threads/threadRepos.service.js';
 import { bridgeService as service } from './bridge.service.js';
@@ -41,6 +44,8 @@ export const bridgeController = {
   deployStatus: (from: string, id: number) => deploymentsService.status(from, id),
   decisionRecord: (input: BridgeDecision) => decisionsService.record(input),
   decisionList: (from: string) => decisionsService.list(from),
+  conflictReport: (input: BridgeConflictReport) => conflictsService.report(input),
+  conflictAsk: (input: BridgeConflictAsk) => conflictsService.ask(input),
   workProjects: (from: string) => workRequestsService.projects(from),
   workAsk: (input: BridgeWorkAsk) => workRequestsService.ask(input),
   workFinish: (input: BridgeWorkFinish) => workRequestsService.finish(input),

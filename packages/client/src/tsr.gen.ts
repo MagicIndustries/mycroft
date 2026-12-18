@@ -8,6 +8,7 @@ import { deploymentContract } from '@app/shared/deployment/deployment.contract.j
 import { deployTargetContract } from '@app/shared/deployTarget/deployTarget.contract.js';
 import { environmentContract } from '@app/shared/environment/environment.contract.js';
 import { instructionPartContract } from '@app/shared/instructionPart/instructionPart.contract.js';
+import { mergeConflictContract } from '@app/shared/mergeConflict/mergeConflict.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
 import { orchestratorActionContract } from '@app/shared/orchestratorAction/orchestratorAction.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
@@ -42,6 +43,7 @@ export const modulesContract = {
   deployTargets: deployTargetContract,
   environments: environmentContract,
   instructionParts: instructionPartContract,
+  mergeConflicts: mergeConflictContract,
   modelOptions: modelOptionContract,
   orchestratorActions: orchestratorActionContract,
   organisations: organisationContract,

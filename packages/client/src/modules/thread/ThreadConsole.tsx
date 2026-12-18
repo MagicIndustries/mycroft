@@ -35,6 +35,11 @@ import {
   targetOf,
   worthChecking,
 } from './consoleModel.js';
+import {
+  KEPT as CONFLICT_KEPT,
+  RULED_BY,
+  STATE as CONFLICT_STATE,
+} from '../mergeConflict/words.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
 import { SessionCard } from './ThreadCards.js';
@@ -621,6 +626,60 @@ function Context({
               <Link to="/sessions" className="underline">
                 Answer on the board
               </Link>
+            </div>
+          ) : null}
+          {thread.conflicts.length > 0 ? (
+            <div>
+              <p
+                className={cn(
+                  'text-[11px] uppercase tracking-wide',
+                  thread.conflicts.some((c) => c.state === 'open' || c.unruled || c.unexplained)
+                    ? 'text-warning'
+                    : 'text-muted-foreground',
+                )}
+              >
+                Merge conflicts
+              </p>
+              <ul className="space-y-1.5">
+                {thread.conflicts.map((conflict) => (
+                  <li key={conflict.id}>
+                    <Link to={`/mergeConflicts?state=any#c${conflict.id}`} className="underline">
+                      #{conflict.id}
+                    </Link>{' '}
+                    <span
+                      className={
+                        conflict.state === 'open' ? 'text-warning' : 'text-muted-foreground'
+                      }
+                    >
+                      {CONFLICT_STATE[conflict.state].label.toLowerCase()}
+                    </span>{' '}
+                    in {conflict.repo},{' '}
+                    {conflict.against === 'main'
+                      ? 'with the default branch'
+                      : `with "${conflict.thread_id === thread.id ? conflict.otherThread : conflict.thread}"`}
+                    <span className="block break-all text-muted-foreground">
+                      {conflict.files.join(', ')}
+                    </span>
+                    {conflict.ruling ? (
+                      <span className="block">
+                        Ruled by {conflict.ruledBy ? RULED_BY[conflict.ruledBy] : 'nobody'}:{' '}
+                        {conflict.ruling}
+                      </span>
+                    ) : null}
+                    {conflict.kept ? (
+                      <span className="block">
+                        {CONFLICT_KEPT[conflict.kept]}. {conflict.reasoning}
+                      </span>
+                    ) : null}
+                    {conflict.unruled ? (
+                      <span className="block text-warning">A side was dropped with no ruling.</span>
+                    ) : null}
+                    {conflict.unexplained ? (
+                      <span className="block text-warning">No reason given yet.</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
           <div>

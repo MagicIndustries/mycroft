@@ -14,6 +14,8 @@ import {
   BridgeWorkAskSchema,
   BridgeWorkFinishSchema,
   BridgeWorkProjectSchema,
+  BridgeConflictAskSchema,
+  BridgeConflictReportSchema,
   BridgeDecisionSchema,
   BridgeDeployAskSchema,
   BridgeDeployStatusSchema,
@@ -159,6 +161,18 @@ export const bridgeContract = c.router({
     method: 'POST',
     path: '/bridge/decisions/list',
     body: BridgeWorkProjectsSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  conflictReport: {
+    method: 'POST',
+    path: '/bridge/conflicts/report',
+    body: BridgeConflictReportSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  conflictAsk: {
+    method: 'POST',
+    path: '/bridge/conflicts/ask',
+    body: BridgeConflictAskSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
   workProjects: {

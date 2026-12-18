@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addRepo, isRepo, isUntrusted, prepareWorkspace, remoteSlug } from './workspace.js';
+import { addRepo, inTurn, isRepo, isUntrusted, prepareWorkspace, remoteSlug } from './workspace.js';
 
 // Against real git, in folders made for the test: a repo with one commit and
 // no remote, and a plain folder.
@@ -87,5 +87,31 @@ describe('where a thread works', () => {
   });
   it("knows Claude Code's trust refusal", () => {
     expect(isUntrusted('Workspace not trusted. Run `claude` in /x once')).toBe(true);
+  });
+});
+
+describe('work queued one at a time under a key', () => {
+  it('runs in the order asked, each after the last has finished', async () => {
+    const seen: string[] = [];
+    const step = (name: string, ms: number) => () =>
+      new Promise<string>((done) =>
+        setTimeout(() => {
+          seen.push(name);
+          done(name);
+        }, ms),
+      );
+    const results = await Promise.all([
+      inTurn('k', step('slow', 20)),
+      inTurn('k', step('fast', 0)),
+      inTurn('other', step('apart', 5)),
+    ]);
+    expect(results).toEqual(['slow', 'fast', 'apart']);
+    expect(seen).toEqual(['apart', 'slow', 'fast']);
+  });
+  it('carries on after a piece of work fails', async () => {
+    const failed = inTurn('f', () => Promise.reject(new Error('no')));
+    const next = inTurn('f', () => Promise.resolve('yes'));
+    await expect(failed).rejects.toThrow('no');
+    await expect(next).resolves.toBe('yes');
   });
 });

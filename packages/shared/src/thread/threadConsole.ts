@@ -4,6 +4,7 @@ import {
   AGENT_SESSION_STATE,
 } from '../agentSession/agentSession.constants.js';
 import { NeedItemSchema } from '../agentSession/agentSession.schemas.js';
+import { ConflictViewSchema } from '../mergeConflict/conflictView.js';
 import { THREAD_NUDGE_KIND, THREAD_NUDGE_SOURCE } from '../threadNudge/threadNudge.constants.js';
 import { THREAD_OWNER, THREAD_RELATION } from './thread.constants.js';
 import { ThreadSchema } from './thread.schemas.js';
@@ -81,6 +82,8 @@ export const ThreadCardSchema = ThreadSchema.extend({
   activeAt: z.coerce.date(),
   /** The oldest suggestion still waiting on the operator; null when none. */
   nudge: ThreadNudgeViewSchema.nullable(),
+  /** Merge conflicts it is or was on either side of, newest first. */
+  conflicts: z.array(ConflictViewSchema),
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 

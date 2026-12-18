@@ -151,6 +151,19 @@ export async function prepareWorkspace(
   return { cwd, brief: [home, ...added.told, MORE_REPOS].join('\n'), made: added.made };
 }
 
+// The last piece of work queued for each key; the next one waits for it.
+const turns = new Map<string, Promise<unknown>>();
+/** Run `work` after everything already queued under `key` has finished, whatever became of it. */
+export function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const next = (turns.get(key) ?? Promise.resolve()).then(work, work);
+  turns.set(key, next);
+  void next.then(
+    () => turns.get(key) === next && turns.delete(key),
+    () => turns.get(key) === next && turns.delete(key),
+  );
+  return next;
+}
+
 const MORE_REPOS =
   "If the work needs another repo or folder from this machine, call list_repos and then bring_repo: Mycroft puts a worktree of it in this folder. Do not clone repos yourself and do not work in the operator's own checkouts.";
 
@@ -181,15 +194,23 @@ export async function addRepo(
     const parentBranch =
       theirs && existsSync(theirs) ? await git(theirs, 'rev-parse', '--abbrev-ref', 'HEAD') : null;
     if (parentBranch && parentBranch !== 'HEAD') from = parentBranch;
-    const own = await ownClone(folder);
-    if ('error' in own) return own;
-    const base = from ?? (await baseOf(own.path));
-    try {
-      await run('git', ['-C', own.path, 'worktree', 'add', '-b', branch, tree, base]);
-    } catch (error) {
-      const detail = error as { stderr?: string; message?: string };
-      return { error: (detail.stderr || detail.message || String(error)).trim() };
-    }
+    // One at a time for each repo: fetching the clone and adding a worktree
+    // both write the clone's config, and git refuses the second writer
+    // ("could not lock config file", seen 2026-12-19 when six threads on one
+    // repo were started together and one was left without a worktree).
+    const failed = await inTurn(folder, async () => {
+      const own = await ownClone(folder);
+      if ('error' in own) return own;
+      const base = from ?? (await baseOf(own.path));
+      try {
+        await run('git', ['-C', own.path, 'worktree', 'add', '-b', branch, tree, base]);
+        return null;
+      } catch (error) {
+        const detail = error as { stderr?: string; message?: string };
+        return { error: (detail.stderr || detail.message || String(error)).trim() };
+      }
+    });
+    if (failed) return failed;
   }
   const on = (await git(tree, 'rev-parse', '--abbrev-ref', 'HEAD')) ?? branch;
   return {

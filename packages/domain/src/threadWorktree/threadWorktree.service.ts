@@ -8,6 +8,7 @@ export const threadWorktreeService = {
   ...base,
   // -- custom domain methods below --
   findUnlanded: () => repo.findUnlanded(),
+  findLandedInFolder: (folderId: number) => repo.findLandedInFolder(folderId),
   findForThread: (threadId: number) => repo.findForThread(threadId),
   findInFolder: (threadId: number, folderId: number) => repo.findInFolder(threadId, folderId),
 };

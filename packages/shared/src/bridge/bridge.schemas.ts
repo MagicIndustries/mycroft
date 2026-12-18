@@ -153,6 +153,25 @@ export const BridgeDecisionSchema = z.object({
   source: z.string().max(500).optional(),
 });
 export type BridgeDecision = z.infer<typeof BridgeDecisionSchema>;
+/** A session saying how it resolved a merge conflict. */
+export const BridgeConflictReportSchema = z.object({
+  from: z.string().min(1),
+  conflict: z.coerce.number().int().optional(),
+  kept: z.enum(['both', 'ours', 'theirs', 'mixed']),
+  what: z.string().trim().min(1),
+  why: z.string().trim().min(1),
+  operatorSaid: z.string().optional(),
+});
+export type BridgeConflictReport = z.infer<typeof BridgeConflictReportSchema>;
+/** A session asking which side of a merge conflict should give way. */
+export const BridgeConflictAskSchema = z.object({
+  from: z.string().min(1),
+  conflict: z.coerce.number().int().optional(),
+  question: z.string().trim().min(1),
+  ours: z.string().trim().min(1),
+  theirs: z.string().trim().min(1),
+});
+export type BridgeConflictAsk = z.infer<typeof BridgeConflictAskSchema>;
 export const BridgeWorkProjectsSchema = z.object({ from: z.string().min(1) });
 export const BridgeWorkProjectSchema = z.object({
   project: z.string(),

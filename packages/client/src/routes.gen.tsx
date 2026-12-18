@@ -8,6 +8,7 @@ import { deployTargetRoutes } from './modules/deployTarget/deployTarget.routes.j
 import { deploymentRoutes } from './modules/deployment/deployment.routes.js';
 import { environmentRoutes } from './modules/environment/environment.routes.js';
 import { instructionPartRoutes } from './modules/instructionPart/instructionPart.routes.js';
+import { mergeConflictRoutes } from './modules/mergeConflict/mergeConflict.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
 import { orchestratorActionRoutes } from './modules/orchestratorAction/orchestratorAction.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
@@ -42,6 +43,7 @@ export const moduleRoutes = [
   ...deploymentRoutes,
   ...environmentRoutes,
   ...instructionPartRoutes,
+  ...mergeConflictRoutes,
   ...modelOptionRoutes,
   ...orchestratorActionRoutes,
   ...organisationRoutes,
