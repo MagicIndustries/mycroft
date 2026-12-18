@@ -118,7 +118,9 @@ const REST = '[^|;&\\n]*';
  * The rules Mycroft starts with, from what the operator asked for on
  * 2026-12-19: operator approval for devops and server config changes on
  * production, for releasing apps on app stores, and for writes to third-party
- * services. A command that plainly does one of those goes straight to the
+ * services. The operator's own services below production (a post to their own
+ * API on test) and ordinary GitHub work on their own repos are not held; only
+ * the critical GitHub changes are. A command that plainly does one of those goes straight to the
  * operator. A command that only might (ssh, curl, a cloud command line) goes
  * to the judge, which knows the environments and services on record, and to
  * the operator when the judge says it is. They are ordinary records once
@@ -245,14 +247,14 @@ export const STARTING_RULES: StartingRule[] = [
       "A connected service's tool. High risk when it creates, changes, sends or deletes something in that service; reading and searching is not.",
   },
   {
-    name: 'Writes to GitHub',
+    name: 'Critical changes on GitHub',
     category: 'third_party_write',
     tool: '^Bash$',
-    pattern: `\\bgit\\s${REST}\\bpush\\b|\\bgh\\s+(pr|issue|release|repo|secret|variable|workflow|run|label|gist)\\s+(create|edit|merge|close|reopen|delete|comment|review|ready|set|run|rerun|cancel|enable|disable|upload|rename|archive|fork|sync)\\b|\\bgh\\s+api\\b${REST}(\\s(-X|--method)[\\s=]*(POST|PUT|PATCH|DELETE)\\b|\\s(-f|-F|--field|--raw-field|--input)\\b)`,
+    pattern: `\\bgit\\s${REST}\\bpush\\b${REST}(\\s(-f|--force\\S*)\\b${REST}\\b(main|master)\\b|\\b(main|master)\\b${REST}\\s(-f|--force\\S*)(\\s|$)|\\s\\+(main|master)\\b|\\s:(main|master)\\b)|\\bgh\\s+repo\\s+(delete|archive|unarchive|rename|edit|transfer)\\b|\\bgh\\s+(secret|variable)\\s+(set|delete|remove)\\b|\\bgh\\s+(ruleset|workflow\\s+(disable|enable))\\b|\\bgh\\s+api\\b${REST}(protection|rulesets|actions/(secrets|variables)|collaborators|hooks)${REST}(\\s(-X|--method)[\\s=]*(POST|PUT|PATCH|DELETE)\\b|\\s(-f|-F|--field|--raw-field|--input)\\b)`,
     check: 'operator',
-    rank: 260,
-    status: 'proposed',
+    rank: 140,
+    status: 'active',
     reason:
-      'Pushing branches and writing pull requests, issues and releases are writes to a third-party service, but sessions do them all the time as ordinary work. Left for the operator to switch on: activate it to have each one held.',
+      "Ordinary GitHub work on the operator's own repos (pushing branches, pull requests, issues, comments, merges) is not held. These are: forcing or deleting the default branch, deleting or reshaping a repo, and changing its secrets, variables, protection rules, collaborators, hooks or workflows.",
   },
 ];
