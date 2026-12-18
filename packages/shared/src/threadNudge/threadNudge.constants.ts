@@ -18,6 +18,8 @@ export type ThreadNudgeRelation = (typeof THREAD_NUDGE_RELATION)[number];
 export const THREAD_NUDGE_OUTCOME = [
   'pending',
   'taken',
+  // Mycroft started it without asking: a session's split of a thread the operator started.
+  'started',
   'ignored',
   'dismissed',
   'withdrawn',
