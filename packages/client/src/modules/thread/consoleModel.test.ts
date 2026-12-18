@@ -10,6 +10,7 @@ import {
   step,
   targetOf,
   worthChecking,
+  drawn,
 } from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
@@ -116,5 +117,52 @@ describe('the console', () => {
     expect(caretAtEdge('one\ntwo', 2, 'first')).toBe(true);
     expect(caretAtEdge('one\ntwo', 5, 'first')).toBe(false);
     expect(caretAtEdge('one\ntwo', 5, 'last')).toBe(true);
+  });
+});
+
+describe("a thread's history as it is drawn", () => {
+  const at = (minute: number) => new Date(2026, 11, 19, 10, minute);
+  const line = (key: string, voice: string, minute: number) => ({ key, voice, at: at(minute) });
+  it('folds a run of background lines and leaves a short one alone', () => {
+    const shape = drawn(
+      [
+        line('a', 'you', 0),
+        line('b', 'background', 1),
+        line('c', 'background', 2),
+        line('d', 'background', 3),
+        line('e', 'speaks', 4),
+        line('f', 'background', 5),
+        line('g', 'record', 6),
+      ],
+      null,
+    ).map((d) =>
+      d.kind === 'fold' ? `fold:${d.items.length}` : d.kind === 'line' ? d.item.key : 'new',
+    );
+    expect(shape).toEqual(['a', 'fold:3', 'e', 'f', 'g']);
+  });
+  it('marks where the lines the operator has not seen begin', () => {
+    const shape = drawn(
+      [line('a', 'you', 0), line('b', 'speaks', 1), line('c', 'speaks', 5)],
+      at(2),
+    ).map((d) => (d.kind === 'line' ? d.item.key : d.kind));
+    expect(shape).toEqual(['a', 'b', 'new', 'c']);
+  });
+  it('puts no marker when everything is new or nothing is', () => {
+    const items = [line('a', 'you', 3), line('b', 'speaks', 4)];
+    expect(drawn(items, at(0)).some((d) => d.kind === 'new')).toBe(false);
+    expect(drawn(items, at(9)).some((d) => d.kind === 'new')).toBe(false);
+    expect(drawn(items, null).some((d) => d.kind === 'new')).toBe(false);
+  });
+  it('does not fold a run across the marker', () => {
+    const shape = drawn(
+      [
+        line('a', 'background', 0),
+        line('b', 'background', 1),
+        line('c', 'background', 5),
+        line('d', 'background', 6),
+      ],
+      at(2),
+    ).map((d) => d.kind);
+    expect(shape).toEqual(['line', 'line', 'new', 'line', 'line']);
   });
 });

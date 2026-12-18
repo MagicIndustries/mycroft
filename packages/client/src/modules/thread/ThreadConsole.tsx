@@ -16,6 +16,7 @@ import { threadCapabilities as caps } from '@app/shared/thread/thread.capabiliti
 import { TextareaField } from '../../form/TextareaField.js';
 import { cn } from '../../lib/utils.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
+import { agentSessionApi } from '../agentSession/agentSession.api.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
 import { useCan } from '../auth/Guarded.js';
 import {
@@ -26,6 +27,7 @@ import {
   type ListGroup,
   GROUP_LABEL,
   arrangePins,
+  drawn,
   needsYou,
   caretAtEdge,
   completeName,
@@ -420,23 +422,62 @@ function Rail({
   );
 }
 
+// How the operator wants background lines drawn; kept in this browser.
+type BackgroundMode = 'folded' | 'shown' | 'hidden';
+const BACKGROUND_KEY = 'mycroft.console.background';
+const BACKGROUND_NEXT: Record<BackgroundMode, BackgroundMode> = {
+  folded: 'shown',
+  shown: 'hidden',
+  hidden: 'folded',
+};
+function readBackground(): BackgroundMode {
+  try {
+    const value = localStorage.getItem(BACKGROUND_KEY);
+    return value === 'shown' || value === 'hidden' ? value : 'folded';
+  } catch {
+    return 'folded';
+  }
+}
+
+// When the operator last had a thread open, kept in this browser: it is only
+// used to mark where the lines they have not seen begin.
+const seenKey = (threadId: number | null) => `mycroft.console.seen.${threadId ?? 'general'}`;
+function readSeen(threadId: number | null): Date | null {
+  try {
+    const value = localStorage.getItem(seenKey(threadId));
+    return value ? new Date(value) : null;
+  } catch {
+    return null;
+  }
+}
+function writeSeen(threadId: number | null): void {
+  try {
+    localStorage.setItem(seenKey(threadId), new Date().toISOString());
+  } catch {
+    // Without it the marker is simply not drawn next time.
+  }
+}
+
+const clock = (at: Date) =>
+  new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * One line of a thread's history, drawn by who it is for. The operator's own
+ * lines and what is said to them are full size, each with a bar down its left
+ * edge; what was put on record is marked; everything else is small and dim.
+ */
 function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
-  const time = new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (item.kind === 'lifecycle')
-    return (
-      <li className="py-0.5 text-[11px] text-muted-foreground">
-        — {item.text} · {time}
-      </li>
-    );
-  if (item.kind === 'prompt' || item.kind === 'note' || item.kind === 'later') {
-    const mark = item.kind === 'prompt' ? '›' : item.kind === 'note' ? '#' : '~';
+  const time = clock(item.at);
+  if (item.voice === 'you') {
+    const mark = item.kind === 'note' ? '#' : item.kind === 'later' ? '~' : '›';
     const label = item.kind === 'note' ? 'note' : item.kind === 'later' ? 'queued' : null;
     return (
-      <li className="flex gap-2 pt-3">
+      <li className="mt-3 flex gap-2 border-l-2 border-primary pl-2">
         <span aria-hidden="true" className="text-primary">
           {mark}
         </span>
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-primary">
+          <span className="sr-only">You: </span>
           {label ? (
             <span className="mr-2 text-[11px] uppercase text-muted-foreground">{label}</span>
           ) : null}
@@ -449,23 +490,155 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
       </li>
     );
   }
-  if (item.kind === 'mycroft')
-    return <li className="pl-4 text-xs text-muted-foreground">↳ {item.text}</li>;
-  const who =
-    item.kind === 'sent'
-      ? `to ${item.who ?? 'mycroft'}`
-      : item.kind === 'received'
-        ? `from ${item.who ?? 'mycroft'}`
-        : item.kind === 'report'
-          ? `${item.who ?? 'session'} reported`
+  if (item.voice === 'speaks') {
+    const who =
+      item.kind === 'report'
+        ? `${item.who ?? 'session'} reported`
+        : item.kind === 'mycroft'
+          ? 'Mycroft'
           : (item.who ?? 'session');
+    return (
+      <li className="mt-3 border-l-2 border-foreground bg-card py-1.5 pl-3 pr-2">
+        <p className="text-[11px] text-muted-foreground">
+          <span className="font-semibold text-foreground">{who}</span> to you · {time}
+        </p>
+        <p className="whitespace-pre-wrap break-words">{item.text}</p>
+      </li>
+    );
+  }
+  if (item.voice === 'record')
+    return (
+      <li className="mt-2 flex gap-2 border-l-2 border-primary/50 py-0.5 pl-3 text-xs">
+        <span className="shrink-0 text-primary">◆ on record</span>
+        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item.text}</p>
+        <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>
+      </li>
+    );
+  const from =
+    item.kind === 'sent'
+      ? `to ${item.who ?? 'mycroft'}: `
+      : item.kind === 'received'
+        ? `from ${item.who ?? 'mycroft'}: `
+        : '';
   return (
-    <li className="pt-2">
-      <p className="text-[11px] text-muted-foreground">
-        {who} · {time}
-      </p>
-      <p className="whitespace-pre-wrap break-words">{item.text}</p>
+    <li className="line-clamp-2 pl-3 text-[11px] text-muted-foreground" title={item.text}>
+      · {from}
+      {item.text} · {time}
     </li>
+  );
+}
+
+/** A run of background lines, folded into one row that opens. */
+function Fold({ items, general }: { items: TranscriptItem[]; general: boolean }) {
+  const [open, setOpen] = useState(false);
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) return null;
+  return (
+    <li className="mt-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="block w-full truncate pl-3 text-left text-[11px] text-muted-foreground hover:text-foreground"
+      >
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span> {items.length} background lines ·{' '}
+        {clock(first.at)}
+        {clock(first.at) === clock(last.at) ? '' : `–${clock(last.at)}`}
+        {open ? '' : ` · last: ${last.text}`}
+      </button>
+      {open ? (
+        <ol className="border-l border-border">
+          {items.map((item) => (
+            <Line key={item.key} item={item} general={general} />
+          ))}
+        </ol>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * What a thread is waiting on the operator for, pinned above the prompt line
+ * so it is never scrolled away. `attend` changes when the operator came here
+ * from an alert or the needs-you strip: the block then draws the eye.
+ */
+function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) {
+  const queryClient = useQueryClient();
+  const [failed, setFailed] = useState<string | null>(null);
+  const decide = agentSessionApi.decide.useMutation({
+    onSuccess: () => {
+      setFailed(null);
+      void queryClient.invalidateQueries({ queryKey: [...KEY] });
+    },
+    // Too late (the session gave up waiting, or it was answered elsewhere).
+    onError: () => setFailed('That answer did not reach the session. It may have stopped waiting.'),
+  });
+  const block = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (attend > 0) block.current?.scrollIntoView({ block: 'nearest' });
+  }, [attend]);
+  if (thread.needs.length === 0 && !thread.blocked) return null;
+  return (
+    <div
+      // A new key restarts the animation each time the operator is sent here.
+      key={attend}
+      ref={block}
+      role="status"
+      className={cn(
+        'border-t-2 border-warning bg-warning/10 px-4 py-2 text-xs',
+        attend > 0 ? 'attend' : '',
+      )}
+    >
+      <p className="font-semibold uppercase tracking-wide text-warning">! Needs you</p>
+      {thread.blocked ? <p className="mt-1">{thread.blocked}</p> : null}
+      <ul className="mt-1 space-y-2">
+        {thread.needs.map((need) => (
+          <li key={need.key}>
+            <p className="text-muted-foreground">{need.reason}</p>
+            {need.detail ? (
+              <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+                {need.detail}
+              </p>
+            ) : null}
+            {need.approval_id !== null ? (
+              <p className="mt-1 flex gap-2">
+                {(['allow', 'deny'] as const).map((decision) => (
+                  <button
+                    key={decision}
+                    type="button"
+                    disabled={decide.isPending}
+                    onClick={() =>
+                      need.approval_id !== null &&
+                      decide.mutate({ params: { id: need.approval_id }, body: { decision } })
+                    }
+                    className={cn(
+                      'rounded border px-3 py-0.5 font-semibold',
+                      decision === 'allow'
+                        ? 'border-success text-success hover:bg-success/10'
+                        : 'border-warning text-warning hover:bg-warning/10',
+                    )}
+                  >
+                    {decision === 'allow' ? 'Allow' : 'Deny'}
+                  </button>
+                ))}
+              </p>
+            ) : need.access_id !== null ||
+              need.work_id !== null ||
+              need.proposal_id !== null ||
+              need.deploy_id !== null ||
+              need.parked_id !== null ? (
+              <Link to="/sessions" className="underline">
+                Answer on the board
+              </Link>
+            ) : (
+              <p className="text-muted-foreground">Answer in the prompt line below.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failed ? <p className="mt-1 text-warning">{failed}</p> : null}
+    </div>
   );
 }
 
@@ -474,11 +647,18 @@ function Pane({
   now,
   threads,
   onPick,
+  attend,
+  background,
+  onBackground,
 }: {
   threadId: number | null;
   now: Date;
   threads: ThreadCard[];
   onPick: (id: number) => void;
+  /** Changes each time the operator is sent to this thread for something that needs them. */
+  attend: number;
+  background: BackgroundMode;
+  onBackground: (mode: BackgroundMode) => void;
 }) {
   const transcript = threadApi.transcript.useQuery({
     queryKey: [...KEY, 'transcript', threadId ?? 'general'],
@@ -486,12 +666,35 @@ function Pane({
   });
   const body = transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript) : null;
   const end = useRef<HTMLDivElement>(null);
+  const marker = useRef<HTMLLIElement>(null);
   const count = body?.items.length ?? 0;
+  // Where the operator had read to when this pane opened. It stays put while
+  // the pane is open, so lines arriving now are still below the marker.
+  const [seenAt] = useState(() => readSeen(threadId));
+  const first = useRef(true);
   useEffect(() => {
-    if (count > 0) end.current?.scrollIntoView({ block: 'end' });
-  }, [count]);
+    if (count === 0) return;
+    // The first time, start at the first line not yet seen; after that, follow
+    // the newest line.
+    if (first.current && marker.current) marker.current.scrollIntoView({ block: 'start' });
+    else end.current?.scrollIntoView({ block: 'end' });
+    first.current = false;
+    writeSeen(threadId);
+  }, [count, threadId]);
+  // Sent here for something that needs the operator: the latest words are it.
+  useEffect(() => {
+    if (attend > 0) end.current?.scrollIntoView({ block: 'end' });
+  }, [attend]);
 
   const thread = body?.thread ?? null;
+  const lines = useMemo(() => {
+    const items = body?.items ?? [];
+    return drawn(
+      background === 'hidden' ? items.filter((item) => item.voice !== 'background') : items,
+      seenAt,
+    );
+  }, [body, background, seenAt]);
+  const quiet = (body?.items ?? []).filter((item) => item.voice === 'background').length;
   return (
     <section className="flex min-w-0 flex-1 flex-col border-r last:border-r-0">
       <header className="border-b px-4 py-2">
@@ -499,6 +702,17 @@ function Pane({
           <h2 className="min-w-0 flex-1 truncate font-semibold">
             {threadId === null ? 'Mycroft' : (thread?.title ?? '…')}
           </h2>
+          {quiet > 0 ? (
+            <button
+              type="button"
+              onClick={() => onBackground(BACKGROUND_NEXT[background])}
+              title="How background lines are drawn: folded into rows, all shown, or hidden"
+              className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+            >
+              background: <span className="text-foreground">{background}</span>
+              {background === 'hidden' ? ` (${quiet})` : ''}
+            </button>
+          ) : null}
           {thread ? (
             <span className={cn('shrink-0 text-xs', GLYPH[thread.state].tone)}>
               <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
@@ -547,13 +761,32 @@ function Pane({
           </p>
         ) : (
           <ol>
-            {body.items.map((item) => (
-              <Line key={item.key} item={item} general={threadId === null} />
-            ))}
+            {lines.map((line) =>
+              line.kind === 'new' ? (
+                <li
+                  key={line.key}
+                  ref={marker}
+                  className="mt-3 flex items-center gap-2 text-[11px] text-primary"
+                >
+                  <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
+                  new since you were last here
+                  <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
+                </li>
+              ) : line.kind === 'fold' && background === 'folded' ? (
+                <Fold key={line.key} items={line.items} general={threadId === null} />
+              ) : line.kind === 'fold' ? (
+                line.items.map((item) => (
+                  <Line key={item.key} item={item} general={threadId === null} />
+                ))
+              ) : (
+                <Line key={line.item.key} item={line.item} general={threadId === null} />
+              ),
+            )}
           </ol>
         )}
         <div ref={end} />
       </div>
+      {thread ? <NeedsBlock thread={thread} attend={attend} /> : null}
     </section>
   );
 }
@@ -590,20 +823,6 @@ function Context({
     <aside className="hidden w-72 shrink-0 overflow-y-auto border-l bg-card p-3 text-xs lg:block">
       {thread ? (
         <div className="mb-4 space-y-3">
-          <div>
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Project</p>
-            <p>{thread.project ?? 'None yet: say /project and a name'}</p>
-          </div>
-          <div>
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Model</p>
-            <p>{thread.model ?? 'The default: say /model and a name'}</p>
-          </div>
-          {list(
-            'Waits on',
-            waitsOn.some((t) => t.state !== 'done') ? 'text-primary' : 'text-muted-foreground',
-            waitsOn,
-          )}
-          {list('Asides from it', 'text-muted-foreground', asides)}
           {thread.blocked ? (
             <div>
               <p className="text-[11px] uppercase tracking-wide text-warning">Waiting on you</p>
@@ -611,22 +830,50 @@ function Context({
             </div>
           ) : null}
           {thread.needs.length > 0 ? (
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-warning">Needs you</p>
+            <div className="border-l-2 border-warning pl-2">
+              <p className="text-[11px] uppercase tracking-wide text-warning">! Needs you</p>
               <ul className="space-y-1">
                 {thread.needs.map((need) => (
                   <li key={need.key}>
                     {need.reason}
                     {need.detail ? (
-                      <span className="block text-muted-foreground">{need.detail}</span>
+                      <span className="line-clamp-3 text-muted-foreground">{need.detail}</span>
                     ) : null}
                   </li>
                 ))}
               </ul>
-              <Link to="/sessions" className="underline">
-                Answer on the board
-              </Link>
+              <p className="text-muted-foreground">Answer it above the prompt line.</p>
             </div>
+          ) : null}
+          <div>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Now</p>
+            <p className={GLYPH[thread.state].tone}>
+              <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
+              {STATE_LABEL[thread.state]}
+            </p>
+            {thread.workers
+              .filter((worker) => worker.state === 'working')
+              .map((worker) => (
+                <p key={worker.session_id} className="truncate">
+                  {worker.command ? (
+                    <span className="text-success">› {worker.command}</span>
+                  ) : (
+                    (worker.line ?? worker.title)
+                  )}
+                </p>
+              ))}
+          </div>
+          {list(
+            'Waits on',
+            waitsOn.some((t) => t.state !== 'done') ? 'text-primary' : 'text-muted-foreground',
+            waitsOn,
+          )}
+          {list('Asides from it', 'text-muted-foreground', asides)}
+          {thread.queued > 0 ? (
+            <p>
+              {thread.queued} queued.{' '}
+              <span className="text-muted-foreground">/go sends the oldest.</span>
+            </p>
           ) : null}
           {thread.conflicts.length > 0 ? (
             <div>
@@ -727,23 +974,25 @@ function Context({
               </ul>
             )}
           </div>
-          {thread.queued > 0 ? (
-            <p>
-              {thread.queued} queued.{' '}
-              <span className="text-muted-foreground">/go sends the oldest.</span>
-            </p>
-          ) : null}
+          <p className="border-t pt-2 text-muted-foreground">
+            {thread.project ?? 'No project yet: /project and a name'} ·{' '}
+            {thread.model ?? 'default model: /model and a name'}
+          </p>
         </div>
       ) : null}
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Keys</p>
-      <dl className="mt-1 space-y-1">
-        {HELP.map(([keys, does]) => (
-          <div key={keys}>
-            <dt className="inline text-foreground">{keys}</dt>{' '}
-            <dd className="inline text-muted-foreground">{does}</dd>
-          </div>
-        ))}
-      </dl>
+      <details open={!thread}>
+        <summary className="cursor-pointer text-[11px] uppercase tracking-wide text-muted-foreground">
+          Keys
+        </summary>
+        <dl className="mt-1 space-y-1">
+          {HELP.map(([keys, does]) => (
+            <div key={keys}>
+              <dt className="inline text-foreground">{keys}</dt>{' '}
+              <dd className="inline text-muted-foreground">{does}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </aside>
   );
 }
@@ -834,6 +1083,28 @@ export function ThreadConsole() {
 
   const wrap = useRef<HTMLDivElement>(null);
   const focusPrompt = useCallback(() => wrap.current?.querySelector('textarea')?.focus(), []);
+
+  // Which thread the operator was just sent to for something that needs them,
+  // and how many times: the count changing is what makes its block draw the eye.
+  const [attend, setAttend] = useState<{ id: number; n: number } | null>(() => {
+    // Arriving by a link from an alert or the header's count.
+    const first = selection[0];
+    return params.get('need') && first !== undefined ? { id: first, n: 1 } : null;
+  });
+  const goNeed = (id: number) => {
+    select([id]);
+    setAttend((before) => ({ id, n: (before?.n ?? 0) + 1 }));
+    focusPrompt();
+  };
+  const [background, setBackground] = useState<BackgroundMode>(readBackground);
+  const onBackground = (mode: BackgroundMode) => {
+    setBackground(mode);
+    try {
+      localStorage.setItem(BACKGROUND_KEY, mode);
+    } catch {
+      // It still holds for this visit.
+    }
+  };
   // A change of aim brings that thread's unsent line with it.
   useEffect(() => {
     setText(readDraft(target));
@@ -926,7 +1197,7 @@ export function ThreadConsole() {
       const first = needsYou(threads)[0];
       if (first) {
         event.preventDefault();
-        select([first.thread.id]);
+        goNeed(first.thread.id);
       }
       return;
     }
@@ -1026,7 +1297,7 @@ export function ThreadConsole() {
             <button
               key={thread.id}
               type="button"
-              onClick={() => select([thread.id])}
+              onClick={() => goNeed(thread.id)}
               title={reason}
               className={cn(
                 'flex max-w-md shrink-0 items-baseline gap-2 rounded border px-2 py-0.5 text-left hover:border-warning',
@@ -1066,7 +1337,15 @@ export function ThreadConsole() {
         />
         <main className="flex min-w-0 flex-1">
           {selection.length === 0 ? (
-            <Pane threadId={null} now={now} threads={threads} onPick={(id) => select([id])} />
+            <Pane
+              threadId={null}
+              now={now}
+              threads={threads}
+              onPick={(id) => select([id])}
+              attend={0}
+              background={background}
+              onBackground={onBackground}
+            />
           ) : (
             selection.map((id) => (
               <Pane
@@ -1075,6 +1354,9 @@ export function ThreadConsole() {
                 now={now}
                 threads={threads}
                 onPick={(to) => select([to])}
+                attend={attend?.id === id ? attend.n : 0}
+                background={background}
+                onBackground={onBackground}
               />
             ))
           )}

@@ -184,3 +184,54 @@ export function caretAtEdge(text: string, caret: number, edge: 'first' | 'last')
     ? !text.slice(0, caret).includes('\n')
     : !text.slice(caret).includes('\n');
 }
+
+// ---- a thread's history, as it is drawn ----
+
+/** One thing drawn in a thread's history: a line, or a run of background lines folded into one row. */
+export type Drawn<T> =
+  | { kind: 'line'; item: T }
+  | { kind: 'fold'; key: string; items: T[] }
+  | { kind: 'new'; key: 'new' };
+
+// A display choice: a run of background lines this long or longer is folded
+// into one row. Shorter runs are short enough to read past.
+export const FOLD_FROM = 3;
+
+/**
+ * A thread's lines in the order they are drawn. Runs of background lines are
+ * folded, so what was said to the operator is not lost among housekeeping, and
+ * a marker is put before the first line that arrived after they last looked.
+ * A run is not folded across that marker.
+ */
+export function drawn<T extends { key: string; voice: string; at: Date }>(
+  items: T[],
+  /** When the operator last had this thread open; null the first time. */
+  seenAt: Date | null,
+): Drawn<T>[] {
+  const out: Drawn<T>[] = [];
+  let run: T[] = [];
+  const flush = () => {
+    const first = run[0];
+    if (first && run.length >= FOLD_FROM)
+      out.push({ kind: 'fold', key: `f${first.key}`, items: run });
+    else for (const item of run) out.push({ kind: 'line', item });
+    run = [];
+  };
+  const since = seenAt === null ? null : new Date(seenAt).getTime();
+  // Only worth marking when something was already seen and something is new.
+  const firstNew =
+    since === null ? -1 : items.findIndex((item) => new Date(item.at).getTime() > since);
+  items.forEach((item, index) => {
+    if (index === firstNew && index > 0) {
+      flush();
+      out.push({ kind: 'new', key: 'new' });
+    }
+    if (item.voice === 'background') run.push(item);
+    else {
+      flush();
+      out.push({ kind: 'line', item });
+    }
+  });
+  flush();
+  return out;
+}

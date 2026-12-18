@@ -7,6 +7,7 @@ import { NeedItemSchema } from '../agentSession/agentSession.schemas.js';
 import { ConflictViewSchema } from '../mergeConflict/conflictView.js';
 import { THREAD_NUDGE_KIND, THREAD_NUDGE_SOURCE } from '../threadNudge/threadNudge.constants.js';
 import { THREAD_OWNER, THREAD_RELATION } from './thread.constants.js';
+import { TRANSCRIPT_VOICE } from './transcriptVoice.js';
 import { ThreadSchema } from './thread.schemas.js';
 
 // ---- the console's view of threads ----
@@ -100,12 +101,15 @@ export const TRANSCRIPT_KIND = [
   'received',
   'report',
   'lifecycle',
+  'decision',
 ] as const;
 
 export const TranscriptItemSchema = z.object({
   key: z.string(),
   at: z.coerce.date(),
   kind: z.enum(TRANSCRIPT_KIND),
+  /** Who the line is for: the console draws each voice differently. */
+  voice: z.enum(TRANSCRIPT_VOICE),
   text: z.string(),
   /** The session it came from or the thread it went to; null for the operator's own lines. */
   who: z.string().nullable(),
