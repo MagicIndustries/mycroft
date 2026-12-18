@@ -19,6 +19,8 @@ import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js'
 import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
+import { repoCapabilities } from './repo/repo.capabilities.js';
+import { repoNeedCapabilities } from './repoNeed/repoNeed.capabilities.js';
 import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
 import { routeDecisionCapabilities } from './routeDecision/routeDecision.capabilities.js';
@@ -56,6 +58,8 @@ export const capabilityGroups = [
   partProposalCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
+  repoCapabilities.$group,
+  repoNeedCapabilities.$group,
   repoRefCapabilities.$group,
   roleCapabilities.$group,
   routeDecisionCapabilities.$group,

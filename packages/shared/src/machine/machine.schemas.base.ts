@@ -6,6 +6,10 @@ export const MachineSchemaBase = z.object({
   id: z.number().int(),
   name: z.string(),
   hostname: z.string(),
+  platform: z.string().nullable(),
+  reposRoot: z.string().nullable(),
+  tools: z.unknown().nullable(),
+  surveyedAt: z.coerce.date().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

@@ -8,6 +8,7 @@ export const ProjectFolderSchemaBase = z.object({
   path: z.string(),
   label: z.string().nullable(),
   machine_id: z.number().int().nullable(),
+  repo_id: z.number().int().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

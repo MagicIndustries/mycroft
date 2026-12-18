@@ -25,6 +25,7 @@ const LOOK: Record<Tool, (run: Runner, home: string) => Promise<Found>> = {
       ? true
       : null,
   docker: async (run) => version(await run('docker', ['--version'])),
+  postgres: async (run) => version(await run('postgres', ['--version'])),
   ruby: async (run) => version(await run('ruby', ['--version'])),
   bundler: async (run) => version(await run('bundle', ['--version'])),
   rust: async (run) => version(await run('rustc', ['--version'])),
@@ -56,16 +57,46 @@ export async function lookFor(
 const major = (text: string) => Number(/\d+/.exec(text)?.[0]);
 
 /**
- * Whether what was found meets a need. A version is compared by its major
- * number only, which is as much as `.nvmrc`, `engines` and a JDK number say;
- * a Unity editor must match exactly.
+ * Whether what was found meets a need, by major number only, which is as much
+ * as `.nvmrc`, `engines` and a JDK number say. A bare version asks for that
+ * major exactly, because the next one is where things break (Node 26 fails
+ * tests that pass on 22; Gradle 8 does not run on JDK 26). A range (">=22")
+ * asks for that major or later. A Unity editor must match exactly.
  */
 export function meets(need: Need, found: Found): boolean {
   if (found === null) return false;
   if (!need.version || found === true) return true;
   if (need.tool === 'unity-hub') return found.split(', ').includes(need.version);
   const wanted = major(need.version);
-  return Number.isNaN(wanted) || major(found) >= wanted;
+  if (Number.isNaN(wanted)) return true;
+  return /^\s*v?\d/.test(need.version) ? major(found) === wanted : major(found) >= wanted;
+}
+
+/**
+ * Where else on a machine a wanted major of a tool may be, beside the one on
+ * PATH: Homebrew's versioned kegs. The folder to put first on PATH, and the
+ * version found there, or null.
+ */
+export async function elsewhere(
+  need: Need,
+  run: Runner,
+): Promise<{ bin: string; version: string } | null> {
+  if (!need.version) return null;
+  const wanted = major(need.version);
+  if (Number.isNaN(wanted)) return null;
+  const keg = { node: 'node', java: 'openjdk', postgres: 'postgresql', ruby: 'ruby' }[
+    need.tool as string
+  ];
+  if (!keg) return null;
+  const command = { node: 'node', java: 'java', postgres: 'postgres', ruby: 'ruby' }[
+    need.tool as string
+  ] as string;
+  for (const prefix of ['/opt/homebrew/opt', '/usr/local/opt']) {
+    const bin = `${prefix}/${keg}@${wanted}/bin`;
+    const found = version(await run(`${bin}/${command}`, ['--version']));
+    if (typeof found === 'string' && meets(need, found)) return { bin, version: found };
+  }
+  return null;
 }
 
 export interface Shortfall {

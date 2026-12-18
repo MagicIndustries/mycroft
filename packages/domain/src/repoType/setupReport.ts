@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { probeFolder } from './folderProbe.js';
-import { lookFor, shortfalls, type Runner } from './machineTools.js';
-import { recipeFor } from './recipe.js';
+import { elsewhere, lookFor, shortfalls, type Runner } from './machineTools.js';
+import { recipeFor, type Need, type Recipe } from './recipe.js';
 
 // What a folder needs to be runnable, and what this machine lacks for it.
 // Reads this machine's disk and runs version commands on it; a remote node
@@ -25,7 +25,8 @@ function userPath(): Promise<string> {
   return loginPath;
 }
 
-const run: Runner = async (command, args) => {
+/** Run a command on this machine with the PATH a person's own shell has. */
+export const runHere: Runner = async (command, args) => {
   const PATH = await userPath();
   return new Promise((resolve) => {
     execFile(
@@ -47,14 +48,34 @@ export interface SetupReport {
   missing: string[];
   /** As `missing`, for things only some of the repo's work needs. */
   missingOptional: string[];
+  /** A wanted version that is on this machine but not the one on PATH, and how to use it. */
+  use: string[];
 }
 
-/** The set-up report for a folder on this machine; null when no routine applies to it. */
-export async function setupReport(folder: string): Promise<SetupReport | null> {
+/**
+ * What a repo needs: what was declared for it, then what its files say. A
+ * declared need replaces a detected one for the same tool, because the files
+ * often say less than is true (`engines: >=22` on a repo that fails on 26).
+ */
+export function needsOf(recipe: Recipe | null, declared: readonly Need[]): Need[] {
+  const named = new Set(declared.map((need) => need.tool));
+  return [...declared, ...(recipe?.needs ?? []).filter((need) => !named.has(need.tool))];
+}
+
+/**
+ * The set-up report for a folder on this machine; null when no routine applies
+ * to it and nothing was declared for it.
+ */
+export async function setupReport(
+  folder: string,
+  declared: readonly Need[] = [],
+  run: Runner = runHere,
+): Promise<SetupReport | null> {
   const recipe = recipeFor(probeFolder(folder));
-  if (!recipe) return null;
+  if (!recipe && declared.length === 0) return null;
+  const needs = needsOf(recipe, declared);
   const found = await lookFor(
-    recipe.needs.map((need) => need.tool),
+    needs.map((need) => need.tool),
     run,
     homedir(),
   );
@@ -62,15 +83,25 @@ export async function setupReport(folder: string): Promise<SetupReport | null> {
     `${need.tool}${need.version ? ` ${need.version}` : ''} (${need.why})${
       has === null ? ': not found' : `: found ${has === true ? 'it, version unknown' : has}`
     }`;
-  const short = shortfalls(recipe.needs, found);
+  const short = [];
+  const use: string[] = [];
+  for (const item of shortfalls(needs, found)) {
+    const other = await elsewhere(item.need, run);
+    if (other)
+      use.push(
+        `${item.need.tool} ${other.version} is in ${other.bin} (the one on PATH is ${item.found === null ? 'absent' : String(item.found)}). For every command in this repo, put it first: export PATH=${other.bin}:$PATH`,
+      );
+    else short.push(item);
+  }
   return {
     folder,
-    types: recipe.types,
-    steps: recipe.steps,
-    checks: recipe.checks,
-    notes: recipe.notes,
+    types: recipe?.types ?? [],
+    steps: recipe?.steps ?? [],
+    checks: recipe?.checks ?? [],
+    notes: recipe?.notes ?? [],
     missing: short.filter((s) => !s.need.optional).map(say),
     missingOptional: short.filter((s) => s.need.optional).map(say),
+    use,
   };
 }
 
@@ -81,11 +112,15 @@ export function reportText(report: SetupReport | null, folder: string): string {
   const list = (title: string, items: string[]) =>
     items.length ? [`${title}:`, ...items.map((item) => `  - ${item}`)] : [];
   return [
-    `${report.folder} (${report.types.join(', ')})`,
+    `${report.folder}${report.types.length ? ` (${report.types.join(', ')})` : ''}`,
     ...(report.missing.length + report.missingOptional.length === 0
       ? ['This machine has everything the routine needs.']
       : []),
-    ...list('Missing on this machine', report.missing),
+    ...list('Use this version, not the default', report.use),
+    ...list(
+      'Missing on this machine: install it, or say plainly that you could not',
+      report.missing,
+    ),
     ...list('Missing, needed for only some of its work', report.missingOptional),
     ...list('To set up', report.steps),
     ...list('To check it worked', report.checks),

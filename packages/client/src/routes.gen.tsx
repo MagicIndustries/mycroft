@@ -15,6 +15,8 @@ import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { partProposalRoutes } from './modules/partProposal/partProposal.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
+import { repoRoutes } from './modules/repo/repo.routes.js';
+import { repoNeedRoutes } from './modules/repoNeed/repoNeed.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
 import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.routes.js';
 import { secretRoutes } from './modules/secret/secret.routes.js';
@@ -44,6 +46,8 @@ export const moduleRoutes = [
   ...partProposalRoutes,
   ...projectRoutes,
   ...projectFolderRoutes,
+  ...repoRoutes,
+  ...repoNeedRoutes,
   ...roleRoutes,
   ...routeDecisionRoutes,
   ...secretRoutes,

@@ -12,6 +12,7 @@ export const TOOLS = [
   'yarn',
   'github-packages-token',
   'docker',
+  'postgres',
   'ruby',
   'bundler',
   'rust',
@@ -27,7 +28,10 @@ export type Tool = (typeof TOOLS)[number];
 
 export interface Need {
   tool: Tool;
-  /** The version the repo's files ask for, when they say. */
+  /**
+   * The version asked for, when one is: a bare number ("22", "22.12.0") means
+   * that major and no other; a range (">=22") means that major or later.
+   */
   version?: string;
   why: string;
   /** True when only some of the repo's work needs it (a phone build, say). */
