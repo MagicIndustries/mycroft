@@ -82,9 +82,10 @@ const expect = (ok, what) => {
 
 // ---- 1. A larger task: sub-agents, an outside call, and splits it asks for itself
 log('1. starting the main thread on sonnet');
+// /new: a plain line with no thread in focus is said to Mycroft, which reads it first.
 const started = await say(
   [
-    'Plan a small toy lending library service. Keep every file short. Do these in order:',
+    '/new Plan a small toy lending library service. Keep every file short. Do these in order:',
     '1. With the Agent tool, start two sub-agents at the same time: one writes schema.md (three tables), the other writes api.md (five endpoints), both in your folder.',
     '2. Fetch https://example.com with WebFetch and write its page title into notes.md. This stands in for a call to an outside service.',
     '3. Seed data is separate work. Call propose_split for it as blocking work, with model "haiku", asking for a seed.sql that fits schema.md (give the full path of schema.md in the ask).',
