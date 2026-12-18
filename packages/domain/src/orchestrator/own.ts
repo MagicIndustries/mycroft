@@ -37,6 +37,7 @@ const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   bring_repo: 'arranging',
   relay_merge: 'arranging',
   update_checkout: 'arranging',
+  conflict: 'arranging',
   route_model: 'models',
   other: 'other',
 };

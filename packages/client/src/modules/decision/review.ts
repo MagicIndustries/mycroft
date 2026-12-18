@@ -14,4 +14,5 @@ export const KIND: Record<string, string> = {
   product: 'Product',
   process: 'Process',
   assumption: 'Assumption',
+  conflict: 'Conflict resolution',
 };

@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes } from 'react-router';
 import {
   Activity,
   Gavel,
+  GitMerge,
   Rocket,
   Target,
   GitPullRequestArrow,
@@ -45,6 +46,7 @@ import { partProposalCapabilities } from '@app/shared/partProposal/partProposal.
 import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabilities.js';
 import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
 import { decisionCapabilities } from '@app/shared/decision/decision.capabilities.js';
+import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
 import { threadCapabilities } from '@app/shared/thread/thread.capabilities.js';
 import { useAuth } from './auth.js';
 import { useActor } from './modules/auth/Guarded.js';
@@ -171,6 +173,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Gavel,
     cap: decisionCapabilities.read,
+  },
+  {
+    to: '/mergeConflicts',
+    label: 'Merge conflicts',
+    group: 'Console',
+    icon: GitMerge,
+    cap: mergeConflictCapabilities.read,
   },
   {
     to: '/partProposals',

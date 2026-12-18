@@ -12,6 +12,7 @@ import { environmentCapabilities } from './environment/environment.capabilities.
 import { instructionPartCapabilities } from './instructionPart/instructionPart.capabilities.js';
 import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
+import { mergeConflictCapabilities } from './mergeConflict/mergeConflict.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
@@ -54,6 +55,7 @@ export const capabilityGroups = [
   instructionPartCapabilities.$group,
   instructionPartVersionCapabilities.$group,
   machineCapabilities.$group,
+  mergeConflictCapabilities.$group,
   modelOptionCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,

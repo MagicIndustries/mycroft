@@ -37,6 +37,7 @@ import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
+import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
 import { titleThread } from './titler.js';
@@ -132,12 +133,13 @@ const latest = (...dates: (Date | null)[]) =>
 
 export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
   const ids = rows.map((r) => r.id);
-  const [sessions, entries, board, projects, nudges] = await Promise.all([
+  const [sessions, entries, board, projects, nudges, conflicts] = await Promise.all([
     agentSessionService.findForThreads(ids),
     threadEntryService.findForThreads(ids),
     consoleService.board(actor),
     projectService.findAll(),
     threadNudgeService.findPending(ids),
+    conflictsService.views(ids),
   ]);
   const machineName = new Map<number, string>();
   for (const id of new Set(sessions.flatMap((s) => (s.machine_id === null ? [] : [s.machine_id]))))
@@ -200,6 +202,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       blocked,
       activeAt,
       nudge: ((n) => (n ? nudgeView(n) : null))(nudges.find((n) => n.thread_id === row.id)),
+      conflicts: conflicts.filter((c) => c.thread_id === row.id || c.otherThread_id === row.id),
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'
@@ -883,6 +886,7 @@ export const threadsService = {
     for (const action of await orchestratorActionService.findOfKindsForThread(threadId, [
       'relay_merge',
       'update_checkout',
+      'conflict',
     ]))
       items.push({
         key: `a${action.id}`,

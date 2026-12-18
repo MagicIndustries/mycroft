@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '#db';
 import { threadWorktreeRepositoryBase as base } from './threadWorktree.repository.base.js';
 import { threadWorktree, type ThreadWorktreeRow } from './threadWorktree.table.js';
@@ -15,6 +15,14 @@ export const threadWorktreeRepository = {
       .select()
       .from(threadWorktree)
       .where(isNull(threadWorktree.landedAt))
+      .orderBy(asc(threadWorktree.id));
+  },
+  /** Every worktree of one repo whose branch has landed, oldest first. */
+  findLandedInFolder(folderId: number): Promise<ThreadWorktreeRow[]> {
+    return db
+      .select()
+      .from(threadWorktree)
+      .where(and(eq(threadWorktree.folder_id, folderId), isNotNull(threadWorktree.landedAt)))
       .orderBy(asc(threadWorktree.id));
   },
   findForThread(threadId: number): Promise<ThreadWorktreeRow[]> {

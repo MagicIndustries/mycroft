@@ -5,13 +5,16 @@ import { promisify } from 'node:util';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadWorktree as WorktreeRow } from '@app/shared/threadWorktree/threadWorktree.schemas.js';
+import type { MergeConflict as ConflictRow } from '@app/shared/mergeConflict/mergeConflict.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { mergeConflictService } from '../mergeConflict/mergeConflict.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
+import { allFiles, conflictLine, ending, POLICY, readFiles, type Ending } from './conflicts.js';
 import {
   clashText,
   hasLanded,
@@ -40,6 +43,15 @@ import { baseOf, git, ownClone } from './workspace.js';
 // Nothing is merged or resolved here. A session that is awake is told at once;
 // one that is asleep is not woken for news, and is given it with its next
 // prompt. Every piece of news is also a line in the thread's history.
+//
+// Every conflict found is also kept as a record of its own, which outlives it:
+// which thread, which repo, which files, against what, and how it ended. One
+// thread's branch against the default branch is one record. Two unlanded
+// threads that change the same files share one record, held under the thread
+// with the lower id; when either lands it is closed as superseded and the
+// other thread's conflict with the default branch carries on from it. What was
+// kept and why is added to the record by the session that resolved it (see
+// conflicts.service.ts); a session that has not said is asked.
 
 const run = promisify(execFile);
 
@@ -131,6 +143,24 @@ export async function fastForward(
     : failed(moved.out);
 }
 
+/** Whether `commit` is in the history of `tip`. */
+async function contains(clone: string, tip: string, commit: string | null): Promise<boolean> {
+  if (commit === null) return false;
+  return (await tryGit(clone, 'merge-base', '--is-ancestor', commit, tip)).ok;
+}
+
+/**
+ * The commit on a branch that first took the other side in: the earliest one
+ * on the branch's own line, since the conflict was first seen, that has the
+ * other side in its history. The branch's tip when its line was rewritten.
+ */
+async function tookIn(clone: string, since: string, tip: string, theirs: string): Promise<string> {
+  const line = await git(clone, 'rev-list', '--first-parent', '--reverse', `${since}..${tip}`);
+  for (const commit of (line ?? '').split('\n').filter(Boolean))
+    if (await contains(clone, commit, theirs)) return commit;
+  return tip;
+}
+
 /** Give a thread a piece of news: a line in its history, and its session told or left a note. */
 async function relay(thread: ThreadRow, row: WorktreeRow, text: string, actor: Actor) {
   void noteOwn({ kind: 'relay_merge', thread_id: thread.id, summary: text });
@@ -200,6 +230,79 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
   );
   const working = seen.filter((s) => !landed.includes(s) && s.thread.closedAt === null);
 
+  // The conflicts of this repo that are on record as open, and the ones this
+  // look has ended.
+  const open = await mergeConflictService.findOpenInFolder(folderId);
+  const ended = new Set<number>();
+  /**
+   * The threads whose landed work a branch now conflicts with: those whose
+   * branches changed one of the files in conflict and are not yet in the
+   * branch's own history. Worked out from git, so it holds whether or not the
+   * two were ever seen to clash before one landed.
+   */
+  const causesOf = async (s: Seen, files: string[]): Promise<ThreadRow[]> => {
+    const found: ThreadRow[] = [];
+    const now = new Set(landed.map((l) => l.row.id));
+    const earlier = (await threadWorktreeService.findLandedInFolder(folderId)).filter(
+      (row) => !now.has(row.id),
+    );
+    for (const row of [...landed.map((l) => ({ ...l.row, headSha: l.head })), ...earlier]) {
+      if (row.thread_id === s.thread.id || row.headSha === null) continue;
+      if (found.some((t) => t.id === row.thread_id)) continue;
+      if (await contains(clone, s.head, row.headSha)) continue;
+      const changed = await git(clone, 'diff', '--name-only', row.baseSha, row.headSha);
+      if (!(changed ?? '').split('\n').some((file) => files.includes(file))) continue;
+      const thread =
+        landed.find((l) => l.row.id === row.id)?.thread ??
+        (await threadService.findById(row.thread_id));
+      if (thread) found.push(thread);
+    }
+    return found;
+  };
+  const repoOf = (record: ConflictRow, other: string) =>
+    conflictLine({
+      id: record.id,
+      repo: name,
+      against: record.against,
+      other,
+      files: readFiles(record.files),
+    });
+  /** Close a conflict's record and say so in its thread; a session that settled it without saying how is asked. */
+  const end = async (
+    record: ConflictRow,
+    thread: ThreadRow,
+    how: Ending,
+    resolutionSha: string | null,
+    row?: WorktreeRow,
+  ) => {
+    ended.add(record.id);
+    await mergeConflictService.update(
+      record.id,
+      { state: how.state, note: how.note, resolvedAt: new Date(), resolutionSha },
+      actor,
+    );
+    const other =
+      record.against === 'main'
+        ? main
+        : (titlesAll.get(
+            record.thread_id === thread.id ? (record.otherThread_id ?? 0) : record.thread_id,
+          ) ?? 'another thread');
+    const line = `${repoOf(record, other)} is ${how.state === 'resolved' ? 'resolved' : 'gone'}. ${how.note}`;
+    if (how.state === 'resolved' && record.kept === null && row && thread.closedAt === null) {
+      await relay(
+        thread,
+        row,
+        `${line} Say what you kept from each side and why with conflict_resolved (conflict ${record.id}).`,
+        actor,
+      );
+      result.told += 1;
+      return;
+    }
+    void noteOwn({ kind: 'conflict', thread_id: thread.id, summary: line });
+    await threadService.announce(thread.id);
+  };
+  const titlesAll = new Map(seen.map((s) => [s.thread.id, s.thread.title]));
+
   for (const s of landed) {
     await threadWorktreeService.update(
       s.row.id,
@@ -220,6 +323,37 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       actor,
     );
     result.landed += 1;
+    for (const record of open) {
+      if (ended.has(record.id)) continue;
+      if (record.against === 'main' && record.worktree_id === s.row.id) {
+        // A branch that took the default branch in and ended up the same as
+        // it also reads as landed; the commit that settled it is the merge.
+        const merged = await contains(clone, s.head, record.theirsSha);
+        await end(
+          record,
+          s.thread,
+          ending({ landed: !merged, closed: false, merged }),
+          merged && record.theirsSha
+            ? await tookIn(clone, record.oursSha, s.head, record.theirsSha)
+            : mainSha,
+          s.row,
+        );
+      } else if (
+        record.against === 'thread' &&
+        (record.thread_id === s.thread.id || record.otherThread_id === s.thread.id)
+      ) {
+        ended.add(record.id);
+        await mergeConflictService.update(
+          record.id,
+          {
+            state: 'superseded',
+            resolvedAt: new Date(),
+            note: `"${s.thread.title}" landed first. The other thread's conflict with ${main} carries on from this one.`,
+          },
+          actor,
+        );
+      }
+    }
   }
 
   const first = landed[0];
@@ -241,6 +375,8 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
 
   // Which of the threads still at work would conflict with each other.
   const clashes = new Map<number, Clashes>(working.map((s) => [s.row.id, new Map()]));
+  // `<lower thread id>:<higher thread id>` → the record of that pair's conflict.
+  const pairs = new Map<string, number>();
   const committed = working.filter((s) => s.ahead > 0);
   for (const [i, a] of committed.entries())
     for (const b of committed.slice(i + 1)) {
@@ -249,7 +385,102 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       if (files.length === 0) continue;
       clashes.get(a.row.id)?.set(b.thread.id, files);
       clashes.get(b.row.id)?.set(a.thread.id, files);
+      // One record for the pair, held under the thread with the lower id.
+      const [lo, hi] = a.thread.id < b.thread.id ? [a, b] : [b, a];
+      const known = open.find(
+        (r) =>
+          r.against === 'thread' &&
+          !ended.has(r.id) &&
+          r.thread_id === lo.thread.id &&
+          r.otherThread_id === hi.thread.id,
+      );
+      if (!known) {
+        const made = await mergeConflictService.create(
+          {
+            thread_id: lo.thread.id,
+            folder_id: folderId,
+            worktree_id: lo.row.id,
+            against: 'thread',
+            otherThread_id: hi.thread.id,
+            branch: lo.row.branch,
+            files: files.join('\n'),
+            oursSha: lo.head,
+            theirsSha: hi.head,
+            state: 'open',
+            note: null,
+            resolvedAt: null,
+            resolutionSha: null,
+            kept: null,
+            whatKept: null,
+            reasoning: null,
+            reportedBy_id: null,
+            asked: null,
+            askedAt: null,
+            ruling: null,
+            rulingReason: null,
+            ruledBy: null,
+            decision_id: null,
+          },
+          actor,
+        );
+        pairs.set(`${lo.thread.id}:${hi.thread.id}`, made.id);
+      } else {
+        pairs.set(`${lo.thread.id}:${hi.thread.id}`, known.id);
+        const all = allFiles(readFiles(known.files), files);
+        if (all.length !== readFiles(known.files).length)
+          await mergeConflictService.update(known.id, { files: all.join('\n') }, actor);
+      }
     }
+  // A pair on record that no longer conflicts, with neither side landed: one
+  // took the other in, or a change was withdrawn, or a thread was closed.
+  for (const record of open) {
+    if (record.against !== 'thread' || ended.has(record.id) || record.otherThread_id === null)
+      continue;
+    if (pairs.has(`${record.thread_id}:${record.otherThread_id}`)) continue;
+    const lo = seen.find((s) => s.row.id === record.worktree_id);
+    const hi = seen.find((s) => s.thread.id === record.otherThread_id);
+    const loTook = lo && hi ? await contains(clone, lo.head, record.theirsSha) : false;
+    const hiTook = !loTook && lo && hi ? await contains(clone, hi.head, record.oursSha) : false;
+    const taker = loTook ? lo : hiTook ? hi : undefined;
+    const how = ending({
+      landed: false,
+      closed: !lo || !hi || lo.thread.closedAt !== null || hi.thread.closedAt !== null,
+      merged: taker !== undefined,
+    });
+    const sha =
+      loTook && lo && record.theirsSha
+        ? await tookIn(clone, record.oursSha, lo.head, record.theirsSha)
+        : hiTook && hi && record.theirsSha
+          ? await tookIn(clone, record.theirsSha, hi.head, record.oursSha)
+          : null;
+    const told = taker ?? lo ?? hi;
+    if (told) await end(record, told.thread, how, sha, taker?.row);
+    else {
+      ended.add(record.id);
+      await mergeConflictService.update(
+        record.id,
+        { state: how.state, note: how.note, resolvedAt: new Date() },
+        actor,
+      );
+    }
+  }
+  // A conflict with the default branch on record for a branch that is no
+  // longer at work here: its thread was closed, or the branch is gone.
+  for (const record of open) {
+    if (record.against !== 'main' || ended.has(record.id)) continue;
+    if (working.some((s) => s.row.id === record.worktree_id)) continue;
+    const s = seen.find((x) => x.row.id === record.worktree_id);
+    const how = ending({ landed: false, closed: true, merged: false });
+    if (s) await end(record, s.thread, how, null);
+    else {
+      ended.add(record.id);
+      await mergeConflictService.update(
+        record.id,
+        { state: how.state, note: how.note, resolvedAt: new Date() },
+        actor,
+      );
+    }
+  }
 
   const titles = new Map(seen.map((s) => [s.thread.id, s.thread.title]));
   const landedTitles = landed.map((s) => `"${s.thread.title}"`).join(' and ');
@@ -258,23 +489,85 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
     const files = s.merged.files;
     const conflicts = files.length === 0 ? null : files.join('\n');
     const behind = Number(await git(clone, 'rev-list', '--count', `${s.row.branch}..${mainRef}`));
+
+    // The record of this branch's conflict with the default branch.
+    let record = open.find(
+      (r) => r.against === 'main' && r.worktree_id === s.row.id && !ended.has(r.id),
+    );
+    const fresh = files.length > 0 && !record;
+    if (files.length > 0 && !record) {
+      const cause = await causesOf(s, files);
+      record = await mergeConflictService.create(
+        {
+          thread_id: s.thread.id,
+          folder_id: folderId,
+          worktree_id: s.row.id,
+          against: 'main',
+          // The thread whose landing brought the conflict about, when one did.
+          otherThread_id: cause[0]?.id ?? null,
+          branch: s.row.branch,
+          files: files.join('\n'),
+          oursSha: s.head,
+          theirsSha: mainSha,
+          state: 'open',
+          note:
+            cause.length === 0
+              ? null
+              : `Follows the landing of ${cause.map((c) => `"${c.title}"`).join(' and ')}.`,
+          resolvedAt: null,
+          resolutionSha: null,
+          kept: null,
+          whatKept: null,
+          reasoning: null,
+          reportedBy_id: null,
+          asked: null,
+          askedAt: null,
+          ruling: null,
+          rulingReason: null,
+          ruledBy: null,
+          decision_id: null,
+        },
+        actor,
+      );
+    } else if (files.length > 0 && record) {
+      const all = allFiles(readFiles(record.files), files);
+      if (all.length !== readFiles(record.files).length)
+        await mergeConflictService.update(record.id, { files: all.join('\n') }, actor);
+    } else if (record) {
+      // It conflicted and no longer does: the branch took the default branch
+      // in as it stood then, or a change was withdrawn.
+      const merged = await contains(clone, s.head, record.theirsSha);
+      await end(
+        record,
+        s.thread,
+        ending({ landed: false, closed: false, merged }),
+        merged && record.theirsSha
+          ? await tookIn(clone, record.oursSha, s.head, record.theirsSha)
+          : null,
+        s.row,
+      );
+    }
+    const numbered = record && files.length > 0 ? ` (conflict #${record.id})` : '';
+
     if (landed.length > 0 && behind > 0)
       news.push(
         `The work of ${landedTitles} landed on ${main} in ${name}. Your branch ${s.row.branch} is ${behind} commit${behind === 1 ? '' : 's'} behind ${main} and ${
           files.length === 0
             ? `merges with it cleanly. Bring it up to date (git merge ${mainRef}) before you report your result.`
-            : `would conflict with it in: ${listed(files)}. Merge ${mainRef} into your branch and resolve those before you report your result.`
+            : `would conflict with it in: ${listed(files)}${numbered}. Merge ${mainRef} into your branch and resolve those before you report your result. ${POLICY}`
         }`,
       );
-    else if (conflicts !== null && conflicts !== s.row.conflicts)
+    else if (conflicts !== null && (conflicts !== s.row.conflicts || fresh))
       news.push(
-        `${main} in ${name} has moved, and your branch ${s.row.branch} would now conflict with it in: ${listed(files)}. Merge ${mainRef} into your branch and resolve those before you report your result.`,
+        `${main} in ${name} has moved, and your branch ${s.row.branch} would now conflict with it in: ${listed(files)}${numbered}. Merge ${mainRef} into your branch and resolve those before you report your result. ${POLICY}`,
       );
     const mine = clashes.get(s.row.id) ?? new Map();
-    for (const [other, clashing] of newClashes(readClashes(s.row.clashes), mine))
+    for (const [other, clashing] of newClashes(readClashes(s.row.clashes), mine)) {
+      const pair = pairs.get(`${Math.min(s.thread.id, other)}:${Math.max(s.thread.id, other)}`);
       news.push(
-        `Your work in ${name} and the thread "${titles.get(other) ?? other}" both change: ${listed(clashing)}. Neither has landed. Whichever lands second will have to merge the other's changes in; keep out of those files if your part can.`,
+        `Your work in ${name} and the thread "${titles.get(other) ?? other}" both change: ${listed(clashing)}${pair ? ` (conflict #${pair})` : ''}. Neither has landed. Whichever lands second will have to merge the other's changes in; keep out of those files if your part can.`,
       );
+    }
     await threadWorktreeService.update(
       s.row.id,
       { headSha: s.head, mainSha, conflicts, clashes: clashText(mine) },
