@@ -81,6 +81,10 @@ export const capabilityGrants: CapabilityGrants = {
     'risk-check:create',
     'risk-check:update',
     'risk-check:delete',
+    'term:read',
+    'term:create',
+    'term:update',
+    'term:delete',
   ],
 };
 

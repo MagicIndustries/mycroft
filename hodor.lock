@@ -192,6 +192,11 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "Term": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

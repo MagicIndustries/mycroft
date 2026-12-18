@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linksFor, names } from './match.js';
+import { linksFor, usableTerms, names } from './match.js';
 
 const repos = [
   { id: 1, name: 'emagineer-core', aliases: 'core, the hub, backend', project_id: 10 },
@@ -63,5 +63,50 @@ describe('linksFor', () => {
 
   it('finds nothing in text that names nothing', () => {
     expect(find('what should I have for lunch')).toEqual({ repos: [], links: [], primary: null });
+  });
+});
+
+describe('terms on record', () => {
+  const repos = [{ id: 1, name: 'emagineer-core', aliases: null, project_id: 10 }];
+  const projects = [
+    { id: 10, name: 'emagineer-core', kind: 'repo' as const, aliases: null },
+    { id: 20, name: 'Brickieverse', kind: 'initiative' as const, aliases: null },
+  ];
+  it('name a repo through its own project, and a wider project directly', () => {
+    const found = linksFor(
+      'tidy the hub and the display room',
+      repos,
+      projects,
+      [],
+      [
+        { project_id: 10, term: 'the hub' },
+        { project_id: 20, term: 'display room' },
+      ],
+    );
+    expect(found.repos).toEqual([1]);
+    expect(found.links.map((l) => l.project_id).sort()).toEqual([10, 20]);
+  });
+  it('change nothing when there are none', () => {
+    expect(linksFor('tidy the hub', repos, projects, []).links).toEqual([]);
+  });
+});
+
+describe('terms Mycroft may propose', () => {
+  const typed = 'the brick room needs a new shelf layout, and the shelf editor is slow';
+  it('must be words the operator typed', () => {
+    expect(usableTerms(['brick room', 'display case'], typed, [], [])).toEqual(['brick room']);
+  });
+  it('must not already name something', () => {
+    expect(usableTerms(['brick room', 'shelf editor'], typed, ['Brick Room'], [])).toEqual([
+      'shelf editor',
+    ]);
+  });
+  it('must not be something typed in a thread filed elsewhere', () => {
+    expect(
+      usableTerms(['shelf editor', 'brick room'], typed, [], ['rebuild the shelf editor tests']),
+    ).toEqual(['brick room']);
+  });
+  it('drops very short ones and repeats', () => {
+    expect(usableTerms(['is', 'brick room', 'Brick  Room'], typed, [], [])).toEqual(['brick room']);
   });
 });

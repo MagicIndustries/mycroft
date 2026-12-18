@@ -27,6 +27,7 @@ import { secretContract } from '@app/shared/secret/secret.contract.js';
 import { serviceContract } from '@app/shared/service/service.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
+import { termContract } from '@app/shared/term/term.contract.js';
 import { threadContract } from '@app/shared/thread/thread.contract.js';
 import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
 import { threadNudgeContract } from '@app/shared/threadNudge/threadNudge.contract.js';
@@ -64,6 +65,7 @@ export const modulesContract = {
   services: serviceContract,
   sessionEvents: sessionEventContract,
   settings: settingContract,
+  terms: termContract,
   threads: threadContract,
   threadEntries: threadEntryContract,
   threadNudges: threadNudgeContract,
