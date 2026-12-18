@@ -1,3 +1,4 @@
+import { decisionsService } from '../decisions/decisions.service.js';
 import { decisionControllerBase as base } from './decision.controller.base.js';
 
 // The orchestration tier (owned forever): workflows composing services live
@@ -7,4 +8,6 @@ import { decisionControllerBase as base } from './decision.controller.base.js';
 export const decisionController = {
   ...base,
   // -- custom workflows below --
+  /** Every decision, newest first, as the register shows them. */
+  views: () => decisionsService.views(),
 };

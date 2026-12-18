@@ -1,7 +1,7 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
-import { DECISION_KIND, DECISION_REVIEW } from './decision.constants.js';
+import { DECISION_KIND, DECISION_REVIEW, DECISION_SCOPE } from './decision.constants.js';
 
 export const DecisionSchemaBase = z.object({
   id: z.number().int(),
@@ -16,6 +16,10 @@ export const DecisionSchemaBase = z.object({
   review: z.enum(DECISION_REVIEW),
   reviewNote: z.string().nullable(),
   reviewedAt: z.coerce.date().nullable(),
+  scope: z.enum(DECISION_SCOPE).default('project'),
+  scopeAsked: z.enum(DECISION_SCOPE).nullable(),
+  thread_id: z.number().int().nullable(),
+  folder_id: z.number().int().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

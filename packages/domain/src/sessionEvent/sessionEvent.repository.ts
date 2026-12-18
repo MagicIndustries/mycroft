@@ -10,6 +10,8 @@ import { sessionEvent, type SessionEventRow } from './sessionEvent.table.js';
 // harness for other models. Any other source that can report its tool calls
 // records them as one of these, or adds its type here.
 const COMMANDS = ['hook.PreToolUse', 'harness.tool'];
+// Files a session writes standing notes or rules into, for itself or later sessions.
+const NOTE_FILES = '(/memory/|/\\.claude/rules/|(^|/)(CLAUDE|AGENTS|MEMORY)(\\.local)?\\.md$)';
 const toolName = sql<string>`${sessionEvent.payload}->>'tool_name'`;
 const agentId = sql<string>`coalesce(${sessionEvent.payload}->>'agent_id', '')`;
 
@@ -37,6 +39,26 @@ export const sessionEventRepository = {
    * What says which sub-agents these sessions started, oldest first: each
    * start and stop, and the tool calls that launched one.
    */
+  /**
+   * Tool calls in which these sessions wrote to a file that carries standing
+   * notes or rules for later sessions: a memory folder, CLAUDE.md, AGENTS.md,
+   * a rules folder. Oldest first.
+   */
+  findNoteWrites(sessionIds: number[]): Promise<SessionEventRow[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(sessionEvent)
+      .where(
+        and(
+          inArray(sessionEvent.session_id, sessionIds),
+          eq(sessionEvent.type, 'hook.PreToolUse'),
+          sql`${toolName} in ('Write', 'Edit', 'MultiEdit', 'NotebookEdit')`,
+          sql`${sessionEvent.payload}->'tool_input'->>'file_path' ~* ${NOTE_FILES}`,
+        ),
+      )
+      .orderBy(asc(sessionEvent.id));
+  },
   findSubAgentEvents(sessionIds: number[]): Promise<SessionEventRow[]> {
     if (sessionIds.length === 0) return Promise.resolve([]);
     return db

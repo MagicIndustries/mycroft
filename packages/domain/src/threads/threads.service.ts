@@ -907,18 +907,41 @@ export const threadsService = {
     const mine = new Set((await agentSessionService.findForThreads([threadId])).map((s) => s.id));
     for (const decision of await decisionService.findAll())
       if (
-        decision.fromSession_id !== null &&
-        mine.has(decision.fromSession_id) &&
-        decision.kind !== 'conflict'
+        decision.kind !== 'conflict' &&
+        (decision.thread_id === threadId ||
+          (decision.fromSession_id !== null && mine.has(decision.fromSession_id)))
       )
         items.push({
           key: `d${decision.id}`,
           at: decision.createdAt,
           kind: 'decision',
           voice: 'record',
-          text: `Decision #${decision.id} recorded (${decision.kind}): ${decision.title}`,
+          text: `${decision.kind} #${decision.id}: ${decision.title}\n${decision.decision.trim()}`,
           who: null,
+          decision: {
+            id: decision.id,
+            scope: decision.scope,
+            scopeAsked: decision.scopeAsked,
+            review: decision.review,
+          },
         });
+    // A session writing into a notes or rules file is setting something down
+    // for later sessions, whether or not it recorded a decision: say so here.
+    for (const event of await sessionEventService.findNoteWrites([...mine])) {
+      const file = (
+        (event.payload as Record<string, unknown> | null)?.['tool_input'] as
+          | Record<string, unknown>
+          | undefined
+      )?.['file_path'];
+      items.push({
+        key: `n${event.id}`,
+        at: event.createdAt,
+        kind: 'mycroft',
+        voice: 'record',
+        text: `A session wrote to a notes or rules file: ${typeof file === 'string' ? file : 'unknown file'}. What is written there is read by later sessions.`,
+        who: null,
+      });
+    }
     // The operator's own lines are already in the list as entries; a session's
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());

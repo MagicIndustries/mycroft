@@ -1,50 +1,57 @@
 import { useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import type { Decision } from '@app/shared/decision/decision.schemas.js';
+import { useQueryClient } from '@tanstack/react-query';
+import type { DecisionView } from '@app/shared/decision/decisionView.js';
 import { Button } from '../../components/ui/button.js';
 import { SelectField } from '../../form/SelectField.js';
-import { RecordPicker, useRecordNames } from '../../records/RecordPicker.js';
 import { Pill } from '../../ui/RecordView.js';
 import { decisionApi } from './decision.api.js';
-import { KIND, REVIEW } from './review.js';
+import { KIND, REVIEW, SCOPE, WIDER } from './review.js';
 
-// The decision log, across every project. It opens on what has not been
-// reviewed, newest first; pick a project to go through that project's log
-// alone. The choices are kept in the address, so a view can be linked to.
+// The register: every decision, rule, preference, standing instruction and
+// assumption that a session or a person has put on record, across every
+// project, newest first. It opens on what has not been reviewed. Each one says
+// how far it applies and where it was made; widening is done here or in the
+// thread, one step at a time. The choices are kept in the address, so a view
+// can be linked to.
 
-// The most one list request may ask for (the query schema's own ceiling).
-// Beyond this the log needs paging on the server; the count below says when.
-const MOST = 200;
 const ANY = 'any';
 
 export function DecisionList() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const project = params.get('project') ? Number(params.get('project')) : null;
-  const review = params.get('review') ?? 'unreviewed';
-  const kind = params.get('kind') ?? ANY;
-  const projectName = useRecordNames('project');
+  const pick = (name: string, initial = ANY) => params.get(name) ?? initial;
+  const project = pick('project');
+  const repo = pick('repo');
+  const review = pick('review', 'unreviewed');
+  const kind = pick('kind');
+  const scope = pick('scope');
 
-  const list = decisionApi.list.useQuery({
-    queryKey: ['decisions', 'all'],
-    queryData: { query: { page: 1, pageSize: MOST, sortBy: 'id', sortDir: 'desc' } },
-  });
+  const list = decisionApi.views.useQuery({ queryKey: ['decisions', 'views'] });
   const all = useMemo(
-    () => (list.data?.status === 200 ? (list.data.body.items as Decision[]) : []),
+    () => (list.data?.status === 200 ? (list.data.body.items as DecisionView[]) : []),
     [list.data],
   );
-  const total = list.data?.status === 200 ? list.data.body.total : 0;
+  const update = decisionApi.update.useMutation({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['decisions'] }),
+  });
+  const names = (of: (row: DecisionView) => string | null) =>
+    [...new Set(all.map(of).filter((name): name is string => name !== null))].sort();
   const shown = all.filter(
     (row) =>
-      (project === null || row.project_id === project) &&
+      (project === ANY || row.project === project) &&
+      (repo === ANY || row.repo === repo) &&
       (review === ANY || row.review === review) &&
-      (kind === ANY || row.kind === kind),
+      (kind === ANY || row.kind === kind) &&
+      (scope === ANY || row.scope === scope),
   );
   const waiting = all.filter((row) => row.review === 'unreviewed').length;
 
-  const set = (name: string, value: string | null) => {
+  const set = (name: string, value: string) => {
     const next = new URLSearchParams(params);
-    if (value === null) next.delete(name);
+    // "any" is kept for review, whose own default is not "any".
+    if (value === '' || (value === ANY && name !== 'review')) next.delete(name);
     else next.set(name, value);
     setParams(next, { replace: true });
   };
@@ -53,11 +60,10 @@ export function DecisionList() {
     <section className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Decisions</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Decisions and rules</h1>
           <p className="text-sm text-muted-foreground">
-            What sessions and people have settled about how things are done and how products behave.{' '}
-            {waiting} not yet reviewed.
-            {total > MOST ? ` Showing the newest ${MOST} of ${total}.` : ''}
+            What sessions and people have put on record: decisions, rules, preferences, standing
+            instructions and assumptions, each with how far it applies. {waiting} not yet reviewed.
           </p>
         </div>
         <Button variant="outline" onClick={() => void navigate('/decisions/new')}>
@@ -65,12 +71,18 @@ export function DecisionList() {
         </Button>
       </header>
 
-      <div className="grid max-w-3xl gap-4 sm:grid-cols-3">
-        <RecordPicker
-          kind="project"
+      <div className="grid max-w-5xl gap-4 sm:grid-cols-5">
+        <SelectField
           label="Project"
           value={project}
-          onChange={(id) => set('project', id === null ? null : String(id))}
+          onChange={(value) => set('project', value)}
+          options={[ANY, ...names((row) => row.project)]}
+        />
+        <SelectField
+          label="Repo"
+          value={repo}
+          onChange={(value) => set('repo', value)}
+          options={[ANY, ...names((row) => row.repo)]}
         />
         <SelectField
           label="Review"
@@ -81,45 +93,72 @@ export function DecisionList() {
         <SelectField
           label="Kind"
           value={kind}
-          onChange={(value) => set('kind', value || ANY)}
+          onChange={(value) => set('kind', value)}
           options={[ANY, ...Object.keys(KIND)]}
+        />
+        <SelectField
+          label="Applies to"
+          value={scope}
+          onChange={(value) => set('scope', value)}
+          options={[ANY, ...Object.keys(SCOPE)]}
         />
       </div>
 
       {list.isPending ? (
         <p>Loading…</p>
+      ) : list.isError ? (
+        <p className="text-sm text-destructive">The register could not be loaded.</p>
       ) : shown.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No decisions match.</p>
+        <p className="text-sm text-muted-foreground">Nothing on record matches.</p>
       ) : (
         <ul className="space-y-3">
           {shown.map((row) => {
             const state = REVIEW[row.review] ?? { label: row.review, tone: 'muted' as const };
+            const wider = WIDER[row.scope];
             return (
               <li key={row.id} className="rounded-lg border bg-card p-4">
                 <p className="flex flex-wrap items-center gap-2 text-sm">
                   <Pill tone={state.tone}>{state.label}</Pill>
                   <span className="text-muted-foreground">{KIND[row.kind] ?? row.kind}</span>
                   <span className="text-muted-foreground">·</span>
-                  {row.project_id ? (
+                  <span>
+                    applies to <span className="font-medium">{SCOPE[row.scope]}</span>
+                    {row.scopeAsked && row.scopeAsked !== row.scope ? (
+                      <span className="text-muted-foreground">
+                        {' '}
+                        (the session wanted {SCOPE[row.scopeAsked]})
+                      </span>
+                    ) : null}
+                  </span>
+                  {wider ? (
                     <button
                       type="button"
-                      className="underline"
-                      onClick={() => set('project', String(row.project_id))}
+                      className="rounded border px-2 text-xs hover:bg-accent"
+                      disabled={update.isPending}
+                      onClick={() =>
+                        update.mutate({ params: { id: row.id }, body: { scope: wider } })
+                      }
                     >
-                      {projectName(row.project_id) || `project ${row.project_id}`}
+                      Widen to {SCOPE[wider]}
                     </button>
-                  ) : (
-                    <span>Every project</span>
-                  )}
-                  <span className="text-muted-foreground">
-                    · {new Date(row.createdAt).toLocaleDateString()}
-                  </span>
+                  ) : null}
                 </p>
                 <Link className="mt-1 block font-medium" to={`/decisions/${row.id}`}>
                   {row.title}
                 </Link>
                 <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">
                   {row.decision}
+                </p>
+                <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                  <span>{row.project ?? 'no project'}</span>
+                  {row.repo ? <span>repo {row.repo}</span> : null}
+                  {row.thread_id !== null ? (
+                    <Link className="underline" to={`/console?t=${row.thread_id}`}>
+                      made in "{row.thread ?? `thread ${row.thread_id}`}"
+                    </Link>
+                  ) : null}
+                  <span>by {row.session ?? 'a person'}</span>
+                  <span>{new Date(row.createdAt).toLocaleString()}</span>
                 </p>
               </li>
             );
