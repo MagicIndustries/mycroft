@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addRepo, isRepo, isUntrusted, prepareWorkspace } from './workspace.js';
+import { addRepo, isRepo, isUntrusted, prepareWorkspace, remoteSlug } from './workspace.js';
 
 // Against real git, in folders made for the test: a repo with one commit and
 // no remote, and a plain folder.
@@ -14,6 +14,7 @@ const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, 
 
 beforeAll(() => {
   process.env['MYCROFT_WORKSPACES'] = join(scratch, 'workspaces');
+  process.env['MYCROFT_REPOS'] = join(scratch, 'repos');
   execFileSync('mkdir', ['-p', repo, plain]);
   sh(repo, 'init', '-q', '-b', 'main');
   writeFileSync(join(repo, 'README.md'), 'hello\n');
@@ -22,6 +23,7 @@ beforeAll(() => {
 });
 afterAll(() => {
   delete process.env['MYCROFT_WORKSPACES'];
+  delete process.env['MYCROFT_REPOS'];
   execFileSync('rm', ['-rf', scratch]);
 });
 
@@ -35,6 +37,19 @@ describe('where a thread works', () => {
     expect(sh(tree, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim()).toBe('mycroft/t7-news');
     expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim()).toBe('main');
     expect(place.brief).toContain(repo);
+    // The branch and the worktree belong to Mycroft's own clone, not the checkout.
+    expect(sh(repo, 'branch', '--list', 'mycroft/*').toString().trim()).toBe('');
+    expect(sh(repo, 'worktree', 'list').toString().trim().split('\n')).toHaveLength(1);
+    expect(existsSync(join(scratch, 'repos', 'local', 'repo.git'))).toBe(true);
+  });
+  it('names its clone of a repo after the remote', () => {
+    expect(remoteSlug('git@github.com:emagineer-tech/embricks.git')).toBe(
+      'emagineer-tech/embricks',
+    );
+    expect(remoteSlug('https://github.com/MagicIndustries/mycroft.git')).toBe(
+      'MagicIndustries/mycroft',
+    );
+    expect(remoteSlug('/tmp/somewhere')).toBe('tmp/somewhere');
   });
   it('uses the same worktree the next time', async () => {
     const again = await prepareWorkspace(7, 'renamed', repo);
