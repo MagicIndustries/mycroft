@@ -209,3 +209,25 @@ h1, h2, h3, h4, h5, h6 {
     animation-duration: 0.01s;
   }
 }
+
+/* What needs the operator, when they have just been sent to it from an alert or
+   the needs-you strip: its edge pulses a few times, then rests. With motion
+   turned down it is simply outlined. */
+@keyframes attend {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px var(--warning);
+  }
+}
+.attend {
+  animation: attend 0.9s ease-in-out 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .attend {
+    animation: none;
+    box-shadow: inset 0 0 0 3px var(--warning);
+  }
+}

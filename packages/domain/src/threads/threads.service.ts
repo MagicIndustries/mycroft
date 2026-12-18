@@ -37,6 +37,8 @@ import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
 import { firstTitle, matchByName, sessionName, threadState } from './state.js';
+import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
+import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
@@ -820,6 +822,7 @@ export const threadsService = {
         key: `t${entry.id}`,
         at: entry.createdAt,
         kind: entry.kind,
+        voice: voiceOf(entry.kind),
         text: entry.body,
         who,
       });
@@ -828,6 +831,7 @@ export const threadsService = {
           key: `o${entry.id}`,
           at: entry.doneAt ?? entry.updatedAt ?? entry.createdAt,
           kind: 'mycroft',
+          voice: voiceOf('mycroft', { general: threadId === undefined }),
           text: entry.outcome,
           who: null,
         });
@@ -854,6 +858,7 @@ export const threadsService = {
           key: `a${action.id}`,
           at: action.createdAt,
           kind: 'mycroft',
+          voice: 'background',
           text: `${action.failed ? 'FAILED: ' : ''}${action.summary}${action.thread_id !== null && titles.has(action.thread_id) ? ` (for "${titles.get(action.thread_id)}")` : ''}${action.durationMs !== null && action.durationMs >= 1000 ? ` · ${(action.durationMs / 1000).toFixed(1)}s` : ''}`,
           who: null,
         });
@@ -863,7 +868,7 @@ export const threadsService = {
     for (const entry of entries) add(entry, null);
     // Where it came from, and what split out of it.
     const lifecycle = (key: string, at: Date, text: string) =>
-      items.push({ key, at, kind: 'lifecycle', text, who: null });
+      items.push({ key, at, kind: 'lifecycle', voice: 'background', text, who: null });
     if (row.parent_id !== null) {
       const parent = await threadService.findById(row.parent_id);
       lifecycle(
@@ -887,14 +892,33 @@ export const threadsService = {
       'relay_merge',
       'update_checkout',
       'conflict',
+      'risk_check',
     ]))
       items.push({
         key: `a${action.id}`,
         at: action.createdAt,
         kind: 'mycroft',
+        voice: voiceOf('mycroft', { action: action.kind }),
         text: `${action.failed ? 'FAILED: ' : ''}${action.summary}`,
         who: null,
       });
+    // Decisions its sessions put in the log, where they were made. A conflict's
+    // resolution is already here as the conflict's own line.
+    const mine = new Set((await agentSessionService.findForThreads([threadId])).map((s) => s.id));
+    for (const decision of await decisionService.findAll())
+      if (
+        decision.fromSession_id !== null &&
+        mine.has(decision.fromSession_id) &&
+        decision.kind !== 'conflict'
+      )
+        items.push({
+          key: `d${decision.id}`,
+          at: decision.createdAt,
+          kind: 'decision',
+          voice: 'record',
+          text: `Decision #${decision.id} recorded (${decision.kind}): ${decision.title}`,
+          who: null,
+        });
     // The operator's own lines are already in the list as entries; a session's
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());
@@ -909,6 +933,7 @@ export const threadsService = {
           key: `s${session.id}-${item.key}`,
           at: item.at,
           kind: item.kind,
+          voice: voiceOf(item.kind),
           text: item.text,
           who: item.kind === 'received' || item.kind === 'sent' ? item.peer : session.title,
         });

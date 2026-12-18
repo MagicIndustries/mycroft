@@ -17,14 +17,17 @@ function Count() {
   useLiveInvalidate(null, CONSOLE_EVENTS, CONSOLE_KEYS);
   const board = agentSessionApi.board.useQuery({ queryKey: [...CONSOLE_KEY, 'board'] });
   if (board.data?.status !== 200) return null;
-  const { needs } = board.data.body as Board;
+  const { needs, sessions } = board.data.body as Board;
+  // Straight to the thread of the first thing waiting, where it is marked; the
+  // board when that session works for no thread.
+  const thread = sessions.find((s) => s.id === needs[0]?.session_id)?.thread_id ?? null;
   const oldest = needs.reduce<Date | null>(
     (first, n) => (first === null || new Date(n.since) < first ? new Date(n.since) : first),
     null,
   );
   return (
     <Link
-      to="/sessions"
+      to={thread === null ? '/sessions' : `/console?t=${thread}&need=1`}
       className={cn(
         'rounded-md border px-2 py-1 text-xs',
         needs.length > 0 ? 'border-warning/60 font-medium' : 'text-muted-foreground',
