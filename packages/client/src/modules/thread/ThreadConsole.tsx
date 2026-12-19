@@ -730,9 +730,7 @@ function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) 
           <li key={need.key}>
             <p className="text-muted-foreground">{need.reason}</p>
             {need.detail ? (
-              <p className="whitespace-pre-wrap break-words text-sm text-foreground">
-                {need.detail}
-              </p>
+              <Markdown text={need.detail} mode="markdown" breaks className="mt-1 text-sm" />
             ) : null}
             {need.approval_id !== null ? (
               <p className="mt-1 flex gap-2">

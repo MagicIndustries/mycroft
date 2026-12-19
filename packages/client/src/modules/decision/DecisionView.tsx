@@ -20,6 +20,7 @@ import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { UserChipById } from '../user/UserChipById.js';
 import { decisionApi } from './decision.api.js';
 import { KIND, REVIEW, SCOPE, WIDER } from './review.js';
+import { Markdown } from '../../ui/Markdown.js';
 
 // One decision in full, and the place it is reviewed: confirm it, mark it
 // wrong, or mark it superseded, with a note. A session reading the log is told
@@ -57,7 +58,7 @@ export function DecisionView() {
       body: { review, reviewNote: text.trim() || null, reviewedAt: new Date() },
     });
   const long = (value: string | null) =>
-    value ? <p className="whitespace-pre-wrap text-sm">{value}</p> : <Empty />;
+    value ? <Markdown text={value} mode="markdown" breaks className="text-sm" /> : <Empty />;
 
   return (
     <RecordView
