@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import { alerts, deployments } from '#providers';
@@ -16,6 +15,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { secretService } from '../secret/secret.service.js';
 import type { DeployRunner, StepResult } from './deployProvider.js';
 import { logOf, releaseId } from './wording.js';
+import { mycroftHome } from '../home.js';
 
 // Deployments Mycroft makes itself.
 //
@@ -130,11 +130,11 @@ async function finish(deployment: Deployment, target: Target, ok: boolean, steps
 async function run(id: number): Promise<void> {
   const actor = await systemActor();
   const deployment = await deploymentService.findById(id);
-  if (!deployment || deployment.state !== 'queued' || running.has(id)) return;
+  if (deployment?.state !== 'queued' || running.has(id)) return;
   const target = await deployTargetService.findById(deployment.target_id);
   if (!target) return;
   running.add(id);
-  const cwd = join(homedir(), '.mycroft', 'deploys', String(id));
+  const cwd = join(mycroftHome(), 'deploys', String(id));
   const done: StepResult[] = [];
   try {
     const repo = await repoOf(target.project_id);
@@ -157,7 +157,7 @@ async function run(id: number): Promise<void> {
       PASSED_ON.flatMap((key) => (process.env[key] ? [[key, process.env[key] as string]] : [])),
     );
     // Command-line tools Mycroft installed for itself (ansible among them) are found first.
-    baseEnv['PATH'] = `${join(homedir(), '.mycroft', 'tools', 'bin')}:${baseEnv['PATH'] ?? ''}`;
+    baseEnv['PATH'] = `${join(mycroftHome(), 'tools', 'bin')}:${baseEnv['PATH'] ?? ''}`;
     const held = await secretService.findAll();
     const result = await deployments.run(plan, {
       cwd,

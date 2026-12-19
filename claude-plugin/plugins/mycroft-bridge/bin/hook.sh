@@ -11,8 +11,11 @@
 # The node's address and token live in ~/.mycroft/node.env. Without that file,
 # or with Mycroft down, this does nothing and the session carries on untouched;
 # a failed call is noted in ~/.mycroft/hook.log so a lost event can be explained.
-[ -f "$HOME/.mycroft/node.env" ] || exit 0
-. "$HOME/.mycroft/node.env"
+# Where Mycroft keeps its things on this machine; a second instance sets its own.
+MYCROFT_HOME="${MYCROFT_HOME:-$HOME/.mycroft}"
+
+[ -f "$MYCROFT_HOME/node.env" ] || exit 0
+. "$MYCROFT_HOME/node.env"
 if [ "${3:-}" = background ]; then
   body=$(mktemp "${TMPDIR:-/tmp}/mycroft-hook.XXXXXX")
   cat > "$body"
@@ -32,7 +35,7 @@ if [ "${3:-}" = gate ]; then
   code=$?
   err=$(cat "$errfile"); rm -f "$errfile" "$body"
   if [ "$code" -eq 0 ]; then printf '%s' "$out"; exit 0; fi
-  printf '%s %s exit=%s %s\n' "$(date -u +%FT%TZ)" "$1" "$code" "$err" >> "$HOME/.mycroft/hook.log"
+  printf '%s %s exit=%s %s\n' "$(date -u +%FT%TZ)" "$1" "$code" "$err" >> "$MYCROFT_HOME/hook.log"
   printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Mycroft could not be reached to check this action against its risk rules, so it was not run. Wait a moment and try again."}}'
   exit 0
 fi
@@ -42,5 +45,5 @@ curl --silent --show-error --fail --max-time "${2:-5}" -X POST \
   --data-binary @- "$MYCROFT_URL/bridge/hooks/$1" 2>"$errfile"
 code=$?
 err=$(cat "$errfile"); rm -f "$errfile"
-[ "$code" -eq 0 ] || printf '%s %s exit=%s %s\n' "$(date -u +%FT%TZ)" "$1" "$code" "$err" >> "$HOME/.mycroft/hook.log"
+[ "$code" -eq 0 ] || printf '%s %s exit=%s %s\n' "$(date -u +%FT%TZ)" "$1" "$code" "$err" >> "$MYCROFT_HOME/hook.log"
 exit 0

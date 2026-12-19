@@ -7,16 +7,19 @@
 # the last time, so a session redrawing its line does not post each time.
 # Fails open and silent: without ~/.mycroft/node.env, or with Mycroft down,
 # nothing happens.
+# Where Mycroft keeps its things on this machine; a second instance sets its own.
+MYCROFT_HOME="${MYCROFT_HOME:-$HOME/.mycroft}"
+
 body=$(cat)
 printf 'mycroft'
-[ -f "$HOME/.mycroft/node.env" ] || exit 0
+[ -f "$MYCROFT_HOME/node.env" ] || exit 0
 case "$body" in *'"rate_limits"'*) ;; *) exit 0 ;; esac
 # The figures after "rate_limits", as one line, to compare with last time.
 now=$(printf '%s' "$body" | tr -d '\n' | sed 's/.*"rate_limits"//' | grep -o '"\(used_percentage\|resets_at\)":[0-9.]*' | tr '\n' ' ')
 seen="${TMPDIR:-/tmp}/mycroft-usage-$(id -u)-$(printf '%s' "${CLAUDE_CONFIG_DIR:-default}" | cksum | cut -d' ' -f1)"
 [ -f "$seen" ] && [ "$(cat "$seen")" = "$now" ] && exit 0
 printf '%s' "$now" > "$seen"
-. "$HOME/.mycroft/node.env"
+. "$MYCROFT_HOME/node.env"
 file=$(mktemp "${TMPDIR:-/tmp}/mycroft-usage.XXXXXX")
 printf '%s' "$body" > "$file"
 ( curl --silent --fail --max-time 5 -X POST \

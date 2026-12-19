@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 
 const trust = process.argv.includes('--trust');
 const home = homedir();
-const root = process.env.MYCROFT_WORKSPACES || join(home, '.mycroft', 'workspaces');
+const mycroftHome = process.env.MYCROFT_HOME || join(home, '.mycroft');
+const root = process.env.MYCROFT_WORKSPACES || join(mycroftHome, 'workspaces');
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const claudeConfig = join(home, '.claude.json');
 
@@ -56,7 +57,7 @@ else {
 }
 
 // How sessions reach Mycroft: the node's address and token, read by the plugin's hooks.
-const nodeEnv = join(home, '.mycroft', 'node.env');
+const nodeEnv = join(mycroftHome, 'node.env');
 const names = existsSync(nodeEnv)
   ? readFileSync(nodeEnv, 'utf8').split('\n').map((line) => line.split('=')[0].trim())
   : [];
