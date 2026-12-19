@@ -1,3 +1,4 @@
+import { AGENT_PURPOSE } from '../agentSession/agentSession.constants.js';
 import { z } from 'zod';
 import {
   RouteDecisionSchemaBase,
@@ -30,6 +31,8 @@ export type RouteDecisionQuery = z.infer<typeof RouteDecisionQuerySchema>;
 export const RouteRequestSchema = z.object({
   body: z.string().min(1),
   project_id: z.number().int().optional(),
+  /** What the work is for, when that is known: it decides which models are preferred. */
+  purpose: z.enum(AGENT_PURPOSE).nullable().optional(),
 });
 export type RouteRequest = z.infer<typeof RouteRequestSchema>;
 

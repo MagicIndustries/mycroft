@@ -758,7 +758,11 @@ export const bridgeService = {
     let route_id: number | null = null;
     if (input.model === SESSION_MODEL_AUTO) {
       const route = await routingService.suggest(
-        { body: ask ?? input.body, ...(project ? { project_id: project.id } : {}) },
+        {
+          body: ask ?? input.body,
+          ...(project ? { project_id: project.id } : {}),
+          purpose: input.purpose ?? null,
+        },
         actor,
       );
       if (route && !('error' in route)) ({ model, reason, id: route_id } = route);

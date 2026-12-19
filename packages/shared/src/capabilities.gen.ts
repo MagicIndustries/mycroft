@@ -15,6 +15,7 @@ import { instructionPartVersionCapabilities } from './instructionPartVersion/ins
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { mergeConflictCapabilities } from './mergeConflict/mergeConflict.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
+import { modelPreferenceCapabilities } from './modelPreference/modelPreference.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
@@ -64,6 +65,7 @@ export const capabilityGroups = [
   machineCapabilities.$group,
   mergeConflictCapabilities.$group,
   modelOptionCapabilities.$group,
+  modelPreferenceCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,
   parkedItemCapabilities.$group,

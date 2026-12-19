@@ -11,6 +11,7 @@ import { environmentContract } from '@app/shared/environment/environment.contrac
 import { instructionPartContract } from '@app/shared/instructionPart/instructionPart.contract.js';
 import { mergeConflictContract } from '@app/shared/mergeConflict/mergeConflict.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
+import { modelPreferenceContract } from '@app/shared/modelPreference/modelPreference.contract.js';
 import { orchestratorActionContract } from '@app/shared/orchestratorAction/orchestratorAction.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
@@ -52,6 +53,7 @@ export const modulesContract = {
   instructionParts: instructionPartContract,
   mergeConflicts: mergeConflictContract,
   modelOptions: modelOptionContract,
+  modelPreferences: modelPreferenceContract,
   orchestratorActions: orchestratorActionContract,
   organisations: organisationContract,
   parkedItems: parkedItemContract,

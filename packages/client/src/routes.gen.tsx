@@ -11,6 +11,7 @@ import { environmentRoutes } from './modules/environment/environment.routes.js';
 import { instructionPartRoutes } from './modules/instructionPart/instructionPart.routes.js';
 import { mergeConflictRoutes } from './modules/mergeConflict/mergeConflict.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
+import { modelPreferenceRoutes } from './modules/modelPreference/modelPreference.routes.js';
 import { orchestratorActionRoutes } from './modules/orchestratorAction/orchestratorAction.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
 import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
@@ -52,6 +53,7 @@ export const moduleRoutes = [
   ...instructionPartRoutes,
   ...mergeConflictRoutes,
   ...modelOptionRoutes,
+  ...modelPreferenceRoutes,
   ...orchestratorActionRoutes,
   ...organisationRoutes,
   ...parkedItemRoutes,

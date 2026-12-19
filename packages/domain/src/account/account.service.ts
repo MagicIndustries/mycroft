@@ -9,4 +9,5 @@ export const accountService = {
   // -- custom domain methods below --
   findAll: () => repo.findAll(),
   findDefaultLogin: () => repo.findDefaultLogin(),
+  findByLogin: (login: string) => repo.findByLogin(login),
 };

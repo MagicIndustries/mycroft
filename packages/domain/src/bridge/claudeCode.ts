@@ -44,7 +44,38 @@ export interface ClaudeAgent {
   state?: string;
 }
 
+export interface ClaudeLogin {
+  email: string;
+  organisation: string | null;
+  /** The plan as Claude Code names it, such as max_5x. */
+  plan: string | null;
+}
+
 export const claudeCode = {
+  /**
+   * What this machine's Claude Code is signed in as, from `claude auth status`;
+   * null when it is not signed in to a subscription or the CLI is unavailable.
+   * The fields beyond the documented ones (email, orgName, planTier) are read
+   * as they were seen on 2026-12-19.
+   */
+  async login(): Promise<ClaudeLogin | null> {
+    try {
+      const { stdout } = await run('claude', ['auth', 'status'], { timeout: 10_000 });
+      const status = JSON.parse(stdout) as Record<string, unknown>;
+      const text = (key: string) =>
+        typeof status[key] === 'string' ? (status[key] as string) : null;
+      const email = text('email');
+      if (!email) return null;
+      return {
+        email,
+        organisation: text('orgName'),
+        plan: text('planTier') ?? text('subscriptionType'),
+      };
+    } catch {
+      return null;
+    }
+  },
+
   /** Sessions Claude Code knows about on this machine; empty when the CLI is unavailable. */
   async agents(): Promise<ClaudeAgent[]> {
     try {
