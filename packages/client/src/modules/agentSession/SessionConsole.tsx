@@ -32,6 +32,7 @@ import {
   stateFor,
   useNow,
 } from './sessionDisplay.js';
+import { Markdown } from '../../ui/Markdown.js';
 
 // One session, as a conversation: what it was asked, what it said, the bus
 // messages it sent and received, and a box to say something to it. Open on
@@ -89,7 +90,8 @@ function TimelineItem({ item }: { item: Item }) {
         <p className="text-xs font-medium text-muted-foreground">
           {WHO[item.kind](item)} · {formatWhen(item.at)}
         </p>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm">{item.text}</p>
+        {/* What a session wrote is markdown; what was typed to it keeps its line breaks. */}
+        <Markdown text={item.text} mode="markdown" breaks={!outgoing} className="mt-1 text-sm" />
       </div>
     </li>
   );

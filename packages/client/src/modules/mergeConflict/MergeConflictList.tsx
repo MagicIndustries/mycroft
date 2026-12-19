@@ -6,6 +6,7 @@ import { SelectField } from '../../form/SelectField.js';
 import { Pill } from '../../ui/RecordView.js';
 import { mergeConflictApi } from './mergeConflict.api.js';
 import { KEPT, RULED_BY, STATE, againstWords } from './words.js';
+import { Markdown } from '../../ui/Markdown.js';
 
 // Every merge conflict Mycroft has found between threads' branches and their
 // repos, newest first: what conflicted, how it ended, what was kept and why,
@@ -109,36 +110,30 @@ export function MergeConflictList() {
                 {row.files.join(', ')}
               </p>
               {row.note ? <p className="mt-1 text-muted-foreground">{row.note}</p> : null}
-              {row.asked ? (
-                <p className="mt-2 whitespace-pre-wrap">
-                  <span className="text-muted-foreground">Asked: </span>
-                  {row.asked}
-                </p>
-              ) : null}
+              {row.asked ? <Said label="Asked" text={row.asked} web={row.repoUrl} /> : null}
               {row.ruling || row.rulingReason ? (
-                <p className="mt-2 whitespace-pre-wrap">
-                  <span className="text-muted-foreground">
-                    {row.ruledBy
-                      ? `Ruled by ${RULED_BY[row.ruledBy]}: `
-                      : 'Mycroft could not rule: '}
-                  </span>
-                  {row.ruling ?? row.rulingReason}
-                  {row.ruling && row.rulingReason && row.ruledBy === 'mycroft' ? (
-                    <span className="block text-muted-foreground">Reason: {row.rulingReason}</span>
-                  ) : null}
-                </p>
+                <Said
+                  label={
+                    row.ruledBy ? `Ruled by ${RULED_BY[row.ruledBy]}` : 'Mycroft could not rule'
+                  }
+                  text={row.ruling ?? row.rulingReason ?? ''}
+                  web={row.repoUrl}
+                />
+              ) : null}
+              {row.ruling && row.rulingReason && row.ruledBy === 'mycroft' ? (
+                <Said label="Reason" text={row.rulingReason} web={row.repoUrl} />
               ) : null}
               {row.kept ? (
-                <p className="mt-2 whitespace-pre-wrap">
-                  <span className="text-muted-foreground">
-                    {row.reportedBy ?? 'A session'} {KEPT[row.kept]}:{' '}
-                  </span>
-                  {row.whatKept}
-                  <span className="block">
-                    <span className="text-muted-foreground">Why: </span>
-                    {row.reasoning}
-                  </span>
-                </p>
+                <>
+                  <Said
+                    label={`${row.reportedBy ?? 'A session'} ${KEPT[row.kept]}`}
+                    text={row.whatKept ?? ''}
+                    web={row.repoUrl}
+                  />
+                  {row.reasoning ? (
+                    <Said label="Why" text={row.reasoning} web={row.repoUrl} />
+                  ) : null}
+                </>
               ) : null}
               <p className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
                 <span>
@@ -166,5 +161,15 @@ export function MergeConflictList() {
         </ul>
       )}
     </section>
+  );
+}
+
+/** Something a session or an arbiter wrote, under a line saying whose it is; drawn as markdown. */
+function Said({ label, text, web }: { label: string; text: string; web: string | null }) {
+  return (
+    <div className="mt-2">
+      <p className="text-muted-foreground">{label}:</p>
+      <Markdown text={text} web={web} mode="markdown" className="mt-1" />
+    </div>
   );
 }
