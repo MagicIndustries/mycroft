@@ -40,6 +40,7 @@ import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { readCommand } from './commands.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
+import { namedProject } from './namedProject.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
@@ -482,6 +483,57 @@ async function launch(
   }
 }
 
+/**
+ * File a new thread under the project its opening prompt named, making that
+ * project when there is no record of it. Returns the project, or null when the
+ * prompt named none or the operator has already filed the thread by hand.
+ */
+async function fileUnderNamed(
+  threadId: number,
+  prompt: string,
+  answer: { newProject: string | null; partOf: string | null },
+  projects: Awaited<ReturnType<typeof projectService.findAll>>,
+  actor: Actor,
+) {
+  const named = namedProject(answer, prompt, projects);
+  if (!named) return null;
+  if ((await projectLinksService.forThread(threadId)).some((l) => l.how === 'operator'))
+    return null;
+  const parent = 'make' in named ? projects.find((p) => p.id === named.partOf) : undefined;
+  const project =
+    'existing' in named
+      ? projects.find((p) => p.id === named.existing)
+      : await projectService.create(
+          {
+            name: named.make,
+            // A body of work he named, not a repo: see project.constants.
+            kind: 'initiative',
+            parent_id: parent?.id ?? null,
+            organisation_id: parent?.organisation_id ?? null,
+            description: `Named in the prompt that opened thread ${threadId}.`,
+            aliases: null,
+            // The rest as the table sets them for any new project.
+            assemblesInstructions: false,
+            requestsNeedApproval: true,
+            alertsOnRequests: true,
+            alertsOnChanges: false,
+            keepsCheckoutCurrent: true,
+          },
+          actor,
+        );
+  if (!project) return null;
+  await threadService.update(threadId, { project_id: project.id }, actor);
+  await projectLinksService.add(threadId, project.id, 'prompt', actor);
+  if ('make' in named)
+    void noteOwn({
+      kind: 'title_thread',
+      thread_id: threadId,
+      summary: `Made the project "${project.name}"${parent ? `, as part of ${parent.name},` : ''} because the prompt named it, and filed this thread under it. /project and a name files the thread elsewhere.`,
+      detail: { project_id: project.id, parent_id: parent?.id ?? null },
+    });
+  return project;
+}
+
 /** A new thread's first moments: name it, file it under a project, start it. */
 async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Promise<void> {
   launching.add(entry.id);
@@ -506,9 +558,12 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
           : { summary: `Could not name a new thread: ${a.out.slice(0, 300)}`, failed: true },
     );
     if (answer.ok) {
+      // A project the prompt itself named: made if it is new, and the thread is
+      // filed there, ahead of whatever the words or the model pointed to.
+      const named = await fileUnderNamed(thread.id, entry.body, answer, projects, actor);
       // The operator may have renamed it or filed it while the model was thinking.
       const now = await threadService.findById(thread.id);
-      const project = projects.find((p) => p.name === answer.project);
+      const project = named ? undefined : projects.find((p) => p.name === answer.project);
       current =
         (await threadService.update(
           thread.id,
