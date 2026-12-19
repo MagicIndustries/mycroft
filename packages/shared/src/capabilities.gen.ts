@@ -17,6 +17,7 @@ import { mergeConflictCapabilities } from './mergeConflict/mergeConflict.capabil
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { modelPreferenceCapabilities } from './modelPreference/modelPreference.capabilities.js';
 import { modelTrialCapabilities } from './modelTrial/modelTrial.capabilities.js';
+import { nodeLoadCapabilities } from './nodeLoad/nodeLoad.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { ownCallCapabilities } from './ownCall/ownCall.capabilities.js';
@@ -69,6 +70,7 @@ export const capabilityGroups = [
   modelOptionCapabilities.$group,
   modelPreferenceCapabilities.$group,
   modelTrialCapabilities.$group,
+  nodeLoadCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,
   ownCallCapabilities.$group,

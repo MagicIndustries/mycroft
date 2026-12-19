@@ -60,6 +60,7 @@ import { workLimitCapabilities } from '@app/shared/workLimit/workLimit.capabilit
 import { accountCapabilities } from '@app/shared/account/account.capabilities.js';
 import { modelTrialCapabilities } from '@app/shared/modelTrial/modelTrial.capabilities.js';
 import { ownCallCapabilities } from '@app/shared/ownCall/ownCall.capabilities.js';
+import { nodeLoadCapabilities } from '@app/shared/nodeLoad/nodeLoad.capabilities.js';
 import { modelPreferenceCapabilities } from '@app/shared/modelPreference/modelPreference.capabilities.js';
 import { quotaReadingCapabilities } from '@app/shared/quotaReading/quotaReading.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
@@ -245,6 +246,13 @@ const NAV: NavItem[] = [
     group: 'Records',
     icon: Gauge,
     cap: quotaReadingCapabilities.read,
+  },
+  {
+    to: '/nodeLoads',
+    label: 'Node load readings',
+    group: 'Records',
+    icon: Cpu,
+    cap: nodeLoadCapabilities.read,
   },
   {
     to: '/riskChecks',
