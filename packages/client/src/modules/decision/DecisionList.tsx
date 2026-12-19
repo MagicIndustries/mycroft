@@ -8,6 +8,7 @@ import { RecordPicker } from '../../records/RecordPicker.js';
 import { Pill } from '../../ui/RecordView.js';
 import { decisionApi } from './decision.api.js';
 import { KIND, REVIEW, SCOPE, WIDER } from './review.js';
+import { Markdown } from '../../ui/Markdown.js';
 
 // The register: every decision, rule, preference, standing instruction and
 // assumption that a session or a person has put on record, across every
@@ -192,9 +193,11 @@ export function DecisionList() {
                 <Link className="mt-1 block font-medium" to={`/decisions/${row.id}`}>
                   {row.title}
                 </Link>
-                <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">
-                  {row.decision}
-                </p>
+                {/* The start of the decision, drawn as it will be when opened: about
+                    four lines of it, cut off cleanly. */}
+                <div className="mt-1 max-h-[5.5rem] overflow-hidden text-muted-foreground">
+                  <Markdown text={row.decision} mode="markdown" breaks className="text-sm" />
+                </div>
                 <p className="mt-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                   <span>{row.project ?? 'no project'}</span>
                   {row.repo ? <span>repo {row.repo}</span> : null}
