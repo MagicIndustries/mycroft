@@ -6,6 +6,8 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { readUsage } from '../agentSession/transcriptUsage.js';
 import { threadService } from '../thread/thread.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
+import { loadService } from '../node/load.service.js';
+import { nodeService } from '../node/node.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import { type InForce, inForce, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
 
@@ -73,7 +75,8 @@ export const limitsService = {
   /** Whether a new session may start for this thread now; see `startHeld`. */
   async forStart(thread: ThreadRow) {
     const limits = await this.inForce();
-    if (!limits.sessions_working && !limits.tokens_per_thread) return null;
+    const asksNode = limits.node_load_percent || limits.node_memory_free_gb;
+    if (!limits.sessions_working && !limits.tokens_per_thread && !asksNode) return null;
     let working = await workingNow();
     // Before anything is held for want of room, the count is checked against
     // what Claude Code itself says: a session it reports as blocked or idle is
@@ -102,7 +105,17 @@ export const limitsService = {
           },
         );
       }
-    return startHeld(limits, { working, treeTokens });
+    // A limit on the node's load is checked against a reading taken now, not
+    // the last scheduled one, which may be minutes old.
+    const read = asksNode ? await loadService.read(await systemActor()) : null;
+    const node = read
+      ? {
+          name: (await nodeService.here(await systemActor())).name,
+          loadPercent: read.loadPercent,
+          memoryAvailableMb: read.memoryAvailableMb,
+        }
+      : undefined;
+    return startHeld(limits, { working, treeTokens, ...(node ? { node } : {}) });
   },
 
   /** Why a session's split out of this thread goes to the operator and does not start by itself; null when it may. */

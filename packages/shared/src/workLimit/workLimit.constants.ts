@@ -7,7 +7,16 @@ export const WORK_LIMIT_KIND = [
   'sessions_per_thread',
   'split_depth',
   'tokens_per_thread',
+  // No new session starts while the node's one-minute load is at or above this percent of its cores.
+  'node_load_percent',
+  // No new session starts while the node has less than this many GB of memory free.
+  'node_memory_free_gb',
 ] as const;
+
+// A limit is a ceiling, except these, which are floors: of two in force the higher one is the tighter.
+export const WORK_LIMIT_FLOORS: readonly (typeof WORK_LIMIT_KIND)[number][] = [
+  'node_memory_free_gb',
+];
 export type WorkLimitKind = (typeof WORK_LIMIT_KIND)[number];
 
 export const WORK_LIMIT_STATUS = ['active', 'proposed', 'retired'] as const;

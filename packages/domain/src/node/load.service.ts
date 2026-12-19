@@ -44,7 +44,15 @@ async function readHere(): Promise<LoadReading> {
   };
 }
 
+// Told each time a reading is kept: work that waited for the node to quieten
+// is looked at again.
+const readHandlers: (() => void)[] = [];
+
 export const loadService = {
+  onRead(told: () => void): void {
+    readHandlers.push(told);
+  },
+
   /** Read this machine's load now and keep it. */
   async read(actor: Actor) {
     const machine = await nodeService.here(actor);
@@ -53,7 +61,12 @@ export const loadService = {
     const sessionsWorking = (await agentSessionService.findLive()).filter(
       (s) => s.state === 'working' && (s.machine_id === null || s.machine_id === machine.id),
     ).length;
-    return nodeLoadService.create({ machine_id: machine.id, ...reading, sessionsWorking }, actor);
+    const row = await nodeLoadService.create(
+      { machine_id: machine.id, ...reading, sessionsWorking },
+      actor,
+    );
+    for (const told of readHandlers) told();
+    return row;
   },
 
   /** Each node with its newest reading. */

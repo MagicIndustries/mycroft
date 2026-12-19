@@ -29,6 +29,8 @@ const KIND_WORDS: Record<WorkLimitKind, string> = {
   sessions_per_thread: 'sessions under one thread before a split asks you',
   split_depth: 'how deep session splits start by themselves',
   tokens_per_thread: 'tokens one thread and its splits may use before asking you',
+  node_load_percent: 'node load (% of its cores) at which no new session starts',
+  node_memory_free_gb: 'GB of memory the node must have free for a new session to start',
 };
 
 const columns: Column<WorkLimitRow>[] = [

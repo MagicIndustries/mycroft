@@ -1,4 +1,7 @@
-import type { WorkLimitKind } from '@app/shared/workLimit/workLimit.constants.js';
+import {
+  WORK_LIMIT_FLOORS,
+  type WorkLimitKind,
+} from '@app/shared/workLimit/workLimit.constants.js';
 
 // How much work may run at once, and how far it may spread without the
 // operator. The numbers are records the operator keeps (work limits); nothing
@@ -20,7 +23,11 @@ export function inForce(rows: LimitRow[]): InForce {
   for (const row of rows) {
     if (row.status !== 'active') continue;
     const held = out[row.kind];
-    if (!held || row.amount < held.amount) out[row.kind] = { name: row.name, amount: row.amount };
+    const tighter = WORK_LIMIT_FLOORS.includes(row.kind)
+      ? (a: number, b: number) => a > b
+      : (a: number, b: number) => a < b;
+    if (!held || tighter(row.amount, held.amount))
+      out[row.kind] = { name: row.name, amount: row.amount };
   }
   return out;
 }
@@ -36,6 +43,8 @@ export interface StartFacts {
   working: number;
   /** Tokens used so far by the thread, the thread it split out of, and everything split out of that. */
   treeTokens: number;
+  /** The node the session would start on, as just read; left out when no limit asks about it. */
+  node?: { name: string; loadPercent: number; memoryAvailableMb: number | null };
 }
 
 /**
@@ -57,6 +66,24 @@ export function startHeld(
   if (room && facts.working >= room.amount)
     return {
       wait: `${WAITING_FOR_ROOM}: ${facts.working} ${facts.working === 1 ? 'session is' : 'sessions are'} working and the limit "${room.name}" is ${room.amount}. It starts when one stops; /go starts it now.`,
+    };
+  // A busy node: nothing is wanted of the operator, and it is looked at again
+  // each time the node's load is read.
+  const load = limits.node_load_percent;
+  if (load && facts.node && facts.node.loadPercent >= load.amount)
+    return {
+      wait: `${WAITING_FOR_ROOM}: ${facts.node.name} is at ${facts.node.loadPercent}% load and the limit "${load.name}" is ${load.amount}%. It starts when the load drops; /go starts it now.`,
+    };
+  const memory = limits.node_memory_free_gb;
+  // A node whose free memory could not be read is not held: there is nothing to compare.
+  if (
+    memory &&
+    facts.node &&
+    facts.node.memoryAvailableMb !== null &&
+    facts.node.memoryAvailableMb < memory.amount * 1024
+  )
+    return {
+      wait: `${WAITING_FOR_ROOM}: ${facts.node.name} has ${Math.round(facts.node.memoryAvailableMb / 1024)} GB of memory free and the limit "${memory.name}" asks for ${memory.amount}. It starts when memory is freed; /go starts it now.`,
     };
   return null;
 }
