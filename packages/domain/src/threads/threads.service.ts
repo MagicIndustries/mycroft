@@ -24,6 +24,7 @@ import {
 import { PURPOSE_MEANS, readPurpose } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { limitsService } from '../limits/limits.service.js';
+import { quotaService } from '../quota/quota.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/threadEntry.schemas.js';
@@ -924,6 +925,7 @@ export const threadsService = {
     return {
       threads: await cards([...recent, ...older], actor),
       capacity: await limitsService.capacity(),
+      quotas: await quotaService.standing(),
     };
   },
 

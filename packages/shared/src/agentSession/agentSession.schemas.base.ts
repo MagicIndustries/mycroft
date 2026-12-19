@@ -39,6 +39,7 @@ export const AgentSessionSchemaBase = z.object({
   purpose: z.enum(AGENT_PURPOSE).nullable(),
   startedBy: z.enum(AGENT_STARTED_BY).nullable(),
   parent_session_id: z.number().int().nullable(),
+  account_id: z.number().int().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

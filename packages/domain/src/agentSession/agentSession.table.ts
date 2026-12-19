@@ -10,6 +10,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
+import { account } from '../account/account.table.js';
 import { machine } from '../machine/machine.table.js';
 import { project } from '../project/project.table.js';
 import { thread } from '../thread/thread.table.js';
@@ -85,6 +86,9 @@ export const agentSession = pgTable('agent_session', {
   parent_session_id: integer('parent_session_id').references((): AnyPgColumn => agentSession.id, {
     onDelete: 'restrict',
   }),
+  // The account its model calls are made on, once known. No foreign key is
+  // declared the other way round: readings point at sessions.
+  account_id: integer('account_id').references(() => account.id, { onDelete: 'restrict' }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

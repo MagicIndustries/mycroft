@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
 import { PurposeMark } from './PurposeMark.js';
+import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
   ThreadCard,
@@ -1384,6 +1385,7 @@ export function ThreadConsole() {
   const running = threads.filter((t) => t.state === 'running').length;
   const queuedForRoom = threads.filter((t) => t.state === 'waiting').length;
   const capacity = overview.data?.status === 200 ? overview.data.body.capacity : null;
+  const quotas = overview.data?.status === 200 ? overview.data.body.quotas : [];
   const aim =
     target !== null
       ? (focused?.title ?? `thread ${target}`)
@@ -1416,6 +1418,23 @@ export function ThreadConsole() {
             {queuedForRoom > 0 ? ` · ${queuedForRoom} waiting for room` : ''}
           </Link>
         ) : null}
+        {quotas.map((quota) => {
+          const line = quotaLine(quota, now);
+          const full = quota.windows.some(
+            (w) => (w.resetsAt === null || new Date(w.resetsAt) > now) && w.usedPercent >= 100,
+          );
+          return line ? (
+            <Link
+              key={quota.account_id}
+              to={`/accounts/${quota.account_id}`}
+              className={cn('hover:underline', full ? 'text-warning' : 'text-muted-foreground')}
+              title={`${quota.name}: how much of its limits is used, as last read from a session`}
+            >
+              {quotas.length > 1 ? `${quota.name}: ` : ''}
+              {line}
+            </Link>
+          ) : null;
+        })}
         <span className="ml-auto flex gap-4 text-muted-foreground">
           <button
             type="button"
