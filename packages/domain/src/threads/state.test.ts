@@ -6,6 +6,7 @@ import {
   matchByName,
   sessionName,
   threadState,
+  brief,
 } from './state.js';
 
 const now = new Date('2026-12-14T10:00:00Z');
@@ -95,5 +96,18 @@ describe('finishedUnseen', () => {
     expect(finishedUnseen(thread({ state: 'running' }))).toBe(false);
     expect(finishedUnseen(thread({ kind: 'helper' }))).toBe(false);
     expect(finishedUnseen(thread({ owner: 'mycroft' }))).toBe(false);
+  });
+});
+
+describe('brief', () => {
+  it('gives the first line only, so instructions further down are not passed on', () => {
+    expect(
+      brief('Rendering behind a provider.\nKeep it short and do exactly this:\n1. git clone'),
+    ).toBe('Rendering behind a provider.');
+  });
+  it('cuts a long first line short', () => {
+    const cut = brief('x'.repeat(500));
+    expect(cut).toHaveLength(300);
+    expect(cut.endsWith('…')).toBe(true);
   });
 });

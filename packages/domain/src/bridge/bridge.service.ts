@@ -49,7 +49,7 @@ import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 import { harnessNotice, promptKind } from './promptKind.js';
-import { awaitsFirstPrompt } from './firstPrompt.js';
+import { awaitsFirstPrompt, FIRST_PROMPT_WAIT_MS } from './firstPrompt.js';
 import { forThread } from '../ownCall/context.js';
 import { mycroftHome } from '../home.js';
 
@@ -319,6 +319,8 @@ const unprompted = new Map<string, number>();
 // fires its SessionEnd, which must not end the session: the conversation
 // carries on under a new Claude Code id.
 const waking = new Set<number>();
+// When each of those restarts began.
+const wakingSince = new Map<number, number>();
 
 // What the operator said a session is, for sessions Mycroft has asked Claude
 // Code to start but has not yet heard from, by title. The first hook from a
@@ -1146,10 +1148,25 @@ async function deliver(
   // started in a terminal keeps its mail until that person's next prompt.
   // One Mycroft put to sleep is no longer listed by Claude Code, and is
   // started again from its own conversation all the same.
-  const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
-  if (agent?.kind !== 'background' && !revive) return 'queued';
-  const messages = await busMessageService.findQueuedFor(target.id);
+  //
+  // One restart at a time. Two messages arriving together each used to restart
+  // the session, which made two processes of the one conversation and a second
+  // record with no thread (seen 2026-12-20). The mark is set before anything
+  // is waited on, so the second finds it; its mail stays queued and is taken
+  // when the restarted turn ends.
+  // A restart whose new process never reported is given up on after the same
+  // wait as a first prompt, so the session is not left unable to be woken.
+  const since = wakingSince.get(target.id);
+  if (waking.has(target.id) && since !== undefined && Date.now() - since < FIRST_PROMPT_WAIT_MS)
+    return 'queued';
   waking.add(target.id);
+  wakingSince.set(target.id, Date.now());
+  const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
+  if (agent?.kind !== 'background' && !revive) {
+    waking.delete(target.id);
+    return 'queued';
+  }
+  const messages = await busMessageService.findQueuedFor(target.id);
   const rulesFile = target.project_id
     ? await rulesFileFor(target.project_id, target.cwd, target.title)
     : null;
@@ -1169,6 +1186,8 @@ async function deliver(
     waking.delete(target.id);
     return 'queued';
   }
+  // Until the new process has taken this prompt it is not restarted again.
+  unprompted.set(target.title, Date.now());
   await busMessageService.markDelivered(
     messages.map((m) => m.id),
     actor,

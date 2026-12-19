@@ -56,7 +56,14 @@ import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
-import { finishedUnseen, firstTitle, matchByName, sessionName, threadState } from './state.js';
+import {
+  finishedUnseen,
+  firstTitle,
+  matchByName,
+  sessionName,
+  threadState,
+  brief,
+} from './state.js';
 import { headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
 import { decisionService } from '../decision/decision.service.js';
@@ -744,10 +751,13 @@ export async function splitOff(
       parent.id,
       [
         // A thread still to be named is not called by its opening words.
-        `Mycroft: a line of work has been split out of this thread into a thread of its own${input.title === null ? '' : `, "${child.title}"`}. What caused it: ${input.why}`,
+        // That it is not this session's work is said before what the work is,
+        // and only the gist of it is given (see `brief`).
+        `Mycroft: a line of work has been split out of this thread into a thread of its own${input.title === null ? '' : `, "${child.title}"`}. Another session is doing it. Do NOT do that work here; this is only to let you know.`,
+        `What it is, in brief: ${brief(input.why)}`,
         ...moved,
         input.relation === 'blocking'
-          ? 'This thread waits on it. Carry on with whatever does not depend on it; its result will be sent to you when it is finished. Do not do that work here.'
+          ? 'This thread waits on it. Carry on with whatever does not depend on it; its result will be sent to you when it is finished.'
           : 'This thread does not wait on it.',
       ].join('\n'),
       actor,
