@@ -30,11 +30,30 @@ export function orderThreads(threads: ThreadCard[]): ThreadCard[] {
     threads.filter((t) => t.state === state).sort((a, b) => at(b) - at(a)),
   );
   // A pinned thread is listed whatever its state, so it never counts as history.
+  // Nor does a finished helper: it is part of its parent's record, listed
+  // (folded away, see foldFinished) for as long as its parent is, and it does
+  // not take one of the few places kept for closed threads.
   const kept = (group: ThreadCard[]) => {
     let left = DONE_SHOWN;
-    return group.filter((t) => t.pinOrder != null || left-- > 0);
+    return group.filter((t) => t.pinOrder != null || t.kind === 'helper' || left-- > 0);
   };
-  return byState.flatMap((group, i) => (THREAD_STATE[i] === 'done' ? kept(group) : group));
+  const all = byState.flatMap((group, i) => (THREAD_STATE[i] === 'done' ? kept(group) : group));
+  const ids = new Set(all.map((t) => t.id));
+  const orphan = (t: ThreadCard) =>
+    t.kind === 'helper' &&
+    t.state === 'done' &&
+    t.pinOrder == null &&
+    (t.parent_id == null || !ids.has(t.parent_id));
+  // Dropping one helper can leave a helper of its own without a parent.
+  for (let found = true; found; ) {
+    found = false;
+    for (const t of all)
+      if (ids.has(t.id) && orphan(t)) {
+        ids.delete(t.id);
+        found = true;
+      }
+  }
+  return all.filter((t) => ids.has(t.id));
 }
 
 export interface Waiting {
@@ -174,6 +193,80 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
       : [...groups];
   for (const [name, members] of ordered)
     for (const root of members) walk(root.t, 0, `${by}:${name}`, name);
+  return out;
+}
+
+/** One thing drawn in the list: a thread, or a thread's finished helpers folded into one row. */
+export type RailItem =
+  | { kind: 'row'; row: ListedThread }
+  | {
+      kind: 'fold';
+      /** The thread whose finished helpers these are. */
+      parent: number;
+      depth: number;
+      group: ListGroup;
+      label: string;
+      count: number;
+      open: boolean;
+    };
+
+/**
+ * The list with each thread's finished helpers folded into one row, placed
+ * where the first of them would be. A helper that is still at work is always
+ * listed. The folded ones are listed again under the row when its thread is in
+ * `open`; and one that is in `keep` (it is selected) is listed whatever else,
+ * with what it set off, so what the operator is looking at never disappears.
+ */
+export function foldFinished(
+  rows: ListedThread[],
+  open: ReadonlySet<number>,
+  keep: readonly number[] = [],
+): RailItem[] {
+  const finished = (row: ListedThread) =>
+    row.depth > 0 && row.thread.kind === 'helper' && row.thread.state === 'done';
+  // The thread each row sits under: the nearest row above it one step less deep.
+  const above: number[] = [];
+  const parents = rows.map((row) => {
+    above.length = row.depth;
+    const parent = above[row.depth - 1] ?? null;
+    above[row.depth] = row.thread.id;
+    return parent;
+  });
+  const counts = new Map<number, number>();
+  rows.forEach((row, i) => {
+    const parent = parents[i];
+    if (parent != null && finished(row)) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+  });
+  const out: RailItem[] = [];
+  const folded = new Set<number>();
+  for (let i = 0; i < rows.length; ) {
+    const row = rows[i] as ListedThread;
+    const parent = parents[i];
+    if (parent == null || !finished(row)) {
+      out.push({ kind: 'row', row });
+      i += 1;
+      continue;
+    }
+    // The helper and whatever it set off move together.
+    let end = i + 1;
+    while (end < rows.length && (rows[end]?.depth ?? 0) > row.depth) end += 1;
+    const tree = rows.slice(i, end);
+    if (!folded.has(parent)) {
+      folded.add(parent);
+      out.push({
+        kind: 'fold',
+        parent,
+        depth: row.depth,
+        group: row.group,
+        label: row.label,
+        count: counts.get(parent) ?? 0,
+        open: open.has(parent),
+      });
+    }
+    if (open.has(parent) || tree.some((r) => keep.includes(r.thread.id)))
+      for (const r of tree) out.push({ kind: 'row', row: r });
+    i = end;
+  }
   return out;
 }
 

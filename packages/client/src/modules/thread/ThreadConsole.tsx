@@ -32,10 +32,11 @@ import {
   MAX_PANES,
   STATE_LABEL,
   SUGGEST_PAUSE_MS,
-  type ListedThread,
   type ListGroup,
   arrangePins,
   drawn,
+  foldFinished,
+  type RailItem,
   needsYou,
   caretAtEdge,
   completeName,
@@ -257,22 +258,27 @@ export function whoseMark(
 }
 
 function Rail({
-  threads,
+  items,
   selection,
   finished,
   now,
   onPick,
   onArrange,
+  onFold,
 }: {
+  /** The list as drawn: threads, and each thread's finished helpers folded into one row. */
+  items: RailItem[];
+  /** Open or close the finished helpers of this thread. */
+  onFold: (parent: number) => void;
   /** The threads whose work stopped while the operator was looking elsewhere. */
   finished: ReadonlyMap<number, string>;
   /** The new pinned list after a drag or a pin button; absent when the operator may not change it. */
   onArrange?: (pinned: number[]) => void;
-  threads: ListedThread[];
   selection: number[];
   now: Date;
   onPick: (id: number, add: boolean) => void;
 }) {
+  const threads = items.flatMap((item) => (item.kind === 'row' ? [item.row] : []));
   const pinned = threads
     .filter((r) => r.group === 'pinned' && r.depth === 0)
     .map((r) => r.thread.id);
@@ -301,19 +307,29 @@ function Rail({
   const cards: {
     group: ListGroup;
     label: string;
-    rows: ListedThread[];
+    rows: RailItem[];
     needs: number;
     running: number;
+    /** Its threads, counting the ones folded away. */
+    count: number;
   }[] = [];
-  for (const row of threads) {
+  for (const item of items) {
+    const { group, label } = item.kind === 'row' ? item.row : item;
     let card = cards[cards.length - 1];
-    if (!card || card.group !== row.group) {
-      card = { group: row.group, label: row.label, rows: [], needs: 0, running: 0 };
+    if (!card || card.group !== group) {
+      card = { group, label, rows: [], needs: 0, running: 0, count: 0 };
       cards.push(card);
     }
-    card.rows.push(row);
-    if (row.thread.state === 'needs_you') card.needs += 1;
-    if (row.thread.state === 'running') card.running += 1;
+    card.rows.push(item);
+    // An open fold's helpers are counted by the fold, not again as rows.
+    if (item.kind === 'fold') card.count += item.count;
+    else if (
+      !(item.row.thread.kind === 'helper' && item.row.thread.state === 'done' && item.row.depth > 0)
+    )
+      card.count += 1;
+    if (item.kind !== 'row') continue;
+    if (item.row.thread.state === 'needs_you') card.needs += 1;
+    if (item.row.thread.state === 'running') card.running += 1;
   }
   return (
     <nav
@@ -345,8 +361,8 @@ function Rail({
             card.needs > 0 ? 'border-warning/60' : 'border-border',
           )}
         >
-          <header className="flex items-baseline gap-2 border-b px-2.5 py-1.5">
-            <h3 className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-foreground/90">
+          <header className="flex items-baseline gap-2 px-2.5 pb-0.5 pt-1.5">
+            <h3 className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               {card.label}
             </h3>
             {card.needs > 0 ? (
@@ -360,10 +376,31 @@ function Rail({
                 <span className="sr-only"> running</span>
               </span>
             ) : null}
-            <span className="shrink-0 text-[11px] text-muted-foreground">{card.rows.length}</span>
+            <span className="shrink-0 text-[11px] text-muted-foreground">{card.count}</span>
           </header>
           <ul>
-            {card.rows.map(({ thread, depth, group }) => {
+            {card.rows.map((item) => {
+              if (item.kind === 'fold')
+                return (
+                  <li key={`fold-${item.parent}`}>
+                    <button
+                      type="button"
+                      aria-expanded={item.open}
+                      onClick={() => onFold(item.parent)}
+                      title={
+                        item.open
+                          ? 'Fold its finished helpers away'
+                          : 'List the helpers that have finished'
+                      }
+                      className="block w-full border-l-2 border-transparent px-2.5 py-1 text-left text-[11px] text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                      style={{ paddingLeft: `${0.625 + Math.min(item.depth, 4) * 0.875}rem` }}
+                    >
+                      <span aria-hidden="true">{item.open ? '▾' : '▸'}</span> {item.count} finished
+                      helper{item.count === 1 ? '' : 's'}
+                    </button>
+                  </li>
+                );
+              const { thread, depth, group } = item.row;
               const isPinned = thread.pinOrder != null;
               // A thread listed under another moves with it, so only the top of a tree is dragged.
               const movable = onArrange !== undefined && depth === 0;
@@ -389,7 +426,7 @@ function Rail({
               return (
                 <li
                   key={thread.id}
-                  className="group/row relative border-b border-border/50 last:border-b-0"
+                  className="group/row relative"
                   {...(depth === 0
                     ? target(
                         thread.id,
@@ -1595,6 +1632,12 @@ export function ThreadConsole() {
     [overview.data, showOwn, grouping],
   );
   const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
+  // The threads whose finished helpers are listed; the rest are folded away.
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<number>>(new Set());
+  const rail = useMemo(
+    () => foldFinished(listed, openFolds, selection),
+    [listed, openFolds, selection],
+  );
   const focused = threads.find((t) => t.id === target) ?? null;
 
   // The prompt's history is the history of where it is aimed.
@@ -1767,7 +1810,8 @@ export function ThreadConsole() {
     if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
       const next = step(
-        threads.map((t) => t.id),
+        // Only what is listed: a folded helper is not a step.
+        rail.flatMap((item) => (item.kind === 'row' ? [item.row.thread.id] : [])),
         selection[selection.length - 1] ?? null,
         event.key === 'ArrowDown' ? 1 : -1,
       );
@@ -1941,7 +1985,14 @@ export function ThreadConsole() {
           {...(canSay
             ? { onArrange: (pinned: number[]) => arrange.mutate({ body: { pinned } }) }
             : {})}
-          threads={listed}
+          items={rail}
+          onFold={(parent) =>
+            setOpenFolds((was) => {
+              const next = new Set(was);
+              if (!next.delete(parent)) next.add(parent);
+              return next;
+            })
+          }
           selection={selection}
           finished={finished.unread}
           now={now}
