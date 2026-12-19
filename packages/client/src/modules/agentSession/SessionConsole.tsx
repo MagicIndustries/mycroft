@@ -1,3 +1,4 @@
+import { BranchLink, CommitLink } from '../../ui/GitLinks.js';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import {
@@ -206,12 +207,24 @@ export function SessionConsole() {
             <div>
               <dt className="text-xs text-muted-foreground">In git</dt>
               <dd>
+                {facts?.branch ? (
+                  <>
+                    <BranchLink web={facts.repoUrl} branch={facts.branch} />
+                    {' · '}
+                  </>
+                ) : null}
                 {git}
                 {facts && facts.commits.length > 0 ? (
                   <ul className="mt-1 font-mono text-xs text-muted-foreground">
-                    {facts.commits.map((commit) => (
-                      <li key={commit}>{commit}</li>
-                    ))}
+                    {facts.commits.map((commit) => {
+                      // Each is a short hash, a space, and the commit's subject.
+                      const [sha = '', ...subject] = commit.split(' ');
+                      return (
+                        <li key={commit}>
+                          <CommitLink web={facts.repoUrl} sha={sha} /> {subject.join(' ')}
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : null}
               </dd>

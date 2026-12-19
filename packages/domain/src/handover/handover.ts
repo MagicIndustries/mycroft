@@ -1,3 +1,4 @@
+import { webUrlOf } from '@app/shared/gitLinks.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { AgentSessionNeeds } from '@app/shared/agentSession/agentSession.constants.js';
@@ -19,6 +20,8 @@ export interface HandoverFacts {
   lastSaid: string | null;
   /** Git, when its folder is a repository. */
   branch: string | null;
+  /** The repo's page on the web, from its remote; null when it has none that can be read. */
+  repoUrl?: string | null;
   /** Commits made in its folder since the session began, newest first. */
   commits: string[];
   /** Files changed and not committed; null when the folder is not a repository. */
@@ -88,9 +91,10 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
 export async function gitFacts(
   cwd: string,
   since: Date,
-): Promise<Pick<HandoverFacts, 'branch' | 'commits' | 'uncommitted'>> {
+): Promise<Pick<HandoverFacts, 'branch' | 'commits' | 'uncommitted' | 'repoUrl'>> {
   const branch = cwd ? await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']) : null;
-  if (branch === null) return { branch: null, commits: [], uncommitted: null };
+  if (branch === null) return { branch: null, repoUrl: null, commits: [], uncommitted: null };
+  const remote = await git(cwd, ['remote', 'get-url', 'origin']);
   const log = await git(cwd, [
     'log',
     `--since=${since.toISOString()}`,
@@ -100,6 +104,7 @@ export async function gitFacts(
   const status = await git(cwd, ['status', '--porcelain']);
   return {
     branch,
+    repoUrl: webUrlOf(remote),
     commits: log ? log.split('\n').filter(Boolean) : [],
     uncommitted: status === null ? null : status.split('\n').filter(Boolean).length,
   };

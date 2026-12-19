@@ -24,6 +24,8 @@ import {
 import { PURPOSE_MEANS, readPurpose } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { limitsService } from '../limits/limits.service.js';
+import { webUrlOf } from '@app/shared/gitLinks.js';
+import { repoService } from '../repo/repo.service.js';
 import { quotaService } from '../quota/quota.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
@@ -165,6 +167,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     ).map((e) => [e.session_id, readCommand(e)]),
   );
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
+  const repos = await repoService.findAll();
   // The sessions that others sit under, or that split a thread out: usually
   // of another thread, so not among the ones read above.
   const titleOf = new Map(sessions.map((s) => [s.id, s.title]));
@@ -242,6 +245,16 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       conflicts: conflicts.filter((c) => c.thread_id === row.id || c.otherThread_id === row.id),
       links,
       headline: headlineOf(links),
+      repoUrl: ((webs) => (webs.length === 1 ? (webs[0] ?? null) : null))([
+        ...new Set(
+          repos
+            .filter(
+              (x) =>
+                links.some((l) => l.project_id === x.project_id) || x.project_id === row.project_id,
+            )
+            .flatMap((x) => webUrlOf(x.remoteUrl) ?? []),
+        ),
+      ]),
       originSession:
         row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
       // One of Mycroft's own threads only records; it is never waiting or stale.

@@ -113,6 +113,8 @@ export const ThreadCardSchema = ThreadSchema.extend({
   ),
   /** The initiative, or failing that the area, it is filed under; null when it has neither. */
   headline: z.string().nullable(),
+  /** The web page of the repo it works in, when it works in exactly one whose remote is known: what a commit or pull request named in its history is linked against. */
+  repoUrl: z.string().nullable(),
   /** The title of the session that split it out, when one did. */
   originSession: z.string().nullable(),
   /** Merge conflicts it is or was on either side of, newest first. */

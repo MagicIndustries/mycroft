@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
 import { PurposeMark } from './PurposeMark.js';
+import { pullRequestsIn } from '@app/shared/gitLinks.js';
+import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
@@ -483,7 +485,15 @@ const clock = (at: Date) =>
  * lines and what is said to them are full size, each with a bar down its left
  * edge; what was put on record is marked; everything else is small and dim.
  */
-function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
+function Line({
+  item,
+  general,
+  web = null,
+}: {
+  item: TranscriptItem;
+  general: boolean;
+  web?: string | null;
+}) {
   const time = clock(item.at);
   if (item.voice === 'you') {
     const mark = item.kind === 'note' ? '#' : item.kind === 'later' ? '~' : '›';
@@ -498,7 +508,7 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
           {label ? (
             <span className="mr-2 text-[11px] uppercase text-muted-foreground">{label}</span>
           ) : null}
-          {item.text}
+          <LinkedText text={item.text} web={web} />
           {general && item.who ? (
             <span className="ml-2 text-[11px] text-muted-foreground">→ {item.who}</span>
           ) : null}
@@ -519,7 +529,9 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
         <p className="text-[11px] text-muted-foreground">
           <span className="font-semibold text-foreground">{who}</span> to you · {time}
         </p>
-        <p className="whitespace-pre-wrap break-words">{item.text}</p>
+        <p className="whitespace-pre-wrap break-words">
+          <LinkedText text={item.text} web={web} />
+        </p>
       </li>
     );
   }
@@ -528,7 +540,9 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
       <li className="mt-2 border-l-2 border-primary/50 py-0.5 pl-3 text-xs">
         <div className="flex gap-2">
           <span className="shrink-0 text-primary">◆ on record</span>
-          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item.text}</p>
+          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+            <LinkedText text={item.text} web={web} />
+          </p>
           <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>
         </div>
         {item.decision ? <DecisionControls decision={item.decision} /> : null}
@@ -543,7 +557,7 @@ function Line({ item, general }: { item: TranscriptItem; general: boolean }) {
   return (
     <li className="line-clamp-2 pl-3 text-[11px] text-muted-foreground" title={item.text}>
       · {from}
-      {item.text} · {time}
+      <LinkedText text={item.text} web={web} /> · {time}
     </li>
   );
 }
@@ -604,7 +618,15 @@ function DecisionControls({ decision }: { decision: NonNullable<TranscriptItem['
 }
 
 /** A run of background lines, folded into one row that opens. */
-function Fold({ items, general }: { items: TranscriptItem[]; general: boolean }) {
+function Fold({
+  items,
+  general,
+  web,
+}: {
+  items: TranscriptItem[];
+  general: boolean;
+  web: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const first = items[0];
   const last = items[items.length - 1];
@@ -625,7 +647,7 @@ function Fold({ items, general }: { items: TranscriptItem[]; general: boolean })
       {open ? (
         <ol className="border-l border-border">
           {items.map((item) => (
-            <Line key={item.key} item={item} general={general} />
+            <Line key={item.key} item={item} general={general} web={web} />
           ))}
         </ol>
       ) : null}
@@ -740,6 +762,8 @@ function Pane({
     queryData: { query: threadId === null ? {} : { thread_id: threadId } },
   });
   const body = transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript) : null;
+  // The repo its history is about, for linking the commits and pull requests it names.
+  const web = body?.thread?.repoUrl ?? null;
   const end = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLLIElement>(null);
   const count = body?.items.length ?? 0;
@@ -853,13 +877,13 @@ function Pane({
                   <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
                 </li>
               ) : line.kind === 'fold' && background === 'folded' ? (
-                <Fold key={line.key} items={line.items} general={threadId === null} />
+                <Fold key={line.key} items={line.items} general={threadId === null} web={web} />
               ) : line.kind === 'fold' ? (
                 line.items.map((item) => (
-                  <Line key={item.key} item={item} general={threadId === null} />
+                  <Line key={item.key} item={item} general={threadId === null} web={web} />
                 ))
               ) : (
-                <Line key={line.item.key} item={line.item} general={threadId === null} />
+                <Line key={line.item.key} item={line.item} general={threadId === null} web={web} />
               ),
             )}
           </ol>
@@ -880,6 +904,24 @@ function Context({
   threads: ThreadCard[];
   onPick: (id: number) => void;
 }) {
+  // What the thread's work has produced, read from its history: the pull
+  // requests its sessions and Mycroft have named. The same request the pane
+  // makes, so it is fetched once.
+  const transcript = threadApi.transcript.useQuery({
+    queryKey: [...KEY, 'transcript', thread?.id ?? 'general'],
+    queryData: { query: thread ? { thread_id: thread.id } : {} },
+    enabled: thread !== null,
+  });
+  const produced =
+    thread && transcript.data?.status === 200
+      ? pullRequestsIn(
+          (transcript.data.body as ThreadTranscript).items
+            // What the operator typed asks for work; it is not what the work made.
+            .filter((item) => item.voice !== 'you')
+            .map((item) => item.text),
+          thread.repoUrl,
+        )
+      : [];
   const split = thread ? threads.filter((t) => t.parent_id === thread.id) : [];
   const waitsOn = split.filter((t) => t.relation === 'blocking');
   const asides = split.filter((t) => t.relation !== 'blocking');
@@ -980,7 +1022,8 @@ function Context({
                     >
                       {CONFLICT_STATE[conflict.state].label.toLowerCase()}
                     </span>{' '}
-                    in {conflict.repo},{' '}
+                    in {conflict.repo} on{' '}
+                    <BranchLink web={conflict.repoUrl} branch={conflict.branch} />,{' '}
                     {conflict.against === 'main'
                       ? 'with the default branch'
                       : `with "${conflict.thread_id === thread.id ? conflict.otherThread : conflict.thread}"`}
@@ -998,12 +1041,39 @@ function Context({
                         {CONFLICT_KEPT[conflict.kept]}. {conflict.reasoning}
                       </span>
                     ) : null}
+                    {conflict.resolutionSha ? (
+                      <span className="block text-muted-foreground">
+                        settled in commit{' '}
+                        <CommitLink web={conflict.repoUrl} sha={conflict.resolutionSha} />
+                      </span>
+                    ) : null}
                     {conflict.unruled ? (
                       <span className="block text-warning">A side was dropped with no ruling.</span>
                     ) : null}
                     {conflict.unexplained ? (
                       <span className="block text-warning">No reason given yet.</span>
                     ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {produced.length > 0 ? (
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Produced</p>
+              <ul className="space-y-0.5">
+                {produced.map((pull) => (
+                  <li key={pull.href}>
+                    <a
+                      href={pull.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline"
+                      title="Pull request on the web"
+                    >
+                      ⇄ {pull.label}
+                    </a>{' '}
+                    <span className="text-muted-foreground">pull request</span>
                   </li>
                 ))}
               </ul>

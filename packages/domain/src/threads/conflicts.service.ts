@@ -1,3 +1,5 @@
+import { webUrlOf } from '@app/shared/gitLinks.js';
+import { repoService } from '../repo/repo.service.js';
 import { basename } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type { MergeConflict as ConflictRow } from '@app/shared/mergeConflict/mergeConflict.schemas.js';
@@ -139,9 +141,15 @@ export const conflictsService = {
       [...threads.values()].map((t) => t.project_id),
       (id) => projectService.findById(id),
     );
+    const repos = await repoService.findAll();
     return rows.map((r) => {
       const thread = threads.get(r.thread_id);
       const folder = folders.get(r.folder_id);
+      // The repo a folder is a checkout of: its project's repo, by name when
+      // the project has several.
+      const ofProject = folder ? repos.filter((x) => x.project_id === folder.project_id) : [];
+      const repoRow =
+        ofProject.find((x) => folder && x.name === basename(folder.path)) ?? ofProject[0];
       const project_id = thread?.project_id ?? null;
       return {
         id: r.id,
@@ -155,6 +163,7 @@ export const conflictsService = {
         project_id,
         project: project_id === null ? null : (projects.get(project_id)?.name ?? null),
         repo: folder ? basename(folder.path) : `repo ${r.folder_id}`,
+        repoUrl: webUrlOf(repoRow?.remoteUrl),
         branch: r.branch,
         against: r.against,
         files: readFiles(r.files),

@@ -1,3 +1,4 @@
+import { BranchLink, CommitLink } from '../../ui/GitLinks.js';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { ConflictView } from '@app/shared/mergeConflict/conflictView.js';
@@ -140,7 +141,14 @@ export function MergeConflictList() {
                 </p>
               ) : null}
               <p className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                {row.resolutionSha ? <span>commit {row.resolutionSha.slice(0, 8)}</span> : null}
+                <span>
+                  branch <BranchLink web={row.repoUrl} branch={row.branch} />
+                </span>
+                {row.resolutionSha ? (
+                  <span>
+                    commit <CommitLink web={row.repoUrl} sha={row.resolutionSha} />
+                  </span>
+                ) : null}
                 {row.resolvedAt ? (
                   <span>ended {new Date(row.resolvedAt).toLocaleString()}</span>
                 ) : null}
