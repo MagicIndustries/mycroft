@@ -113,6 +113,7 @@ export const helpersService = {
         purpose: helperPurpose(type),
         kind: 'helper',
         helperKey: key,
+        attention: null,
         stoppedAt: null,
         seenAt: null,
       },

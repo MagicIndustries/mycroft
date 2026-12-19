@@ -12,4 +12,5 @@ export const threadEntryService = {
   findWaitingForRoom: (words: string) => repo.findWaitingForRoom(words),
   countOpen: () => repo.countOpen(),
   findOpenKept: () => repo.findOpenKept(),
+  lastTypedBy: () => repo.lastTypedBy(),
 };

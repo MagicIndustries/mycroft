@@ -64,6 +64,18 @@ export const threadRepository = {
       .limit(1);
     return row;
   },
+  /** The newest thread Mycroft opened for the operator under this title; undefined when there is none. */
+  async findLatestFromMycroft(title: string): Promise<ThreadRow | undefined> {
+    const [row] = await db
+      .select()
+      .from(thread)
+      .where(
+        and(eq(thread.owner, 'operator'), eq(thread.origin, 'mycroft'), eq(thread.title, title)),
+      )
+      .orderBy(desc(thread.id))
+      .limit(1);
+    return row;
+  },
   /** The threads that split out of this one, oldest first. */
   findChildren: (parentId: number): Promise<ThreadRow[]> =>
     db.select().from(thread).where(eq(thread.parent_id, parentId)).orderBy(asc(thread.id)),

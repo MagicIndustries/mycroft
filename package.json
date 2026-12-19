@@ -17,6 +17,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "openapi": "tsx packages/server/scripts/generate-openapi.ts",
+    "assess:node": "tsx scripts/assess-node.ts",
     "dev:server": "tsx --env-file-if-exists=.env packages/server/src/main.ts",
     "format": "biome format --write .",
     "node:setup": "node scripts/node-setup.mjs"

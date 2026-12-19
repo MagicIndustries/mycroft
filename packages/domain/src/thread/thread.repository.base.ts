@@ -34,7 +34,7 @@ export const threadRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(thread[query.sortBy]) : desc(thread[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${thread.title}) like ${match}`, sql`lower(${thread.summary}) like ${match}`, sql`lower(${thread.relation}) like ${match}`, sql`lower(${thread.splitFrom}) like ${match}`, sql`lower(${thread.splitBy}) like ${match}`, sql`lower(${thread.model}) like ${match}`, sql`lower(${thread.owner}) like ${match}`, sql`lower(${thread.origin}) like ${match}`, sql`lower(${thread.purpose}) like ${match}`, sql`lower(${thread.kind}) like ${match}`, sql`lower(${thread.helperKey}) like ${match}`)
+      ? or(sql`lower(${thread.title}) like ${match}`, sql`lower(${thread.summary}) like ${match}`, sql`lower(${thread.relation}) like ${match}`, sql`lower(${thread.splitFrom}) like ${match}`, sql`lower(${thread.splitBy}) like ${match}`, sql`lower(${thread.model}) like ${match}`, sql`lower(${thread.owner}) like ${match}`, sql`lower(${thread.origin}) like ${match}`, sql`lower(${thread.purpose}) like ${match}`, sql`lower(${thread.kind}) like ${match}`, sql`lower(${thread.helperKey}) like ${match}`, sql`lower(${thread.attention}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(thread).where(listWhere)

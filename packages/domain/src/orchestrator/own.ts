@@ -82,6 +82,7 @@ function ownThreadId(which: OwnThread): Promise<number> {
           purpose: null,
           kind: 'work',
           helperKey: null,
+          attention: null,
           stoppedAt: null,
           seenAt: null,
         },
