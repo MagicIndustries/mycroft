@@ -12,6 +12,11 @@ export const AccountSchemaBase = z.object({
   configDir: z.string().nullable(),
   usage: z.enum(ACCOUNT_USAGE),
   notes: z.string().nullable(),
+  organisation_id: z.number().int().nullable(),
+  login: z.string().nullable(),
+  budgetAmount: z.number().int().nullable(),
+  budgetUnit: z.string().nullable(),
+  spillAt: z.number().int().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

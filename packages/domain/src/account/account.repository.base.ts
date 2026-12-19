@@ -34,7 +34,7 @@ export const accountRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(account[query.sortBy]) : desc(account[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${account.name}) like ${match}`, sql`lower(${account.provider}) like ${match}`, sql`lower(${account.kind}) like ${match}`, sql`lower(${account.plan}) like ${match}`, sql`lower(${account.configDir}) like ${match}`, sql`lower(${account.usage}) like ${match}`, sql`lower(${account.notes}) like ${match}`)
+      ? or(sql`lower(${account.name}) like ${match}`, sql`lower(${account.provider}) like ${match}`, sql`lower(${account.kind}) like ${match}`, sql`lower(${account.plan}) like ${match}`, sql`lower(${account.configDir}) like ${match}`, sql`lower(${account.usage}) like ${match}`, sql`lower(${account.notes}) like ${match}`, sql`lower(${account.login}) like ${match}`, sql`lower(${account.budgetUnit}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(account).where(listWhere)

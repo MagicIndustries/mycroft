@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   Split,
   SquareTerminal,
+  ListOrdered,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -56,6 +57,7 @@ import { riskCheckCapabilities } from '@app/shared/riskCheck/riskCheck.capabilit
 import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities.js';
 import { workLimitCapabilities } from '@app/shared/workLimit/workLimit.capabilities.js';
 import { accountCapabilities } from '@app/shared/account/account.capabilities.js';
+import { modelPreferenceCapabilities } from '@app/shared/modelPreference/modelPreference.capabilities.js';
 import { quotaReadingCapabilities } from '@app/shared/quotaReading/quotaReading.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
 import { threadCapabilities } from '@app/shared/thread/thread.capabilities.js';
@@ -205,6 +207,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Gauge,
     cap: workLimitCapabilities.read,
+  },
+  {
+    to: '/modelPreferences',
+    label: 'Model preferences',
+    group: 'Console',
+    icon: ListOrdered,
+    cap: modelPreferenceCapabilities.read,
   },
   {
     to: '/accounts',

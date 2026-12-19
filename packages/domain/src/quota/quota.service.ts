@@ -3,6 +3,7 @@ import type { AccountQuota } from '@app/shared/quotaReading/accountQuota.js';
 import { accountService } from '../account/account.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { claudeCode } from '../bridge/claudeCode.js';
 import { quotaReadingService } from '../quotaReading/quotaReading.service.js';
 import { isNews, readRateLimits } from './quota.js';
 
@@ -23,18 +24,33 @@ async function systemActor(): Promise<Actor> {
 let standing: Promise<number> | null = null;
 function defaultAccountId(): Promise<number> {
   standing ??= (async () => {
-    const found = await accountService.findDefaultLogin();
-    if (found) return found.id;
+    // Which account that is, is asked of Claude Code: the address it is signed
+    // in as picks the record. Accounts are then told apart however many there
+    // are with one provider.
+    const login = await claudeCode.login();
+    const known = login ? await accountService.findByLogin(login.email) : undefined;
+    if (known) return known.id;
+    const unnamed = await accountService.findDefaultLogin();
+    if (unnamed) {
+      if (login)
+        await accountService.update(unnamed.id, { login: login.email }, await systemActor());
+      return unnamed.id;
+    }
     const made = await accountService.create(
       {
-        name: "Claude (this machine's login)",
+        name: login ? `Claude (${login.email})` : "Claude (this machine's login)",
         provider: 'anthropic',
         kind: 'subscription',
-        plan: null,
+        plan: login?.plan ?? null,
         configDir: null,
         usage: 'claude_code',
+        organisation_id: null,
+        login: login?.email ?? null,
+        budgetAmount: null,
+        budgetUnit: null,
+        spillAt: null,
         notes:
-          'Made by Mycroft when the first usage reading arrived. It is whichever Claude account this machine is logged in to by default; rename it, and say its plan.',
+          'Made by Mycroft when the first usage reading arrived: the Claude account this machine is signed in to. Rename it, and say whose it is.',
       },
       await systemActor(),
     );
@@ -66,6 +82,30 @@ export const quotaService = {
         actor,
       );
     }
+  },
+
+  /**
+   * Whether the account this machine's Claude Code sessions run on is past its
+   * spill point, in words for the record; null when it is not, has no spill
+   * point, or has not been read. A window that has started again since it was
+   * read is not counted.
+   */
+  async spilling(now = new Date()): Promise<string | null> {
+    const account = await accountService.findById(await defaultAccountId());
+    if (!account || account.spillAt === null) return null;
+    const live = (await quotaReadingService.findLatest([account.id])).filter(
+      (r) => r.resetsAt === null || r.resetsAt > now,
+    );
+    const over = live
+      .filter((r) => r.usedPercent >= (account.spillAt as number))
+      .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+    if (!over) return null;
+    return `${account.name} is at ${over.usedPercent}% of its ${over.period === 'five_hour' ? 'five hours' : 'week'}, past its spill point of ${account.spillAt}%`;
+  },
+
+  /** A different sign-in may be in use: ask Claude Code again next time. */
+  forgetLogin(): void {
+    standing = null;
   },
 
   /** Every account, with the latest reading of each of its windows. */

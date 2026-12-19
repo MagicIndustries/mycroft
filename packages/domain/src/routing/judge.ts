@@ -25,7 +25,18 @@ export interface JudgeInput {
 }
 export type JudgeResult = { ok: true; model: string; reason: string } | { ok: false; out: string };
 
-/** The model that does the judging; a Claude Code model alias. */
+/**
+ * The model Mycroft itself thinks with: the one that reads what the operator
+ * says to it on the general line and acts on it. A Claude Code model alias.
+ * Opus by the operator's word (2026-12-19), until the models have been
+ * compared at this job; MYCROFT_OWN_MODEL changes it.
+ */
+export const ownModel = () => process.env['MYCROFT_OWN_MODEL'] || 'opus';
+
+/**
+ * The model for Mycroft's small sorting jobs: choosing a model, naming a
+ * thread, spotting a split. A Claude Code model alias.
+ */
 export const judgeModel = () => process.env['MYCROFT_ROUTER_MODEL'] || 'haiku';
 
 const instructions = (options: JudgeOption[]) =>

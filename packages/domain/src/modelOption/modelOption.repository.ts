@@ -10,6 +10,9 @@ export const modelOptionRepository = {
   ...base,
   // -- custom queries below --
   /** The models the router may choose from, in a stable order. */
+  /** Every model, enabled or not, oldest first. */
+  findAll: (): Promise<ModelOptionRow[]> =>
+    db.select().from(modelOption).orderBy(asc(modelOption.id)),
   findEnabled(): Promise<ModelOptionRow[]> {
     return db
       .select()

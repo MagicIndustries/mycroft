@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { parseLine } from '@app/shared/thread/line.js';
-import { judgeModel } from '../routing/judge.js';
+import { ownModel } from '../routing/judge.js';
 
 // Reads a line typed at the prompt with no thread in focus. The operator is
 // talking to Mycroft there, so the line may be new work, a thought to keep, a
@@ -141,7 +141,7 @@ export async function readGeneralLine(input: GeneralInput): Promise<GeneralResul
         '-p',
         question(input),
         '--model',
-        judgeModel(),
+        ownModel(),
         '--tools',
         '',
         '--strict-mcp-config',

@@ -9,4 +9,5 @@ export const modelOptionService = {
   // -- custom domain methods below --
   findEnabled: () => repo.findEnabled(),
   findByName: (name: string) => repo.findOne({ name }),
+  findAll: () => repo.findAll(),
 };
