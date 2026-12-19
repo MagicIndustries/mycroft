@@ -126,6 +126,8 @@ export const ThreadsOverviewSchema = z.object({
   threads: z.array(ThreadCardSchema),
   /** Sessions working now, and how many may at once; null when nothing limits it. */
   capacity: z.object({ working: z.number().int(), limit: z.number().int().nullable() }),
+  /** Lines typed with no thread in focus that became threads: the line's id and the thread it opened. */
+  opened: z.array(z.object({ entry_id: z.number().int(), thread_id: z.number().int() })),
   /** Each account and how much of its limits is used, as last read. */
   quotas: z.array(AccountQuotaSchema),
 });
@@ -311,5 +313,7 @@ export const ThreadSaidSchema = z.object({
   thread_id: z.number().int().nullable(),
   /** What Mycroft did with the line, in words. */
   message: z.string(),
+  /** For a line Mycroft is still reading: the line's own id, so the console can follow it to the thread it becomes. */
+  entry_id: z.number().int().optional(),
 });
 export type ThreadSaid = z.infer<typeof ThreadSaidSchema>;
