@@ -11,6 +11,7 @@ import {
   targetOf,
   worthChecking,
   drawn,
+  foldFinished,
 } from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
@@ -236,5 +237,47 @@ describe('the list of threads, grouped another way than by state', () => {
       'Idle',
       'Idle',
     ]);
+  });
+});
+
+describe('finished helpers', () => {
+  const helper = (id: number, state: ThreadCard['state'], parent: number) =>
+    ({
+      ...card(id, `helper ${id}`, state, '2026-12-14'),
+      kind: 'helper',
+      parent_id: parent,
+    }) as ThreadCard;
+  const list = [
+    card(1, 'News in the app', 'running', '2026-12-14'),
+    helper(2, 'running', 1),
+    helper(3, 'done', 1),
+    helper(4, 'done', 1),
+    helper(5, 'done', 3),
+  ];
+  const shape = (items: ReturnType<typeof foldFinished>) =>
+    items.map((item) =>
+      item.kind === 'row' ? item.row.thread.id : `${item.count} of ${item.parent}`,
+    );
+
+  it('folds them into one row under their thread, and leaves one still at work', () => {
+    expect(shape(foldFinished(listThreads(list), new Set()))).toEqual([1, 2, '2 of 1']);
+  });
+  it('lists them again when the fold is opened, each with what it set off', () => {
+    const items = shape(foldFinished(listThreads(list), new Set([1])));
+    expect(items.slice(0, 3)).toEqual([1, 2, '2 of 1']);
+    expect(items.slice(3).sort()).toEqual([3, 4, 5]);
+    // The helper of a helper comes straight after the helper that set it off.
+    expect(items.indexOf(5)).toBe(items.indexOf(3) + 1);
+  });
+  it('keeps the selected one listed while the rest stay folded', () => {
+    expect(shape(foldFinished(listThreads(list), new Set(), [4]))).toEqual([1, 2, '2 of 1', 4]);
+  });
+  it('does not let finished helpers take the places kept for closed threads', () => {
+    const closed = [1, 2, 3, 4, 5].map((n) => card(10 + n, `closed ${n}`, 'done', `2026-12-0${n}`));
+    const many = [...list, ...closed, helper(30, 'done', 99)];
+    const ids = orderThreads(many).map((t) => t.id);
+    for (const n of [11, 12, 13, 14, 15, 3, 4, 5]) expect(ids).toContain(n);
+    // Its thread is not listed, so nor is it.
+    expect(ids).not.toContain(30);
   });
 });
