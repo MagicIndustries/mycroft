@@ -9,6 +9,8 @@ export interface LandingFacts {
   head: string;
   /** Commits on the branch that are not on the default branch. */
   ahead: number;
+  /** Commits on the default branch that are not on the branch. */
+  behind: number;
   /** The tree a merge of the branch into the default branch would make; null when unknown. */
   mergedTree: string | null;
   /** The default branch's own tree. */
@@ -20,10 +22,19 @@ export interface LandingFacts {
  * committed to has not landed. One whose commits are all on the default branch
  * has (a merge or a fast-forward). One whose commits are not, but whose merge
  * would change nothing, has too: its work went in as other commits (a squash).
+ *
+ * The exception is a branch that already holds everything on the default
+ * branch and still adds nothing to it: it took the default branch in and gave
+ * up its own changes on the way (a conflict settled the other side's way, or a
+ * change put back). Nothing of its own is on the default branch, so it has not
+ * landed. A squash always leaves the default branch with a commit the branch
+ * lacks, unless the branch has merged since, by which time the landing was
+ * already seen.
  */
 export function hasLanded(facts: LandingFacts): boolean {
   if (facts.head === facts.base) return false;
   if (facts.ahead === 0) return true;
+  if (facts.behind === 0) return false;
   return facts.mergedTree !== null && facts.mergedTree === facts.mainTree;
 }
 

@@ -127,6 +127,11 @@ function slugify(text: string): string {
   );
 }
 
+// The endings a bare address may have (see where it is used). Common file
+// suffixes that are also countries or zones (md, sh, rs, py, io, ai) are left
+// out on purpose.
+const BARE_LINK_ENDINGS = ['com', 'org', 'net', 'edu', 'gov', 'info', 'dev', 'app', 'au', 'uk'];
+
 function build(web: string | null, breaks: boolean): MarkdownIt {
   const md = new MarkdownIt({
     html: true,
@@ -142,6 +147,12 @@ function build(web: string | null, breaks: boolean): MarkdownIt {
     .use(sup)
     .use(attrs, { allowedAttributes: ['id', 'class', 'title', 'width', 'height'] })
     .use(taskLists, { enabled: false, label: true, labelAfter: false });
+
+  // A bare address becomes a link only when it ends in one of these. Left to
+  // itself the linker takes any two letters as a country, so `layout-note.md`,
+  // `run.sh` and `main.rs` all became links that went nowhere. An address with
+  // its scheme written out (https://…) is always a link.
+  md.linkify.tlds(BARE_LINK_ENDINGS, false);
 
   md.inline.ruler.after('escape', 'math_inline', mathInline);
   md.block.ruler.after('blockquote', 'math_block', mathBlock, {

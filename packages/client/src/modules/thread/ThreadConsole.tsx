@@ -1656,6 +1656,11 @@ export function ThreadConsole() {
   // How far back in the history the box is showing; 0 is the unsent line.
   const [back, setBack] = useState(0);
   const [status, setStatus] = useState<ThreadSaid | null>(null);
+  // "Mycroft is reading it" is about one line, where it was typed. Elsewhere
+  // (taken into the thread it became, or moved by hand) it describes nothing
+  // on screen and is not shown; once the line has been read, what came of it
+  // is shown in its place.
+  const heard = useRef<{ at: number | null; entry: number | undefined } | null>(null);
   const type = (value: string) => {
     setText(value);
     if (back === 0) writeDraft(target, value);
@@ -1712,6 +1717,16 @@ export function ThreadConsole() {
   // The line typed to Mycroft that is being followed to the thread it opens.
   const following = useRef<{ entry: number; from: number | null } | null>(null);
   const opened = overview.data?.status === 200 ? overview.data.body.opened : undefined;
+  const readLines = overview.data?.status === 200 ? overview.data.body.answered : undefined;
+  const cameOf = readLines?.find((a) => a.entry_id === heard.current?.entry)?.outcome;
+  const shown =
+    status?.did !== 'heard'
+      ? status
+      : heard.current?.at !== target
+        ? null
+        : cameOf
+          ? { ...status, message: cameOf }
+          : status;
   useEffect(() => {
     const wait = following.current;
     if (!wait || !opened) return;
@@ -1738,6 +1753,7 @@ export function ThreadConsole() {
       if (answer.did === 'started' && answer.thread_id !== null) select([answer.thread_id]);
       // A line Mycroft is still reading may become a thread: remember where the
       // operator was, to follow it there when it does.
+      if (answer.did === 'heard') heard.current = { at: target, entry: answer.entry_id };
       if (answer.did === 'heard' && answer.entry_id !== undefined)
         following.current = { entry: answer.entry_id, from: target };
     },
@@ -2085,7 +2101,7 @@ export function ThreadConsole() {
             status?.did === 'error' ? 'text-warning' : 'text-muted-foreground',
           )}
         >
-          {say.isPending ? '…' : status ? `↳ ${status.message}` : ''}
+          {say.isPending ? '…' : shown ? `↳ ${shown.message}` : ''}
         </p>
         {/* Keys are read here, on their way to the field, so the field kit's
             own textarea is used as it is. */}
@@ -2114,7 +2130,9 @@ export function ThreadConsole() {
                 ? target === null
                   ? 'What do you want done? A plain line starts a new thread.'
                   : focused?.state === 'done'
-                    ? 'This thread is closed. /reopen opens it again; Alt ↑ ↓ moves to another.'
+                    ? focused.kind === 'helper'
+                      ? 'This helper has finished and handed its work back. Alt ↑ ↓ moves to another thread.'
+                      : 'This thread is closed. /reopen opens it again; Alt ↑ ↓ moves to another.'
                     : 'Say something to this thread.'
                 : 'You are not allowed to type here.'
             }

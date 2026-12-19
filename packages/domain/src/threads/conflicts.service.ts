@@ -8,6 +8,7 @@ import type { MergeConflictKept } from '@app/shared/mergeConflict/mergeConflict.
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { decisionService } from '../decision/decision.service.js';
+import { decisionsService } from '../decisions/decisions.service.js';
 import { decisionLine } from '../decisions/wording.js';
 import { mergeConflictService } from '../mergeConflict/mergeConflict.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
@@ -375,9 +376,15 @@ export const conflictsService = {
       theirsRef,
       oursRef,
     );
-    const decisions = (await decisionService.findAll())
-      .filter((d) => d.project_id === null || d.project_id === session.project_id)
-      .map(decisionLine);
+    // What has been decided that bears on either side: a decision kept to one
+    // thread counts only when that thread is a side of this conflict.
+    const other = otherId === null ? null : await threadService.findById(otherId);
+    const decisions = (
+      await decisionsService.applying([
+        { thread_id: threadId, project_id: session.project_id },
+        ...(other ? [{ thread_id: other.id, project_id: other.project_id }] : []),
+      ])
+    ).map(decisionLine);
 
     const judged = await own(
       {

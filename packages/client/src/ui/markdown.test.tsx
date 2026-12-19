@@ -153,3 +153,15 @@ describe('renderMarkdown, as mdhatter renders', () => {
     expect(out).not.toContain('javascript:');
   });
 });
+
+describe('bare links', () => {
+  it('leaves a file name alone, and still links a bare web address', () => {
+    const { html } = renderMarkdown(
+      'Wrote layout-note.md and run.sh; see github.com/a/b and https://x.io/y',
+    );
+    expect(html).not.toContain('layout-note.md"');
+    expect(html).not.toContain('href="http://run.sh"');
+    expect(html).toContain('href="http://github.com/a/b"');
+    expect(html).toContain('href="https://x.io/y"');
+  });
+});
