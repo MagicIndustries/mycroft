@@ -11,6 +11,11 @@ export interface ClaudeAgent {
   sessionId: string;
   name?: string;
   kind?: string;
+  // What Claude Code says the session is doing, as seen in its own listing on
+  // 2026-12-19 (the words are not documented): status busy / waiting / idle,
+  // and for a background session state blocked / done.
+  status?: string;
+  state?: string;
 }
 
 export const claudeCode = {

@@ -979,6 +979,35 @@ export const bridgeService = {
     })().catch(() => undefined);
   },
 
+  /**
+   * Put right the records of sessions marked as working that Claude Code says
+   * are not: one it reports blocked is held, waiting on something only its own
+   * window can answer; one it reports idle is idle. A session Claude Code does
+   * not list is left alone: a resumed one is listed under a new id.
+   */
+  async settleWorking(actor: Actor): Promise<void> {
+    const agents = await claudeCode.agents();
+    for (const session of await agentSessionService.findLive()) {
+      if (session.state !== 'working' || session.kind !== 'claude_code') continue;
+      if (session.machine_id !== null) continue;
+      const agent = agents.find((a) => a.sessionId === session.externalId);
+      if (!agent) continue;
+      if (agent.status === 'waiting' || agent.state === 'blocked')
+        await agentSessionService.update(
+          session.id,
+          {
+            state: 'held',
+            needs: 'permission',
+            needsNote:
+              'Claude Code reports this session is blocked: it is waiting on something only its own window can answer.',
+          },
+          actor,
+        );
+      else if (agent.status === 'idle')
+        await agentSessionService.update(session.id, { state: 'idle' }, actor);
+    }
+  },
+
   async sessions(): Promise<BridgeSession[]> {
     const live = await agentSessionService.findLive();
     return live.map((s) => ({

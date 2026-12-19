@@ -17,6 +17,7 @@ export const workLimitService = {
   ...base,
   // -- custom domain methods below --
   findAll: () => repo.findAll(),
+  everSeeded: () => repo.everSeeded(),
   onChanged(told: () => void): void {
     changedHandlers.push(told);
   },
