@@ -921,14 +921,48 @@ function WorkingBlock({ thread }: { thread: ThreadCard }) {
 function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) {
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState<string | null>(null);
-  const decide = agentSessionApi.decide.useMutation({
+  const settled = {
     onSuccess: () => {
       setFailed(null);
       void queryClient.invalidateQueries({ queryKey: [...KEY] });
     },
     // Too late (the session gave up waiting, or it was answered elsewhere).
     onError: () => setFailed('That answer did not reach the session. It may have stopped waiting.'),
-  });
+  };
+  // Every kind of thing a session can be waiting on is answered here, where
+  // the operator was sent, and not on another screen.
+  const decide = agentSessionApi.decide.useMutation(settled);
+  const decideAccess = agentSessionApi.decideAccess.useMutation(settled);
+  const decideWork = agentSessionApi.decideWork.useMutation(settled);
+  const decideProposal = agentSessionApi.decideProposal.useMutation(settled);
+  const decideDeploy = agentSessionApi.decideDeploy.useMutation(settled);
+  const parkedDone = agentSessionApi.parkedDone.useMutation(settled);
+  const busy =
+    decide.isPending ||
+    decideAccess.isPending ||
+    decideWork.isPending ||
+    decideProposal.isPending ||
+    decideDeploy.isPending ||
+    parkedDone.isPending;
+  type Need = ThreadCard['needs'][number];
+  const decidable = (need: Need) =>
+    need.approval_id !== null ||
+    need.access_id !== null ||
+    need.work_id !== null ||
+    need.proposal_id !== null ||
+    need.deploy_id !== null;
+  const answer = (need: Need, decision: 'allow' | 'deny') => {
+    if (need.approval_id !== null)
+      decide.mutate({ params: { id: need.approval_id }, body: { decision } });
+    else if (need.access_id !== null)
+      decideAccess.mutate({ params: { id: need.access_id }, body: { decision } });
+    else if (need.work_id !== null)
+      decideWork.mutate({ params: { id: need.work_id }, body: { decision } });
+    else if (need.proposal_id !== null)
+      decideProposal.mutate({ params: { id: need.proposal_id }, body: { decision } });
+    else if (need.deploy_id !== null)
+      decideDeploy.mutate({ params: { id: need.deploy_id }, body: { decision } });
+  };
   const block = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (attend > 0) block.current?.scrollIntoView({ block: 'nearest' });
@@ -954,17 +988,14 @@ function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) 
             {need.detail ? (
               <Markdown text={need.detail} mode="markdown" breaks className="mt-1 text-sm" />
             ) : null}
-            {need.approval_id !== null ? (
+            {decidable(need) ? (
               <p className="mt-1 flex gap-2">
                 {(['allow', 'deny'] as const).map((decision) => (
                   <button
                     key={decision}
                     type="button"
-                    disabled={decide.isPending}
-                    onClick={() =>
-                      need.approval_id !== null &&
-                      decide.mutate({ params: { id: need.approval_id }, body: { decision } })
-                    }
+                    disabled={busy}
+                    onClick={() => answer(need, decision)}
                     className={cn(
                       'rounded border px-3 py-0.5 font-semibold',
                       decision === 'allow'
@@ -976,14 +1007,19 @@ function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) 
                   </button>
                 ))}
               </p>
-            ) : need.access_id !== null ||
-              need.work_id !== null ||
-              need.proposal_id !== null ||
-              need.deploy_id !== null ||
-              need.parked_id !== null ? (
-              <Link to="/sessions" className="underline">
-                Answer on the board
-              </Link>
+            ) : need.parked_id !== null ? (
+              <p className="mt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    need.parked_id !== null && parkedDone.mutate({ params: { id: need.parked_id } })
+                  }
+                  className="rounded border px-3 py-0.5 font-semibold hover:bg-muted"
+                >
+                  Done with this
+                </button>
+              </p>
             ) : (
               <p className="text-muted-foreground">Answer in the prompt line below.</p>
             )}
