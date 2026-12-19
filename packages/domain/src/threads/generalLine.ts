@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import { parseLine } from '@app/shared/thread/line.js';
 import { ownModel } from '../routing/judge.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // Reads a line typed at the prompt with no thread in focus. The operator is
 // talking to Mycroft there, so the line may be new work, a thought to keep, a
@@ -14,8 +12,6 @@ import { ownModel } from '../routing/judge.js';
 // same path as if the operator had typed them, so every guard still applies.
 // It asks the same small model the titler uses, the same way: print mode, no
 // tools, nothing saved. It can read Mycroft's list of threads and nothing else.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: the cap the titler and the router's judge use.
 const GENERAL_TIMEOUT_MS = 30_000;
@@ -135,29 +131,16 @@ export const isNo = (text: string) =>
 
 export async function readGeneralLine(input: GeneralInput): Promise<GeneralResult> {
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        question(input),
-        '--model',
-        ownModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        instructions,
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(SCHEMA),
-      ],
-      { cwd: tmpdir(), timeout: GENERAL_TIMEOUT_MS },
-    );
-    const answer = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output;
+    const asked = await askClaude({
+      job: 'general',
+      model: ownModel(),
+      system: instructions,
+      prompt: question(input),
+      schema: SCHEMA,
+      timeoutMs: GENERAL_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    const answer = asked.answer;
     return { ok: true, answer: readAnswer(answer, input.threads) };
   } catch (error) {
     const detail = error as { stderr?: string; stdout?: string; message?: string };

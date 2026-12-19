@@ -1,14 +1,10 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
+import { askClaude } from '../ownCall/ask.js';
 
 // The judge reads a task and picks a model from the catalogue. This one asks a
 // small Claude model through Claude Code's print mode, so it runs on the
 // machine's Claude Code login like every other session, with no tools, no
 // project settings and nothing saved. A judge that asks a local model instead
 // is another function with the same signature.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: the one call seen so far took under 3 seconds
 // (2026-12-10). Replace with a figure from the route_decision durations.
@@ -61,36 +57,21 @@ export async function claudeJudge(input: JudgeInput): Promise<JudgeResult> {
   const project = input.project ? ` project=${JSON.stringify(input.project)}` : '';
   const task = `<task${project}>\n${input.task}\n</task>`;
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        task,
-        '--model',
-        judgeModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        instructions(input.options),
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(schema),
-      ],
-      { cwd: tmpdir(), timeout: JUDGE_TIMEOUT_MS },
-    );
-    const answer = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output as
-      | { model?: unknown; reason?: unknown }
-      | undefined;
+    const asked = await askClaude({
+      job: 'route',
+      model: judgeModel(),
+      system: instructions(input.options),
+      prompt: task,
+      schema: schema,
+      timeoutMs: JUDGE_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    const answer = asked.answer as { model?: unknown; reason?: unknown } | undefined;
     const model = typeof answer?.model === 'string' ? answer.model : undefined;
     if (!model || !input.options.some((o) => o.name === model))
       return {
         ok: false,
-        out: `The judge did not name a model from the catalogue: ${stdout.slice(0, 300)}`,
+        out: `The judge did not name a model from the catalogue: ${JSON.stringify(asked.answer ?? null).slice(0, 300)}`,
       };
     return { ok: true, model, reason: typeof answer?.reason === 'string' ? answer.reason : '' };
   } catch (error) {

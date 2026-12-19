@@ -19,6 +19,7 @@ import { modelPreferenceCapabilities } from './modelPreference/modelPreference.c
 import { modelTrialCapabilities } from './modelTrial/modelTrial.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
+import { ownCallCapabilities } from './ownCall/ownCall.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
@@ -70,6 +71,7 @@ export const capabilityGroups = [
   modelTrialCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,
+  ownCallCapabilities.$group,
   parkedItemCapabilities.$group,
   partProposalCapabilities.$group,
   projectCapabilities.$group,

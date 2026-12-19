@@ -1,6 +1,4 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
+import { askClaude } from '../ownCall/ask.js';
 
 // Rules on a merge conflict in which one side's change has to give way.
 //
@@ -14,8 +12,6 @@ import { promisify } from 'node:util';
 // It is asked the way the titler and the split analyzer are: Claude Code's print
 // mode, with no tools, no project settings and nothing saved. What it is shown
 // is data to it.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: no ruling had been timed when this was written.
 // The session that asked waits on the answer, so a slow one holds it up.
@@ -131,29 +127,16 @@ export function readRuling(answer: unknown): ConflictRuling {
 
 export async function arbitrateConflict(input: ConflictJudgeInput): Promise<ConflictJudgeResult> {
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        question(input),
-        '--model',
-        conflictModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        instructions,
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(SCHEMA),
-      ],
-      { cwd: tmpdir(), timeout: JUDGE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-    );
-    const answer = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output;
+    const asked = await askClaude({
+      job: 'conflict',
+      model: conflictModel(),
+      system: instructions,
+      prompt: question(input),
+      schema: SCHEMA,
+      timeoutMs: JUDGE_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    const answer = asked.answer;
     return { ok: true, answer: readRuling(answer) };
   } catch (error) {
     const detail = error as { stderr?: string; stdout?: string; message?: string };

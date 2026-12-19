@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import { analyzerModel } from '../routing/judge.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // Picks out the words an operator uses for a project, from a thread the rules
 // could not place and the operator then filed by hand. It
@@ -9,8 +7,6 @@ import { analyzerModel } from '../routing/judge.js';
 // suggestion twice over: it is held to rules in code first (match.ts,
 // usableTerms), and what passes is recorded as a proposed term that does
 // nothing until the operator activates it.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: the cap the titler and the router's judge use.
 // Nothing waits on this answer.
@@ -48,32 +44,19 @@ export async function suggestTerms(input: {
   prompts: string[];
 }): Promise<string[]> {
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        [
-          `<project name="${input.project.replace(/"/g, "'")}">${input.description ?? ''}</project>`,
-          ...input.prompts.map((p, i) => `<prompt n="${i + 1}">\n${p}\n</prompt>`),
-        ].join('\n'),
-        '--model',
-        analyzerModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        TERM_INSTRUCTIONS,
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(SCHEMA),
-      ],
-      { cwd: tmpdir(), timeout: SUGGEST_TIMEOUT_MS },
-    );
-    return readTerms((JSON.parse(stdout) as { structured_output?: unknown }).structured_output);
+    const asked = await askClaude({
+      job: 'term',
+      model: analyzerModel(),
+      system: TERM_INSTRUCTIONS,
+      prompt: [
+        `<project name="${input.project.replace(/"/g, "'")}">${input.description ?? ''}</project>`,
+        ...input.prompts.map((p, i) => `<prompt n="${i + 1}">\n${p}\n</prompt>`),
+      ].join('\n'),
+      schema: SCHEMA,
+      timeoutMs: SUGGEST_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    return readTerms(asked.answer);
   } catch {
     return [];
   }

@@ -20,6 +20,7 @@ import { modelPreferenceRouter } from './routers/modelPreference.router.js';
 import { modelTrialRouter } from './routers/modelTrial.router.js';
 import { orchestratorActionRouter } from './routers/orchestratorAction.router.js';
 import { organisationRouter } from './routers/organisation.router.js';
+import { ownCallRouter } from './routers/ownCall.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { partProposalRouter } from './routers/partProposal.router.js';
 import { projectRouter } from './routers/project.router.js';
@@ -72,6 +73,7 @@ export const routers = [
   modelTrialRouter,
   orchestratorActionRouter,
   organisationRouter,
+  ownCallRouter,
   parkedItemRouter,
   partProposalRouter,
   projectRouter,

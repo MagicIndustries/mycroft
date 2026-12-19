@@ -1,6 +1,3 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import type { Actor } from '@hodor/core';
 import type { TrialView } from '@app/shared/modelTrial/trialView.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
@@ -8,13 +5,13 @@ import { modelTrialService } from '../modelTrial/modelTrial.service.js';
 import { instructions, question, readAnswer, SCHEMA } from '../threads/generalLine.js';
 import { GENERAL_LINE_CASES } from './generalLineCases.js';
 import { mark, summarise } from './trials.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // Compares models at being Mycroft's own agent: each is given the same lines,
 // with the same instructions the general line uses, and every answer is kept
 // with whether it was right, how long it took and what it used. Nothing here
 // changes which model Mycroft runs on; it only puts the comparison on record.
 
-const run = promisify(execFile);
 const SUITE = 'general_line';
 
 // PLACEHOLDER, not measured: how long one answer may take before it is given
@@ -33,47 +30,23 @@ const num = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /** A Claude Code model, asked the way the general line asks: print mode, no tools, a set answer shape. */
-async function askClaude(option: Option, user: string): Promise<Asked> {
-  const { stdout } = await run(
-    'claude',
-    [
-      '-p',
-      user,
-      '--model',
-      option.modelRef,
-      '--tools',
-      '',
-      '--strict-mcp-config',
-      '--no-session-persistence',
-      '--setting-sources',
-      '',
-      '--system-prompt',
-      instructions,
-      '--output-format',
-      'json',
-      '--json-schema',
-      JSON.stringify(SCHEMA),
-    ],
-    { cwd: tmpdir(), timeout: ANSWER_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 },
-  );
-  const body = JSON.parse(stdout) as {
-    structured_output?: unknown;
-    total_cost_usd?: unknown;
-    usage?: Record<string, unknown>;
-  };
-  const usage = body.usage ?? {};
-  const read = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].map(
-    (key) => num(usage[key]),
-  );
-  const cost = num(body.total_cost_usd);
+async function askCode(option: Option, user: string): Promise<Asked> {
+  const asked = await askClaude({
+    job: 'trial',
+    model: option.modelRef,
+    system: instructions,
+    prompt: user,
+    schema: SCHEMA,
+    timeoutMs: ANSWER_TIMEOUT_MS,
+  });
+  if (!asked.ok) throw new Error(asked.out);
+  const { use } = asked;
   return {
-    answer: body.structured_output,
+    answer: asked.answer,
     // Everything the model was sent, fresh or re-read; null when none of it was reported.
-    tokensIn: read.every((n) => n === null)
-      ? null
-      : read.reduce<number>((sum, n) => sum + (n ?? 0), 0),
-    tokensOut: num(usage['output_tokens']),
-    costMicros: cost === null ? null : Math.round(cost * 1_000_000),
+    tokensIn: asked.counted ? use.input + use.cacheWrite + use.cacheRead : null,
+    tokensOut: asked.counted ? use.output : null,
+    costMicros: use.costMicros,
   };
 }
 
@@ -159,7 +132,7 @@ export const trialsService = {
             asked =
               option.runtime === 'openai_compatible'
                 ? await askChat(option, user)
-                : await askClaude(option, user);
+                : await askCode(option, user);
           } catch (error) {
             const detail = error as { stderr?: string; message?: string };
             problem = `No answer: ${(detail.stderr || detail.message || String(error)).trim().slice(0, 500)}`;
