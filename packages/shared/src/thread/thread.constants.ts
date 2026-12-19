@@ -17,8 +17,10 @@ export const THREAD_PURPOSE = [
   'build',
   'test',
   'review',
-  'attack',
-  'judge',
+  'challenge',
+  'arbitrate',
+  'analyze',
+  'introspect',
   'coordinate',
 ] as const;
 export type ThreadPurpose = (typeof THREAD_PURPOSE)[number];

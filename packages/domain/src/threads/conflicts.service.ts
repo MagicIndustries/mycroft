@@ -16,7 +16,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
-import { judgeConflict, type ConflictRuling, type ConflictSide } from './conflictJudge.js';
+import { arbitrateConflict, type ConflictRuling, type ConflictSide } from './conflictArbiter.js';
 import { conflictLine, keptWords, readFiles, unruled } from './conflicts.js';
 import { baseOf, git, ownClone } from './workspace.js';
 
@@ -387,7 +387,7 @@ export const conflictsService = {
         doing: `Ruling on ${found.line}`,
       },
       () =>
-        judgeConflict({
+        arbitrateConflict({
           repo: found.repo,
           files,
           ours,

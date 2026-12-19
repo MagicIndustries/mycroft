@@ -18,8 +18,8 @@ export const riskCheckRepository = {
       .orderBy(desc(riskCheck.id))
       .limit(limit);
   },
-  /** The latest time the judge let exactly this action through under this rule. */
-  findJudgedLow(ruleId: number, action: string): Promise<RiskCheckRow | undefined> {
+  /** The latest time the analyzer let exactly this action through under this rule. */
+  findAnalyzedLow(ruleId: number, action: string): Promise<RiskCheckRow | undefined> {
     return db
       .select()
       .from(riskCheck)
@@ -27,7 +27,7 @@ export const riskCheckRepository = {
         and(
           eq(riskCheck.rule_id, ruleId),
           eq(riskCheck.action, action),
-          eq(riskCheck.decidedBy, 'judge'),
+          eq(riskCheck.decidedBy, 'analyzer'),
           eq(riskCheck.verdict, 'allowed'),
         ),
       )

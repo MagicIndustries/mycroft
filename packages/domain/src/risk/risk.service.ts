@@ -17,7 +17,7 @@ import { riskRuleService } from '../riskRule/riskRule.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { actionOf, ruleFor, STARTING_RULES, type Action } from './risk.js';
-import { judgeRisk, reviewAction, suggestRule, type Surroundings } from './riskJudge.js';
+import { analyzeRisk, reviewAction, suggestRule, type Surroundings } from './riskAnalyzer.js';
 
 // The gate in front of risky actions.
 //
@@ -26,7 +26,7 @@ import { judgeRisk, reviewAction, suggestRule, type Surroundings } from './riskJ
 // Rules are looked up first, and they are records the operator edits in the
 // admin. An action no rule covers goes ahead untouched and nothing is asked of
 // a model. One a rule covers gets the check the rule names: the operator, an
-// independent agent, a test command, or Mycroft's own judgement of whether it
+// independent agent, a test command, or Mycroft's own analysis of whether it
 // is high risk at all. Every action a rule held is kept as a risk check, with
 // how it ended and who decided.
 //
@@ -214,7 +214,7 @@ async function check(
   const asking = summarise(tool, input);
   const settle = async (
     verdict: 'allowed' | 'denied' | 'timeout',
-    decidedBy: 'operator' | 'agent' | 'tests' | 'judge' | null,
+    decidedBy: 'operator' | 'agent' | 'tests' | 'analyzer' | null,
     note: string,
   ) => {
     await riskCheckService.update(record.id, { verdict, decidedBy, note }, actor);
@@ -230,25 +230,25 @@ async function check(
   // Why it reached the operator, when something other than the rule sent it there.
   let why = '';
 
-  if (rule.check === 'judge') {
-    // Looked up before asked: exactly this action, judged not high risk before.
-    const before = await riskCheckService.findJudgedLow(rule.id, action.text);
+  if (rule.check === 'analyzer') {
+    // Looked up before asked: exactly this action, analyzed not high risk before.
+    const before = await riskCheckService.findAnalyzedLow(rule.id, action.text);
     if (before) {
       await settle(
         'allowed',
-        'judge',
-        `As judged before (check ${before.id}): ${before.note ?? ''}`,
+        'analyzer',
+        `As analyzed before (check ${before.id}): ${before.note ?? ''}`,
       );
       return { decision: 'pass' };
     }
-    const verdict = await judgeRisk({
+    const verdict = await analyzeRisk({
       rule: { name: rule.name, reason: rule.reason },
       tool: action.tool,
       action: action.text,
       around: await surroundingsOf(session),
     });
     if (!verdict.high) {
-      await settle('allowed', 'judge', verdict.reason);
+      await settle('allowed', 'analyzer', verdict.reason);
       return { decision: 'pass' };
     }
     why = verdict.reason;

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { judgeModel } from '../routing/judge.js';
+import { analyzerModel } from '../routing/judge.js';
 
 // Picks out the words an operator uses for a project, from a thread the rules
 // could not place and the operator then filed by hand. It
@@ -57,7 +57,7 @@ export async function suggestTerms(input: {
           ...input.prompts.map((p, i) => `<prompt n="${i + 1}">\n${p}\n</prompt>`),
         ].join('\n'),
         '--model',
-        judgeModel(),
+        analyzerModel(),
         '--tools',
         '',
         '--strict-mcp-config',

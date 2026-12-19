@@ -8,6 +8,6 @@ export const riskCheckService = {
   ...base,
   // -- custom domain methods below --
   findForRule: (ruleId: number, limit: number) => repo.findForRule(ruleId, limit),
-  findJudgedLow: (ruleId: number, action: string) => repo.findJudgedLow(ruleId, action),
+  findAnalyzedLow: (ruleId: number, action: string) => repo.findAnalyzedLow(ruleId, action),
   findForApproval: (approvalId: number) => repo.findForApproval(approvalId),
 };

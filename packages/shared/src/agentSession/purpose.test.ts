@@ -13,7 +13,12 @@ import {
 describe('purposes', () => {
   it('reads a purpose however it was typed, and nothing else', () => {
     expect(readPurpose(' Research ')).toBe('research');
-    expect(readPurpose('judge')).toBe('judge');
+    expect(readPurpose('arbitrate')).toBe('arbitrate');
+    // The name of the agent that does the work reads as the work.
+    expect(readPurpose('adversary')).toBe('challenge');
+    expect(readPurpose('Expert reviewer')).toBe('review');
+    // A judge is the router's chooser of models, not a purpose.
+    expect(readPurpose('judge')).toBeNull();
     expect(readPurpose('none')).toBeNull();
     expect(readPurpose('coding')).toBeNull();
     expect(readPurpose(undefined)).toBeNull();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { instructions, readVerdict } from './splitJudge.js';
+import { instructions, readVerdict } from './splitAnalyzer.js';
 
 describe('the split check', () => {
   it('suggests nothing from an answer that is not well formed', () => {

@@ -4,10 +4,10 @@ import { promisify } from 'node:util';
 import { patternError } from './risk.js';
 
 // The three things Mycroft asks a model about a risky action. Each is asked
-// the way the titler and the other judges are: Claude Code's print mode, with
+// the way the titler and the other analyzers are: Claude Code's print mode, with
 // no tools, no project settings and nothing saved. What it is shown is data.
 //
-//   judgeRisk    a rule says an action only MIGHT be high risk: is this one?
+//   analyzeRisk    a rule says an action only MIGHT be high risk: is this one?
 //   reviewAction a rule wants an independent agent to look before it runs
 //   suggestRule  the operator has allowed something: is there a narrower kind
 //                of action here that is safe to stop asking about?
@@ -22,7 +22,7 @@ const run = promisify(execFile);
 const CALL_TIMEOUT_MS = 90_000;
 
 /**
- * The model that judges; a Claude Code model alias. Not the small model the
+ * The model that analyzers; a Claude Code model alias. Not the small model the
  * router uses: a wrong "not high risk" here lets a production change run
  * unseen. The default is a choice, not a measurement.
  */
@@ -109,7 +109,7 @@ export interface RiskVerdict {
   reason: string;
 }
 
-export const JUDGE_INSTRUCTIONS = [
+export const ANALYZER_INSTRUCTIONS = [
   'You decide whether one action an AI agent is about to take is high risk. The agent works on software for an operator. A rule has flagged the action as one that MIGHT be high risk; you are given the rule, the action, and what is on record about environments, deployment targets and outside services.',
   'It is HIGH risk when it would do any of these:',
   '- change anything on a production environment: its servers, their configuration, its infrastructure, its data or what is deployed there;',
@@ -125,14 +125,14 @@ export const JUDGE_INSTRUCTIONS = [
   'Answer with the structured output only.',
 ].join('\n');
 
-const JUDGE_SCHEMA = {
+const ANALYZER_SCHEMA = {
   type: 'object',
   properties: { high: { type: 'boolean' }, reason: { type: 'string' } },
   required: ['high', 'reason'],
   additionalProperties: false,
 };
 
-export const judgeQuestion = (input: {
+export const analyzerQuestion = (input: {
   rule: { name: string; reason: string | null };
   tool: string;
   action: string;
@@ -144,19 +144,21 @@ export const judgeQuestion = (input: {
     `<action tool="${esc(input.tool)}">\n${input.action}\n</action>`,
   ].join('\n');
 
-/** Read the judge's answer; anything not well formed is high risk. */
+/** Read the analyzer's answer; anything not well formed is high risk. */
 export function readVerdict(answer: unknown): RiskVerdict {
   const a = record(answer);
   if (typeof a['high'] === 'boolean' && text(a['reason']))
     return { high: a['high'], reason: text(a['reason']) };
-  return { high: true, reason: 'The judgement could not be read, so it is treated as high risk.' };
+  return { high: true, reason: 'The analysis could not be read, so it is treated as high risk.' };
 }
 
-export async function judgeRisk(input: Parameters<typeof judgeQuestion>[0]): Promise<RiskVerdict> {
-  const asked = await ask(JUDGE_INSTRUCTIONS, judgeQuestion(input), JUDGE_SCHEMA);
+export async function analyzeRisk(
+  input: Parameters<typeof analyzerQuestion>[0],
+): Promise<RiskVerdict> {
+  const asked = await ask(ANALYZER_INSTRUCTIONS, analyzerQuestion(input), ANALYZER_SCHEMA);
   return asked.ok
     ? readVerdict(asked.answer)
-    : { high: true, reason: 'The judgement could not be made, so it is treated as high risk.' };
+    : { high: true, reason: 'The analysis could not be made, so it is treated as high risk.' };
 }
 
 // ---- an independent look before it runs ----

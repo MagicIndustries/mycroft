@@ -11,7 +11,7 @@ export const RISK_RULE_CATEGORY = [
 ] as const;
 export type RiskRuleCategory = (typeof RISK_RULE_CATEGORY)[number];
 
-export const RISK_RULE_CHECK = ['operator', 'agent', 'tests', 'judge', 'none'] as const;
+export const RISK_RULE_CHECK = ['operator', 'agent', 'tests', 'analyzer', 'none'] as const;
 export type RiskRuleCheck = (typeof RISK_RULE_CHECK)[number];
 
 export const RISK_RULE_STATUS = ['active', 'proposed', 'retired'] as const;

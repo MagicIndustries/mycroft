@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { judgeQuestion, readReview, readSuggestion, readVerdict } from './riskJudge.js';
+import { analyzerQuestion, readReview, readSuggestion, readVerdict } from './riskAnalyzer.js';
 
-describe("reading the risk judge's answer", () => {
+describe("reading the risk analyzer's answer", () => {
   it('takes a well-formed answer either way', () => {
     expect(readVerdict({ high: false, reason: 'Only lists buckets.' })).toEqual({
       high: false,
@@ -64,9 +64,9 @@ describe('reading a suggested exemption', () => {
   });
 });
 
-describe('what the risk judge is shown', () => {
+describe('what the risk analyzer is shown', () => {
   it('sets out the rule, what is on record and the action', () => {
-    const text = judgeQuestion({
+    const text = analyzerQuestion({
       rule: { name: 'Remote shell', reason: 'Reaches another machine.' },
       tool: 'Bash',
       action: 'ssh ubuntu@hub.example.com uptime',

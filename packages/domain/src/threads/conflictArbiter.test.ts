@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { question, readRuling } from './conflictJudge.js';
+import { question, readRuling } from './conflictArbiter.js';
 
-describe("reading the conflict judge's answer", () => {
+describe("reading the conflict arbiter's answer", () => {
   it('takes a ruling that has an instruction and a reason', () => {
     expect(
       readRuling({ ruling: 'theirs', instruction: ' Keep the new name. ', reason: 'Asked for.' }),
@@ -21,7 +21,7 @@ describe("reading the conflict judge's answer", () => {
   });
 });
 
-describe('what the conflict judge is shown', () => {
+describe('what the conflict arbiter is shown', () => {
   const sideOf = (name: string) => ({
     name,
     summary: null,

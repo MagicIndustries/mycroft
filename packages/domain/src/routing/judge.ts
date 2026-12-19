@@ -34,8 +34,8 @@ export type JudgeResult = { ok: true; model: string; reason: string } | { ok: fa
 export const ownModel = () => process.env['MYCROFT_OWN_MODEL'] || 'opus';
 
 /**
- * The model for Mycroft's small sorting jobs: choosing a model, naming a
- * thread, spotting a split. A Claude Code model alias.
+ * The model the router's judge runs on: the one that chooses which model a
+ * piece of work goes to. A Claude Code model alias.
  */
 export const judgeModel = () => process.env['MYCROFT_ROUTER_MODEL'] || 'haiku';
 
@@ -101,3 +101,10 @@ export async function claudeJudge(input: JudgeInput): Promise<JudgeResult> {
     };
   }
 }
+
+/**
+ * The model Mycroft's analyzers run on: the small jobs of naming a thread,
+ * spotting a split, proposing a term. The same small model as the judge until
+ * the two have been compared apart.
+ */
+export const analyzerModel = judgeModel;
