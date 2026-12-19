@@ -59,6 +59,7 @@ import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities
 import { workLimitCapabilities } from '@app/shared/workLimit/workLimit.capabilities.js';
 import { accountCapabilities } from '@app/shared/account/account.capabilities.js';
 import { modelTrialCapabilities } from '@app/shared/modelTrial/modelTrial.capabilities.js';
+import { ownCallCapabilities } from '@app/shared/ownCall/ownCall.capabilities.js';
 import { modelPreferenceCapabilities } from '@app/shared/modelPreference/modelPreference.capabilities.js';
 import { quotaReadingCapabilities } from '@app/shared/quotaReading/quotaReading.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
@@ -223,6 +224,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Scale,
     cap: modelTrialCapabilities.read,
+  },
+  {
+    to: '/ownCalls',
+    label: "Mycroft's own model calls",
+    group: 'Console',
+    icon: Scale,
+    cap: ownCallCapabilities.read,
   },
   {
     to: '/accounts',

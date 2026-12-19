@@ -1,19 +1,15 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import { analyzerModel } from '../routing/judge.js';
 import {
   AGENT_PURPOSE,
   type AgentPurpose,
 } from '@app/shared/agentSession/agentSession.constants.js';
 import { PURPOSE_MEANS, readPurpose } from '@app/shared/agentSession/purpose.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // Names a new thread and says which project it belongs to, from the prompt that
 // started it. It asks the same small model the router's judge uses, the same
 // way: Claude Code's print mode, with no tools, no project settings and nothing
 // saved. The prompt is data to it, never something to carry out.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: the same cap the router's judge uses. Replace it
 // from how long titling is seen to take.
@@ -76,29 +72,16 @@ export async function titleThread(input: TitlerInput): Promise<TitlerResult> {
     additionalProperties: false,
   };
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        `<prompt>\n${input.text}\n</prompt>`,
-        '--model',
-        analyzerModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        instructions(input),
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(schema),
-      ],
-      { cwd: tmpdir(), timeout: TITLER_TIMEOUT_MS },
-    );
-    const answer = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output as
+    const asked = await askClaude({
+      job: 'title',
+      model: analyzerModel(),
+      system: instructions(input),
+      prompt: `<prompt>\n${input.text}\n</prompt>`,
+      schema: schema,
+      timeoutMs: TITLER_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    const answer = asked.answer as
       | {
           title?: unknown;
           project?: unknown;
@@ -109,7 +92,10 @@ export async function titleThread(input: TitlerInput): Promise<TitlerResult> {
       | undefined;
     const title = typeof answer?.title === 'string' ? answer.title.trim() : '';
     if (!title)
-      return { ok: false, out: `The titling model gave no title: ${stdout.slice(0, 300)}` };
+      return {
+        ok: false,
+        out: `The titling model gave no title: ${JSON.stringify(asked.answer ?? null).slice(0, 300)}`,
+      };
     const project =
       typeof answer?.project === 'string' && input.projects.some((p) => p.name === answer.project)
         ? answer.project

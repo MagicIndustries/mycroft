@@ -222,6 +222,12 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "OwnCall": {
+      "api": "control",
+      "client": "client",
+      "audit": "full",
+      "readonly": true
     }
   },
   "apis": {

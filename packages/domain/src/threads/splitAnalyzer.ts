@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import type { ThreadRelation } from '@app/shared/thread/thread.constants.js';
 import { analyzerModel } from '../routing/judge.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // Says whether what the operator is typing still belongs in the thread it is
 // being typed into. It is asked while they type and never holds a prompt up:
@@ -13,8 +11,6 @@ import { analyzerModel } from '../routing/judge.js';
 // It is also the first thing in Mycroft that learns one operator's habits: it
 // is shown what that operator did with earlier suggestions, so the line it
 // draws between "the same work" and "different work" moves toward theirs.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: the cap the titler and the router's judge use.
 // Nothing waits on this answer, so a slow one costs only a late suggestion.
@@ -120,29 +116,16 @@ export function readVerdict(answer: unknown, prompts: number): SplitVerdict {
 
 export async function analyzeSplit(input: SplitJudgeInput): Promise<SplitJudgeResult> {
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        question(input),
-        '--model',
-        analyzerModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        instructions(input.examples),
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(SCHEMA),
-      ],
-      { cwd: tmpdir(), timeout: JUDGE_TIMEOUT_MS },
-    );
-    const answer = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output;
+    const asked = await askClaude({
+      job: 'split',
+      model: analyzerModel(),
+      system: instructions(input.examples),
+      prompt: question(input),
+      schema: SCHEMA,
+      timeoutMs: JUDGE_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    const answer = asked.answer;
     return { ok: true, answer: readVerdict(answer, input.prompts.length) };
   } catch (error) {
     const detail = error as { stderr?: string; stdout?: string; message?: string };

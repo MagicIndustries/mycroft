@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import { patternError } from './risk.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // The three things Mycroft asks a model about a risky action. Each is asked
 // the way the titler and the other analyzers are: Claude Code's print mode, with
@@ -14,8 +12,6 @@ import { patternError } from './risk.js';
 //
 // None of them can let a held action through by failing: an answer that
 // cannot be read is "high risk", "pass it to the operator" and "no suggestion".
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: no call had been timed when this was written. A
 // session's tool call waits on the first two, so a slow answer holds it up.
@@ -32,31 +28,18 @@ type Asked = { ok: true; answer: unknown } | { ok: false; out: string };
 
 async function ask(system: string, prompt: string, schema: object): Promise<Asked> {
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        prompt,
-        '--model',
-        riskModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        system,
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(schema),
-      ],
-      { cwd: tmpdir(), timeout: CALL_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-    );
+    const asked = await askClaude({
+      job: 'risk',
+      model: riskModel(),
+      system: system,
+      prompt: prompt,
+      schema: schema,
+      timeoutMs: CALL_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
     return {
       ok: true,
-      answer: (JSON.parse(stdout) as { structured_output?: unknown }).structured_output,
+      answer: asked.answer,
     };
   } catch (error) {
     const detail = error as { stderr?: string; stdout?: string; message?: string };

@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { promisify } from 'node:util';
 import type { DecisionKind } from '@app/shared/decision/decision.constants.js';
 import { plain, quotedContext, versionOf, type Found } from './collect.js';
+import { askClaude } from '../ownCall/ask.js';
 
 // Reads the standing rules out of a file of instructions written as prose
 // (CLAUDE.md, AGENTS.md, a rules file). Such a file has no fixed shape, so a
@@ -12,8 +10,6 @@ import { plain, quotedContext, versionOf, type Found } from './collect.js';
 // What it returns is held to the file: each rule must come with words quoted
 // from the file, and one whose quote is not in the file is dropped. So a rule
 // cannot be invented, only found.
-
-const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: the files seen so far are a few hundred lines.
 const EXTRACT_TIMEOUT_MS = 180_000;
@@ -91,29 +87,16 @@ export type Extracted = { ok: true; found: Found[]; offered: number } | { ok: fa
 
 export async function extractRules(file: string, source: string): Promise<Extracted> {
   try {
-    const { stdout } = await run(
-      'claude',
-      [
-        '-p',
-        `<file name="${source.replace(/"/g, "'")}">\n${file}\n</file>`,
-        '--model',
-        extractModel(),
-        '--tools',
-        '',
-        '--strict-mcp-config',
-        '--no-session-persistence',
-        '--setting-sources',
-        '',
-        '--system-prompt',
-        EXTRACT_INSTRUCTIONS,
-        '--output-format',
-        'json',
-        '--json-schema',
-        JSON.stringify(SCHEMA),
-      ],
-      { cwd: tmpdir(), timeout: EXTRACT_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 },
-    );
-    const answer = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output;
+    const asked = await askClaude({
+      job: 'rules',
+      model: extractModel(),
+      system: EXTRACT_INSTRUCTIONS,
+      prompt: `<file name="${source.replace(/"/g, "'")}">\n${file}\n</file>`,
+      schema: SCHEMA,
+      timeoutMs: EXTRACT_TIMEOUT_MS,
+    });
+    if (!asked.ok) throw new Error(asked.out);
+    const answer = asked.answer;
     const offered = Array.isArray((answer as { items?: unknown } | null)?.items)
       ? (answer as { items: unknown[] }).items.length
       : 0;
