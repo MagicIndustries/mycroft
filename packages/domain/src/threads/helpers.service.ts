@@ -3,6 +3,9 @@ import { helperPurpose } from '@app/shared/agentSession/purpose.js';
 import { authService } from '../auth/auth.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { threadService } from '../thread/thread.service.js';
+import { open, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { type HelperWord, helperWords } from './helperWords.js';
 import { subAgentsOf } from './subAgents.js';
 
 // A helper is an agent a session starts inside itself. Each one is a thread of
@@ -26,7 +29,60 @@ interface OfSession {
   project_id: number | null;
 }
 
+// PLACEHOLDER, not measured: how much of a helper's record is read for its
+// words. The largest seen so far were a few hundred KB; a longer one is read
+// from its end, where the latest words are.
+const RECORD_BYTES = 4 * 1024 * 1024;
+
+const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
+
 export const helpersService = {
+  /**
+   * What a helper said, oldest first, from the record Claude Code keeps of it
+   * on this machine. When that record cannot be read (it was cleared, or the
+   * helper ran on another machine) its last words alone are given, from what
+   * Claude Code reported when it stopped. Empty when neither is known.
+   */
+  async wordsOf(sessionId: number, key: string): Promise<HelperWord[]> {
+    const events = (await sessionEventService.findSubAgentEvents([sessionId])).filter(
+      (e) => (e.payload as { agent_id?: unknown } | null)?.agent_id === key,
+    );
+    const payloads = events.map((e) => (e.payload ?? {}) as Record<string, unknown>);
+    const own = payloads.map((p) => text(p['agent_transcript_path'])).find((p) => p !== null);
+    const sessions = payloads.map((p) => text(p['transcript_path'])).find((p) => p !== null);
+    // Where Claude Code puts a helper's record beside its session's.
+    const path =
+      own ??
+      (sessions ? join(sessions.replace(/\.jsonl$/, ''), 'subagents', `agent-${key}.jsonl`) : null);
+    // Its last words, as Claude Code reported them when it stopped. They are
+    // often handed back by a tool call and so are not among the words in its
+    // record: they are added when they are not already there.
+    const stopped = events.findLast((e) => e.type === 'hook.SubagentStop');
+    const last = text(
+      (stopped?.payload as { last_assistant_message?: unknown } | null)?.last_assistant_message,
+    );
+    const closing: HelperWord[] =
+      stopped && last ? [{ key: `w-last-${stopped.id}`, at: stopped.createdAt, text: last }] : [];
+    let words: HelperWord[] = [];
+    if (path) {
+      try {
+        const size = (await stat(path)).size;
+        const file = await open(path, 'r');
+        try {
+          const from = Math.max(0, size - RECORD_BYTES);
+          const read = Buffer.alloc(size - from);
+          await file.read(read, 0, read.length, from);
+          words = helperWords(read.toString('utf8'));
+        } finally {
+          await file.close();
+        }
+      } catch {
+        // The record cannot be read (cleared, or on another machine): its last words alone.
+      }
+    }
+    return words.some((word) => word.text === last?.trim()) ? words : [...words, ...closing];
+  },
+
   /** Claude Code says a session started a helper: open its thread. */
   async started(session: OfSession, key: string | null, type: string | null): Promise<void> {
     if (session.thread_id === null || !key || !type) return;
