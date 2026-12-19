@@ -10,3 +10,41 @@ const SLACK_PX = 2;
 export function isAtBottom(scrollHeight: number, scrollTop: number, clientHeight: number): boolean {
   return scrollHeight - scrollTop - clientHeight <= SLACK_PX;
 }
+
+/**
+ * Bring `target` to the top or bottom edge of `box` by scrolling `box` alone.
+ * `scrollIntoView` is not used anywhere in the console: it scrolls every box
+ * the element sits in, the page included, which is how the whole console came
+ * to slide upward and leave the prompt part-way up the screen.
+ */
+export function scrollWithin(box: HTMLElement, target: HTMLElement, edge: 'start' | 'end'): void {
+  const outer = box.getBoundingClientRect();
+  const inner = target.getBoundingClientRect();
+  box.scrollTop += edge === 'start' ? inner.top - outer.top : inner.bottom - outer.bottom;
+}
+
+/** The line the operator is reading from: the first one showing in the box, and where its top sits in it. */
+export interface ReadingPlace {
+  line: Element;
+  /** The line's top, in px below the box's top; negative when it starts above it. */
+  offset: number;
+}
+
+/** Which line is first in view in `box`, among the children of `list`; null when there is none. */
+export function readingPlace(box: HTMLElement, list: Element | null): ReadingPlace | null {
+  if (!list) return null;
+  const top = box.getBoundingClientRect().top;
+  for (const line of list.children) {
+    const rect = line.getBoundingClientRect();
+    if (rect.bottom > top) return { line, offset: rect.top - top };
+  }
+  return null;
+}
+
+/** Scroll `box` so that the line is where it was. Nothing is done when the line is gone. */
+export function holdPlace(box: HTMLElement, place: ReadingPlace): void {
+  if (!place.line.isConnected) return;
+  const now = place.line.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  // Under half a pixel is the browser's own rounding, not a move.
+  if (Math.abs(now - place.offset) >= 0.5) box.scrollTop += now - place.offset;
+}

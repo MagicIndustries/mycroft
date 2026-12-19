@@ -1,8 +1,14 @@
 import { addTokens, NO_TOKENS, tokenLine } from '@app/shared/agentSession/tokenUse.js';
 import { nodeLoadLine } from '@app/shared/nodeLoad/nodeLoadView.js';
 import { backlogLine, placesFree } from '@app/shared/thread/capacityLines.js';
-import { isAtBottom } from './scrollFollow.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  holdPlace,
+  isAtBottom,
+  type ReadingPlace,
+  readingPlace,
+  scrollWithin,
+} from './scrollFollow.js';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
@@ -337,7 +343,7 @@ function Rail({
   return (
     <nav
       aria-label="Threads"
-      className="hidden w-80 shrink-0 overflow-y-auto border-r bg-card pb-2 md:block"
+      className="hidden w-80 shrink-0 overflow-y-auto overscroll-contain border-r bg-card pb-2 md:block"
     >
       {threads.length === 0 ? (
         <p className="p-3 text-xs text-muted-foreground">
@@ -965,16 +971,11 @@ function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) 
     else if (need.deploy_id !== null)
       decideDeploy.mutate({ params: { id: need.deploy_id }, body: { decision } });
   };
-  const block = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (attend > 0) block.current?.scrollIntoView({ block: 'nearest' });
-  }, [attend]);
   if (thread.needs.length === 0 && !thread.blocked) return null;
   return (
     <div
       // A new key restarts the animation each time the operator is sent here.
       key={attend}
-      ref={block}
       role="status"
       className={cn(
         'border-t-2 border-warning bg-warning/10 px-4 py-2 text-xs',
@@ -1058,7 +1059,14 @@ function Pane({
     queryKey: [...KEY, 'transcript', threadId ?? 'general'],
     queryData: { query: threadId === null ? {} : { thread_id: threadId } },
   });
-  const body = transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript) : null;
+  const loaded =
+    transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript) : null;
+  // What was last read stays on screen while a later read fails or is on its
+  // way (the server restarting, a dropped connection). Emptying the window
+  // for a moment loses the operator's place in it.
+  const lastLoaded = useRef<ThreadTranscript | null>(null);
+  if (loaded) lastLoaded.current = loaded;
+  const body = loaded ?? lastLoaded.current;
   // The repo its history is about, for linking the commits and pull requests it names.
   const web = body?.thread?.repoUrl ?? null;
   // Rendered markdown or the text as typed: a choice kept in this browser.
@@ -1077,19 +1085,43 @@ function Pane({
   // Lines that arrived while they were reading further up.
   const [below, setBelow] = useState(0);
   const had = useRef(0);
-  const onScroll = () => {
+  // The line at the top of the window while the operator reads further up,
+  // and how far down the window it sits. Whatever then changes above or
+  // around it (lines folding, a diagram or picture finishing, the bar below
+  // appearing), it is put back exactly there.
+  const list = useRef<HTMLOListElement>(null);
+  const reading = useRef<ReadingPlace | null>(null);
+  const onScroll = useCallback(() => {
     const box = scroller.current;
     if (!box) return;
     atBottom.current = isAtBottom(box.scrollHeight, box.scrollTop, box.clientHeight);
     if (atBottom.current) setBelow(0);
-  };
+    reading.current = atBottom.current ? null : readingPlace(box, list.current);
+  }, []);
+  const settle = useCallback(() => {
+    const box = scroller.current;
+    if (!box) return;
+    if (reading.current) holdPlace(box, reading.current);
+    else if (atBottom.current && !first.current && end.current)
+      scrollWithin(box, end.current, 'end');
+  }, []);
+  // After every draw of this pane, and whenever what is in it changes size.
+  useLayoutEffect(settle);
+  useEffect(() => {
+    const within = list.current;
+    if (!within || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(settle);
+    watch.observe(within);
+    return () => watch.disconnect();
+  });
   const toEnd = () => {
-    end.current?.scrollIntoView({ block: 'end' });
+    if (scroller.current && end.current) scrollWithin(scroller.current, end.current, 'end');
     atBottom.current = true;
     setBelow(0);
   };
   useEffect(() => {
-    if (count === 0) return;
+    const box = scroller.current;
+    if (count === 0 || !box) return;
     const arrived = count - had.current;
     had.current = count;
     // The first time, start at the first line not yet seen. After that the
@@ -1097,16 +1129,21 @@ function Pane({
     // bottom: scrolled up to read something, the window never moves under
     // them, and the lines that arrived are counted instead.
     if (first.current) {
-      if (marker.current) marker.current.scrollIntoView({ block: 'start' });
-      else end.current?.scrollIntoView({ block: 'end' });
-    } else if (atBottom.current) end.current?.scrollIntoView({ block: 'end' });
+      if (marker.current) scrollWithin(box, marker.current, 'start');
+      else if (end.current) scrollWithin(box, end.current, 'end');
+    } else if (atBottom.current && end.current) scrollWithin(box, end.current, 'end');
     else if (arrived > 0) setBelow((n) => n + arrived);
+    // Where that left the window is noted at once, not when the browser gets
+    // round to saying it scrolled: a draw in between would take the window
+    // for being at the bottom.
+    if (first.current) onScroll();
     first.current = false;
     writeSeen(threadId);
-  }, [count, threadId]);
+  }, [count, threadId, onScroll]);
   // Sent here for something that needs the operator: the latest words are it.
   useEffect(() => {
-    if (attend > 0) end.current?.scrollIntoView({ block: 'end' });
+    if (attend > 0 && scroller.current && end.current)
+      scrollWithin(scroller.current, end.current, 'end');
   }, [attend]);
 
   const thread = body?.thread ?? null;
@@ -1207,7 +1244,11 @@ function Pane({
           </p>
         ) : null}
       </header>
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3"
+      >
         {threadId === null && view === 'map' ? (
           <div className="pt-3">
             <ThreadMap />
@@ -1225,7 +1266,7 @@ function Pane({
               : 'Nothing has been said in this thread yet.'}
           </p>
         ) : (
-          <ol>
+          <ol ref={list}>
             {lines.map((line) =>
               line.kind === 'new' ? (
                 <li
@@ -1365,7 +1406,7 @@ function Context({
       </div>
     );
   return (
-    <aside className="hidden w-72 shrink-0 overflow-y-auto border-l bg-card p-3 text-xs lg:block">
+    <aside className="hidden w-72 shrink-0 overflow-y-auto overscroll-contain border-l bg-card p-3 text-xs lg:block">
       {thread ? (
         <div className="mb-4 space-y-3">
           {thread.blocked ? (
@@ -1981,6 +2022,19 @@ export function ThreadConsole() {
   const backlog = overview.data?.status === 200 ? overview.data.body.backlog : null;
   const room = capacity ? placesFree(capacity) : 0;
   const kept = backlog ? backlogLine(backlog) : null;
+  // While the console is on screen the page itself neither scrolls nor
+  // bounces at its edges; put back as it was when the console is left.
+  useEffect(() => {
+    const root = document.documentElement;
+    const was = { overflow: root.style.overflow, bounce: root.style.overscrollBehavior };
+    root.style.overflow = 'hidden';
+    root.style.overscrollBehavior = 'none';
+    window.scrollTo(0, 0);
+    return () => {
+      root.style.overflow = was.overflow;
+      root.style.overscrollBehavior = was.bounce;
+    };
+  }, []);
   const aim =
     target !== null
       ? (focused?.title ?? `thread ${target}`)
@@ -1989,7 +2043,11 @@ export function ThreadConsole() {
         : 'mycroft';
 
   return (
-    <div className="flex h-dvh flex-col bg-background font-mono text-sm text-foreground">
+    // Pinned to the window and not a scrolling box at all (overflow-clip):
+    // nothing, typed, scrolled or done by the page itself, can slide the
+    // console upward and leave the prompt part-way up the screen. Only the
+    // three columns inside it scroll, each within itself.
+    <div className="fixed inset-0 flex flex-col overflow-clip bg-background font-mono text-sm text-foreground">
       <header className="flex items-center gap-4 border-b bg-card px-4 py-1.5 text-xs">
         <span className="font-semibold">mycroft</span>
         <span className={waiting > 0 ? 'text-warning' : 'text-muted-foreground'}>
