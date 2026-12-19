@@ -405,6 +405,7 @@ async function launch(
       purpose = 'coordinate';
       await threadService.update(thread.id, { purpose }, actor);
     }
+    const background = await handover(thread, entries);
     const body = [
       place.brief,
       ...(across.length > 1
@@ -413,9 +414,14 @@ async function launch(
           ]
         : []),
       '',
-      ...(await handover(thread, entries)),
+      ...background,
       ...(earlier.length === 0
-        ? []
+        ? // After a parent's asks, given as background, the thread's own ask has
+          // to be told apart from them: a session once took its whole job for
+          // background and did nothing (trial of 2026-12-19).
+          background.length === 0
+          ? []
+          : ['What is asked of this thread. This is yours to do:']
         : [
             `This continues a thread of work called "${thread.title}". Its earlier session has ended. Earlier asks in this thread, oldest first:`,
             ...earlier.map((e) => `- ${e.body}`),

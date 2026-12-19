@@ -240,7 +240,7 @@ const HELP: [string, string][] = [
   ['/model name', 'the model its next session starts on'],
   [
     '/purpose word',
-    'what it is for: research, plan, build, test, review, challenge, arbitrate, analyze, introspect, coordinate',
+    'what it is for: research, plan, build, test, review, challenge, arbitrate, analyze, introspect, operate, coordinate',
   ],
   ['/split text', 'a new thread this one waits on'],
   ['/aside text', 'a new thread this one does not wait on'],

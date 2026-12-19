@@ -15,6 +15,7 @@ const TONE: Record<AgentPurpose, string> = {
   arbitrate: 'text-destructive',
   analyze: 'text-primary',
   introspect: 'text-warning',
+  operate: 'text-warning',
   coordinate: 'text-muted-foreground',
 };
 

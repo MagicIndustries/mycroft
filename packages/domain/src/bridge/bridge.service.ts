@@ -27,6 +27,7 @@ import type {
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { quotaService } from '../quota/quota.service.js';
+import { isRateLimit } from '../quota/quota.js';
 import type {
   AgentPurpose,
   AgentStartedBy,
@@ -504,6 +505,21 @@ export const bridgeService = {
       { session_id: session?.id ?? null, type: `hook.${event}`, payload: body },
       actor,
     );
+    // Stopped by its account's usage limit: the account is marked full, so the
+    // router sends work elsewhere, and the session says why it stopped.
+    if (event === 'StopFailure' && isRateLimit(body)) {
+      const account = await quotaService.limitHit(externalId ?? null);
+      if (session)
+        await agentSessionService.update(
+          session.id,
+          {
+            needs: 'failure',
+            needsNote: `Stopped by the usage limit of ${account ?? 'its account'}. Send it on again once the limit has passed, or move the work to another model.`,
+          },
+          actor,
+        );
+      return {};
+    }
     if (!session) return {};
     // What the session says it is running on, kept as it changes.
     const effortNow = str((body['effort'] as Record<string, unknown> | undefined)?.['level']);

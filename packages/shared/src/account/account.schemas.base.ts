@@ -17,6 +17,7 @@ export const AccountSchemaBase = z.object({
   budgetAmount: z.number().int().nullable(),
   budgetUnit: z.string().nullable(),
   spillAt: z.number().int().nullable(),
+  limitedUntil: z.coerce.date().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

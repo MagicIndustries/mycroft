@@ -16,8 +16,8 @@
 //   /model name       say which model the thread's next session starts on
 //   /purpose word     say what the thread's work is for: research, plan,
 //                     build, test, review, challenge, arbitrate, analyze,
-//                     introspect, coordinate, or the name of the agent that
-//                     does it (adversary, arbiter, ...); "none" takes it back
+//                     introspect, operate, coordinate, or the name of the agent that
+//                     does it (coder, devops, adversary, ...); "none" takes it back
 //   /split text       a new thread split out of the one in focus, which waits
 //                     for it; alone, on a split thread, it makes it one the
 //                     parent waits for

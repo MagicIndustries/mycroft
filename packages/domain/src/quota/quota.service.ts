@@ -5,7 +5,7 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { claudeCode } from '../bridge/claudeCode.js';
 import { quotaReadingService } from '../quotaReading/quotaReading.service.js';
-import { isNews, readRateLimits } from './quota.js';
+import { isNews, limitedUntil, readRateLimits } from './quota.js';
 
 // How much of each account's limits is used, as far as Mycroft has been told.
 // Today the only source is Claude Code: a session's status line input carries
@@ -49,6 +49,7 @@ function defaultAccountId(): Promise<number> {
         budgetAmount: null,
         budgetUnit: null,
         spillAt: null,
+        limitedUntil: null,
         notes:
           'Made by Mycroft when the first usage reading arrived: the Claude account this machine is signed in to. Rename it, and say whose it is.',
       },
@@ -92,7 +93,11 @@ export const quotaService = {
    */
   async spilling(now = new Date()): Promise<string | null> {
     const account = await accountService.findById(await defaultAccountId());
-    if (!account || account.spillAt === null) return null;
+    if (!account) return null;
+    // A limit that was hit outranks any reading: the account is full until it passes.
+    if (account.limitedUntil && account.limitedUntil > now)
+      return `${account.name} hit its usage limit and is treated as full until ${account.limitedUntil.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    if (account.spillAt === null) return null;
     const live = (await quotaReadingService.findLatest([account.id])).filter(
       (r) => r.resetsAt === null || r.resetsAt > now,
     );
@@ -101,6 +106,31 @@ export const quotaService = {
       .sort((a, b) => b.usedPercent - a.usedPercent)[0];
     if (!over) return null;
     return `${account.name} is at ${over.usedPercent}% of its ${over.period === 'five_hour' ? 'five hours' : 'week'}, past its spill point of ${account.spillAt}%`;
+  },
+
+  /**
+   * A session was stopped by its account's usage limit. The account is marked
+   * full until its next window starts, so work is routed away from it at once
+   * and not only when the next reading arrives. Returns the account's name.
+   */
+  async limitHit(externalId: string | null, now = new Date()): Promise<string | null> {
+    const session = externalId ? await agentSessionService.findOne({ externalId }) : undefined;
+    const account = await accountService.findById(
+      session?.account_id ?? (await defaultAccountId()),
+    );
+    if (!account) return null;
+    const latest = await quotaReadingService.findLatest([account.id]);
+    await accountService.update(
+      account.id,
+      {
+        limitedUntil: limitedUntil(
+          latest.map((r) => r.resetsAt),
+          now,
+        ),
+      },
+      await systemActor(),
+    );
+    return account.name;
   },
 
   /** A different sign-in may be in use: ask Claude Code again next time. */

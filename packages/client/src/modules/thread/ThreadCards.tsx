@@ -222,19 +222,14 @@ export function SessionCard({
         >
           {tone.icon}
         </span>
-        {compact ? (
-          <span className="min-w-0 flex-1 truncate" title={node.label}>
-            {node.label}
-          </span>
-        ) : (
-          <Link
-            to={`/sessions/${node.id.slice(1)}`}
-            className="min-w-0 flex-1 truncate hover:underline"
-            title={node.label}
-          >
-            {node.label}
-          </Link>
-        )}
+        {/* Wherever a session is shown, its name opens what it has said and done. */}
+        <Link
+          to={`/sessions/${node.id.slice(1)}`}
+          className="min-w-0 flex-1 truncate hover:underline"
+          title={`${node.label}: open this session's log`}
+        >
+          {node.label}
+        </Link>
         <PurposeMark purpose={node.purpose} agent className="text-[11px]" />
         <span className={cn('shrink-0 text-[11px]', tone.text)}>{tone.label}</span>
       </p>

@@ -34,6 +34,7 @@ export const AGENT_PURPOSE = [
   'arbitrate',
   'analyze',
   'introspect',
+  'operate',
   'coordinate',
 ] as const;
 export type AgentPurpose = (typeof AGENT_PURPOSE)[number];

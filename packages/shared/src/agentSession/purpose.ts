@@ -14,24 +14,26 @@ export const PURPOSE_MARK: Record<AgentPurpose, string> = {
   arbitrate: '⚖',
   analyze: '◈',
   introspect: '↻',
+  operate: '⚙',
   coordinate: '◆',
 };
 
 /**
- * What an agent doing each kind of work is called. The names from "automated
- * tester" down to "introspector" are the operator's own (2026-12-19); the
- * others follow the same pattern.
+ * What an agent doing each kind of work is called. Coder, devops and the names
+ * from "automated tester" down to "introspector" are the operator's own
+ * (2026-12-19); researcher, planner and coordinator follow the same pattern.
  */
 export const PURPOSE_ROLE: Record<AgentPurpose, string> = {
   research: 'researcher',
   plan: 'planner',
-  build: 'builder',
+  build: 'coder',
   test: 'automated tester',
   review: 'expert reviewer',
   challenge: 'adversary',
   arbitrate: 'arbiter',
   analyze: 'analyzer',
   introspect: 'introspector',
+  operate: 'devops',
   coordinate: 'coordinator',
 };
 
@@ -47,6 +49,7 @@ export const PURPOSE_MEANS: Record<AgentPurpose, string> = {
   arbitrate: 'working out a decision on a clash or conflict',
   analyze: 'evaluating something, such as a prompt or whether a thread should split',
   introspect: "working on Mycroft's own improvement, such as evaluating its prompts",
+  operate: 'deploying, releasing, and running or changing infrastructure',
   coordinate: 'handing parts of the work out and fitting the results together',
 };
 

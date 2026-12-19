@@ -3,6 +3,7 @@ import { type Actor, createSystemActor } from '@hodor/core';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { readUsage } from '../agentSession/transcriptUsage.js';
 import { threadService } from '../thread/thread.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
@@ -81,20 +82,26 @@ export const limitsService = {
       await bridgeService.settleWorking(await systemActor());
       working = await workingNow();
     }
-    const treeTokens = limits.tokens_per_thread
-      ? (await agentSessionService.findForThreads((await treeOf(thread)).ids)).reduce(
-          (sum, s) =>
-            sum +
-            totalTokens({
-              input: s.tokensInput,
-              cacheWrite: s.tokensCacheWrite,
-              cacheRead: s.tokensCacheRead,
-              output: s.tokensOutput,
-              calls: s.modelCalls,
-            }),
-          0,
-        )
-      : 0;
+    // A session's count on record is read at the end of each turn, so one in
+    // the middle of a turn (the one asking for this split, often) is behind.
+    // A session still going is read from its own record now.
+    let treeTokens = 0;
+    if (limits.tokens_per_thread)
+      for (const s of await agentSessionService.findForThreads((await treeOf(thread)).ids)) {
+        const now =
+          s.kind === 'claude_code' && s.state !== 'ended'
+            ? await readUsage(s.cwd, s.externalId).catch(() => null)
+            : null;
+        treeTokens += totalTokens(
+          now ?? {
+            input: s.tokensInput,
+            cacheWrite: s.tokensCacheWrite,
+            cacheRead: s.tokensCacheRead,
+            output: s.tokensOutput,
+            calls: s.modelCalls,
+          },
+        );
+      }
     return startHeld(limits, { working, treeTokens });
   },
 
