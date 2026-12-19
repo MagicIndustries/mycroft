@@ -1,7 +1,7 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
-import { THREAD_ORIGIN, THREAD_OWNER, THREAD_PURPOSE, THREAD_RELATION, THREAD_SPLIT_BY } from './thread.constants.js';
+import { THREAD_KIND, THREAD_ORIGIN, THREAD_OWNER, THREAD_PURPOSE, THREAD_RELATION, THREAD_SPLIT_BY } from './thread.constants.js';
 
 export const ThreadSchemaBase = z.object({
   id: z.number().int(),
@@ -22,6 +22,8 @@ export const ThreadSchemaBase = z.object({
   origin: z.enum(THREAD_ORIGIN).nullable(),
   origin_session_id: z.number().int().nullable(),
   purpose: z.enum(THREAD_PURPOSE).nullable(),
+  kind: z.enum(THREAD_KIND).default('work'),
+  helperKey: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

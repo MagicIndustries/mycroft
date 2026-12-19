@@ -12,7 +12,6 @@ import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
   ThreadCard,
   ThreadDepth,
-  ThreadTree,
   TreeNode,
   ThreadSaid,
   ThreadTranscript,
@@ -31,7 +30,6 @@ import {
   SUGGEST_PAUSE_MS,
   type ListedThread,
   type ListGroup,
-  GROUP_LABEL,
   arrangePins,
   drawn,
   needsYou,
@@ -52,8 +50,6 @@ import { decisionApi } from '../decision/decision.api.js';
 import { REVIEW, SCOPE, WIDER } from '../decision/review.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { threadApi } from './thread.api.js';
-import { SessionCard } from './ThreadCards.js';
-import { foldTree, type Branch } from './treeModel.js';
 
 // The console: every thread on the left, what was said in the middle, and one
 // prompt line at the bottom that is always where the operator is typing.
@@ -196,23 +192,6 @@ export function subMark(node: TreeNode): { shape: string; tone: string; says: st
   };
 }
 
-/**
- * What is working under a thread, in the list: its sessions as small cards with
- * their sub-agents inside. The record of what Mycroft did and of each tool
- * call is not listed here; it is behind the counts on the threads screen.
- */
-function SubRows({ branches, depth, now }: { branches: Branch[]; depth: ThreadDepth; now: Date }) {
-  const sessions = branches.filter((b) => b.node.kind === 'session');
-  if (sessions.length === 0) return null;
-  return (
-    <ul className="space-y-1 pb-1.5 pl-7 pr-2">
-      {sessions.map((session) => (
-        <SessionCard key={session.node.id} branch={session} depth={depth} now={now} compact />
-      ))}
-    </ul>
-  );
-}
-
 /** What a thread runs on and where, in a line: model, effort, node, project, as far as each is known. */
 export function runsOn(thread: ThreadCard): string {
   const worker = thread.workers.find((w) => w.state !== 'ended') ?? thread.workers[0];
@@ -259,8 +238,6 @@ function Rail({
   selection,
   now,
   onPick,
-  under,
-  showDepth,
   onArrange,
 }: {
   /** The new pinned list after a drag or a pin button; absent when the operator may not change it. */
@@ -269,9 +246,6 @@ function Rail({
   selection: number[];
   now: Date;
   onPick: (id: number, add: boolean) => void;
-  /** What sits under each thread, by its id, when threads are opened up. */
-  under: Map<number, Branch[]>;
-  showDepth: ThreadDepth;
 }) {
   let last: ListGroup | null = null;
   const pinned = threads
@@ -416,6 +390,9 @@ function Rail({
                       ? `suggests a new thread: ${thread.nudge.title}`
                       : null) ??
                     busy[0]?.line ??
+                    (thread.kind === 'helper'
+                      ? `helper${thread.originSession ? ` of ${thread.originSession}` : ''}${thread.summary ? ` · ${thread.summary}` : ''}`
+                      : null) ??
                     thread.project ??
                     (thread.owner === 'mycroft' ? 'what Mycroft did by itself' : 'no project yet')}
                   {busy.length > 1 ? ` (+${busy.length - 1})` : ''}
@@ -432,7 +409,6 @@ function Rail({
                   </span>
                 ) : null}
               </button>
-              <SubRows branches={under.get(thread.id) ?? []} depth={showDepth} now={now} />
             </li>
           );
         })}
@@ -1239,26 +1215,6 @@ export function ThreadConsole() {
     [overview.data, showOwn, grouping],
   );
   const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
-  // Opened up past threads, the list also shows what is working under each one.
-  const depth = operator.settings.threadDepth;
-  const graph = threadApi.tree.useQuery({
-    queryKey: [...KEY, 'tree'],
-    enabled: depth !== 'threads',
-  });
-  const under = useMemo(() => {
-    const map = new Map<number, Branch[]>();
-    if (depth === 'threads' || graph.data?.status !== 200) return map;
-    const walk = (branch: Branch) => {
-      if (branch.node.kind !== 'thread') return;
-      map.set(
-        Number(branch.node.id.slice(1)),
-        branch.children.filter((c) => c.node.kind !== 'thread'),
-      );
-      for (const child of branch.children) walk(child);
-    };
-    for (const root of foldTree(graph.data.body as ThreadTree, showOwn, 'commands')) walk(root);
-    return map;
-  }, [graph.data, depth, showOwn]);
   const focused = threads.find((t) => t.id === target) ?? null;
 
   // The prompt's history is the history of where it is aimed.
@@ -1521,10 +1477,6 @@ export function ThreadConsole() {
           >
             group: <span className="text-primary">{grouping}</span>
           </button>
-          <DepthControl
-            depth={depth}
-            onChange={(level) => void operator.save({ threadDepth: level })}
-          />
           <OwnToggle
             show={showOwn}
             onChange={(show) => void operator.save({ showMycroftThreads: show })}
@@ -1572,8 +1524,6 @@ export function ThreadConsole() {
           {...(canSay
             ? { onArrange: (pinned: number[]) => arrange.mutate({ body: { pinned } }) }
             : {})}
-          under={under}
-          showDepth={depth}
           threads={listed}
           selection={selection}
           now={now}

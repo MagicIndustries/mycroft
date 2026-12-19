@@ -26,6 +26,13 @@ export const THREAD_PURPOSE = [
 ] as const;
 export type ThreadPurpose = (typeof THREAD_PURPOSE)[number];
 
+// What kind of thing a thread is. `work`: a line of work with sessions of its
+// own. `helper`: an agent a session started inside itself; it has no session
+// of its own, and its log is what it did. Everything a thread sets off is
+// listed as a thread, so the list is threads and nothing else.
+export const THREAD_KIND = ['work', 'helper'] as const;
+export type ThreadKind = (typeof THREAD_KIND)[number];
+
 // How a thread that split out of another stands to it: `blocking` has to be
 // finished before its parent can be; an `aside` is work the parent only gave
 // rise to, and the parent does not wait for it.

@@ -12,6 +12,9 @@ export const threadService = {
   findPinned: () => repo.findPinned(),
   findOwn: (title: string) => repo.findOwn(title),
   findChildren: (parentId: number) => repo.findChildren(parentId),
+  findHelpersUnder: (parentIds: number[]) => repo.findHelpersUnder(parentIds),
+  findHelper: (sessionId: number, key: string) => repo.findHelper(sessionId, key),
+  findOpenHelpers: (sessionId: number) => repo.findOpenHelpers(sessionId),
   /** Tell open consoles a thread changed; id 0 is the general line. */
   announce: (id: number) => events.emit('thread.changed', { id }),
 };

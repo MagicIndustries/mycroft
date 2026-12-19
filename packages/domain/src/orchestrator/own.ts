@@ -79,6 +79,8 @@ function ownThreadId(which: OwnThread): Promise<number> {
           origin: 'mycroft',
           origin_session_id: null,
           purpose: null,
+          kind: 'work',
+          helperKey: null,
         },
         await systemActor(),
       );
