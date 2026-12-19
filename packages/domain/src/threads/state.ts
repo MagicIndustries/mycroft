@@ -69,6 +69,23 @@ export function firstTitle(text: string): string {
   return words.length > 60 ? `${words.slice(0, 57)}…` : words;
 }
 
+// How much of what was asked of another thread is repeated to a session that
+// is only being told about it: enough to know which work is meant. A display
+// length, like a title's.
+const BRIEF = 300;
+
+/**
+ * What a piece of work is, in brief: its first line, cut short. Used when a
+ * session is told about work that is NOT its own. The whole of the ask is
+ * never sent with such a notice: a session handed a full set of instructions
+ * carries them out, whatever the sentence around them says (seen 2026-12-20,
+ * when a thread did the work that had just been split out of it).
+ */
+export function brief(text: string): string {
+  const line = (text.trim().split('\n')[0] ?? '').replace(/\s+/g, ' ').trim();
+  return line.length > BRIEF ? `${line.slice(0, BRIEF - 1)}…` : line;
+}
+
 const slug = (text: string) =>
   text
     .toLowerCase()
