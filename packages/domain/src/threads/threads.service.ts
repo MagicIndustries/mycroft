@@ -58,6 +58,8 @@ import { tellThread } from './tell.js';
 import { titleThread } from './titler.js';
 import { closes, isNo, isYes, readGeneralLine, type GeneralAnswer } from './generalLine.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
+import { branchLine, readBranchWork } from './branchWork.js';
+import { threadWorktreeRepository } from '../threadWorktree/threadWorktree.repository.js';
 
 // Threads: the unit the operator works in.
 //
@@ -534,6 +536,19 @@ async function fileUnderNamed(
       detail: { project_id: project.id, parent_id: parent?.id ?? null },
     });
   return project;
+}
+
+/**
+ * The lines among these that a person typed, as they typed them, oldest first:
+ * what the prompt's up arrow recalls. A line Mycroft or a session put into a
+ * thread (a split's ask, news of a merge) was written by the system user, and
+ * a line carried over from another thread was typed somewhere else.
+ */
+async function typedBy(entries: ThreadEntryRow[]): Promise<string[]> {
+  const system = (await authService.seedSystem()).user_id;
+  return entries
+    .filter((e) => e.createdBy !== system && !e.outcome?.startsWith(CARRIED))
+    .map((e) => asTyped(e.kind, e.body));
 }
 
 /** A new thread's first moments: name it, file it under a project, start it. */
@@ -1053,7 +1068,7 @@ export const threadsService = {
       const titles = new Map((await threadService.findRecent(RECENT)).map((t) => [t.id, t.title]));
       for (const entry of entries)
         add(entry, entry.thread_id === null ? null : (titles.get(entry.thread_id) ?? null));
-      return { thread: null, items, history: entries.map((e) => asTyped(e.kind, e.body)) };
+      return { thread: null, items, history: await typedBy(entries) };
     }
 
     const row = await threadService.findById(threadId);
@@ -1153,6 +1168,20 @@ export const threadsService = {
         text: `${action.failed ? 'FAILED: ' : ''}${action.summary}`,
         who: null,
       });
+    // What its sessions have committed, read from git now: said to the
+    // operator, at the time of the latest commit.
+    for (const worktree of await threadWorktreeRepository.findForThread(threadId)) {
+      const work = await readBranchWork(worktree).catch(() => null);
+      if (work)
+        items.push({
+          key: `w${worktree.id}`,
+          at: work.latestAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text: branchLine(work),
+          who: null,
+        });
+    }
     // Decisions its sessions put in the log, where they were made. A conflict's
     // resolution is already here as the conflict's own line.
     const mine = new Set((await agentSessionService.findForThreads([threadId])).map((s) => s.id));
@@ -1228,7 +1257,7 @@ export const threadsService = {
       }
     }
     items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
-    return { thread: card, items, history: entries.map((e) => asTyped(e.kind, e.body)) };
+    return { thread: card, items, history: await typedBy(entries) };
   },
 
   /** A line typed at the prompt. The answer says what Mycroft did with it. */
