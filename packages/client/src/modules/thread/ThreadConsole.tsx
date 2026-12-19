@@ -9,6 +9,7 @@ import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
 import { useFinished } from './finished.js';
+import { noteTyped, readTyped } from './typed.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
@@ -1341,8 +1342,12 @@ export function ThreadConsole() {
     queryKey: [...KEY, 'transcript', target ?? 'general'],
     queryData: { query: target === null ? {} : { thread_id: target } },
   });
-  const history =
+  const recorded =
     transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript).history : [];
+  // What was typed at this prompt, in this browser; the server's record of
+  // the operator's own lines stands in until there is any (see typed.ts).
+  const [typed, setTyped] = useState(() => readTyped(target));
+  const history = typed.length > 0 ? typed : recorded;
 
   const [text, setText] = useState(() => readDraft(target));
   // How far back in the history the box is showing; 0 is the unsent line.
@@ -1384,6 +1389,7 @@ export function ThreadConsole() {
   // A change of aim brings that thread's unsent line with it.
   useEffect(() => {
     setText(readDraft(target));
+    setTyped(readTyped(target));
     setBack(0);
     focusPrompt();
   }, [target, focusPrompt]);
@@ -1479,6 +1485,7 @@ export function ThreadConsole() {
 
   const submit = () => {
     if (text.trim() === '' || say.isPending) return;
+    setTyped(noteTyped(target, text));
     say.mutate({ body: { text, thread_id: target } });
   };
 
