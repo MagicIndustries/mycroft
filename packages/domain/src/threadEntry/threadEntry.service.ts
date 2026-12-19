@@ -11,4 +11,5 @@ export const threadEntryService = {
   findGeneral: (limit: number) => repo.findGeneral(limit),
   findWaitingForRoom: (words: string) => repo.findWaitingForRoom(words),
   countOpen: () => repo.countOpen(),
+  findOpenKept: () => repo.findOpenKept(),
 };

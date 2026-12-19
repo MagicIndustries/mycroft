@@ -11,6 +11,8 @@ import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.co
 import type {
   ThreadCard,
   ThreadNudgeView,
+  KeptItem,
+  KeptSettle,
   ThreadSaid,
   ThreadSay,
   ThreadsOverview,
@@ -1333,6 +1335,71 @@ export const threadsService = {
     }
     if (seen > 0) await threadService.announce(0);
     return { seen };
+  },
+
+  /** The notes and queued lines nothing has been done with, oldest first. */
+  async kept(): Promise<{ items: KeptItem[] }> {
+    const entries = await threadEntryService.findOpenKept();
+    const titles = new Map<number, string>();
+    for (const id of new Set(entries.flatMap((e) => (e.thread_id === null ? [] : [e.thread_id]))))
+      titles.set(id, (await threadService.findById(id))?.title ?? `thread ${id}`);
+    return {
+      items: entries.map((e) => ({
+        id: e.id,
+        // Only notes and queued lines are read, so it is one of the two.
+        kind: e.kind === 'later' ? 'later' : 'note',
+        text: e.body,
+        thread_id: e.thread_id,
+        thread: e.thread_id === null ? null : (titles.get(e.thread_id) ?? null),
+        at: e.createdAt,
+      })),
+    };
+  },
+
+  /**
+   * Do something with a kept note or queued line. `start`: one kept with no
+   * thread becomes a new thread; one kept on a thread is sent to that thread
+   * as its next prompt. `aside`: it is marked dealt with and nothing starts.
+   */
+  async settleKept(input: KeptSettle, actor: Actor): Promise<ThreadSaid> {
+    const entry = await threadEntryService.findById(input.id);
+    if (!entry || (entry.kind !== 'note' && entry.kind !== 'later') || entry.doneAt !== null)
+      return said('error', entry?.thread_id ?? null, 'That is no longer kept.');
+    if (input.do === 'aside') {
+      await threadEntryService.update(
+        entry.id,
+        { doneAt: new Date(), outcome: 'Set aside.' },
+        actor,
+      );
+      await threadService.announce(entry.thread_id ?? 0);
+      return said('changed', entry.thread_id, 'Set aside.');
+    }
+    if (entry.thread_id === null) {
+      const started = await startThread(entry.body, actor);
+      await threadEntryService.update(
+        entry.id,
+        { doneAt: new Date(), outcome: 'Sent on as a new thread.' },
+        actor,
+      );
+      return started;
+    }
+    const target = await threadService.findById(entry.thread_id);
+    if (!target || target.closedAt)
+      return said('error', entry.thread_id, 'Its thread is closed. Reopen it, or set this aside.');
+    if (entry.kind === 'later') {
+      // Like /go on the thread, for this line, but it waits for room like any other.
+      void launch(target, entry, actor);
+      return said('sent', target.id, `Sending on: ${firstTitle(entry.body)}`);
+    }
+    // A note is kept as a note; what it says goes to the thread as a prompt of its own.
+    const prompt = await addEntry(target.id, 'prompt', entry.body, false, actor);
+    await threadEntryService.update(
+      entry.id,
+      { doneAt: new Date(), outcome: 'Sent to the thread as a prompt.' },
+      actor,
+    );
+    void launch(target, prompt, actor);
+    return said('sent', target.id, `Sending on: ${firstTitle(entry.body)}`);
   },
 
   async say(input: ThreadSay, actor: Actor): Promise<ThreadSaid> {

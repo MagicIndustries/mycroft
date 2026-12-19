@@ -1,5 +1,5 @@
 import type { Actor } from '@hodor/core';
-import type { ThreadSay, ThreadSuggest } from '@app/shared/thread/threadConsole.js';
+import type { KeptSettle, ThreadSay, ThreadSuggest } from '@app/shared/thread/threadConsole.js';
 import { threadNudgesService } from '../threads/threadNudges.service.js';
 import { threadTreeService } from '../threads/threadTree.service.js';
 import { threadsService } from '../threads/threads.service.js';
@@ -21,6 +21,8 @@ export const threadController = {
   dropNudge: (id: number, actor: Actor) => threadNudgesService.drop(id, actor),
   arrange: (pinned: number[], actor: Actor) => threadsService.arrange(pinned, actor),
   seen: (ids: number[], actor: Actor) => threadsService.seen(ids, actor),
+  kept: () => threadsService.kept(),
+  settleKept: (input: KeptSettle, actor: Actor) => threadsService.settleKept(input, actor),
   tree: (actor: Actor) => threadTreeService.tree(actor),
   treeCommands: (node: string) => threadTreeService.commands(node),
 };

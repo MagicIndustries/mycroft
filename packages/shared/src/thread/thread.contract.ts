@@ -4,6 +4,8 @@ import { threadContractBase } from './thread.contract.base.js';
 import {
   ThreadArrangeSchema,
   ThreadSeenSchema,
+  KeptListSchema,
+  KeptSettleSchema,
   ThreadSeenResultSchema,
   ThreadNudgeAnswerSchema,
   ThreadSaidSchema,
@@ -76,6 +78,19 @@ export const threadContract = c.router({
     path: '/console/seen',
     body: ThreadSeenSchema,
     responses: { 200: ThreadSeenResultSchema },
+  },
+  // Notes and queued lines nothing has been done with, oldest first.
+  kept: {
+    method: 'GET',
+    path: '/console/kept',
+    responses: { 200: KeptListSchema },
+  },
+  // Start the work a kept item describes, or set it aside.
+  settleKept: {
+    method: 'POST',
+    path: '/console/kept',
+    body: KeptSettleSchema,
+    responses: { 200: ThreadSaidSchema },
   },
   tree: {
     method: 'GET',
