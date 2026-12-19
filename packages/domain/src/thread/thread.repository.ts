@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '#db';
 import { thread, type ThreadRow } from './thread.table.js';
 import { threadRepositoryBase as base } from './thread.repository.base.js';
@@ -9,9 +9,45 @@ import { threadRepositoryBase as base } from './thread.repository.base.js';
 export const threadRepository = {
   ...base,
   // -- custom queries below --
-  /** The newest threads first, up to a limit. */
+  /** The newest threads of work first, up to a limit. Helpers are not counted: one busy session would push real work off the list. */
   findRecent: (limit: number): Promise<ThreadRow[]> =>
-    db.select().from(thread).orderBy(desc(thread.id)).limit(limit),
+    db.select().from(thread).where(eq(thread.kind, 'work')).orderBy(desc(thread.id)).limit(limit),
+  /** Every helper under these threads, oldest first. */
+  findHelpersUnder(parentIds: number[]): Promise<ThreadRow[]> {
+    if (parentIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(thread)
+      .where(and(eq(thread.kind, 'helper'), inArray(thread.parent_id, parentIds)))
+      .orderBy(asc(thread.id));
+  },
+  /** The thread of one helper of a session, by the id the session knows it by. */
+  async findHelper(sessionId: number, key: string): Promise<ThreadRow | undefined> {
+    const [row] = await db
+      .select()
+      .from(thread)
+      .where(
+        and(
+          eq(thread.kind, 'helper'),
+          eq(thread.origin_session_id, sessionId),
+          eq(thread.helperKey, key),
+        ),
+      )
+      .limit(1);
+    return row;
+  },
+  /** A session's helpers that have not finished. */
+  findOpenHelpers: (sessionId: number): Promise<ThreadRow[]> =>
+    db
+      .select()
+      .from(thread)
+      .where(
+        and(
+          eq(thread.kind, 'helper'),
+          eq(thread.origin_session_id, sessionId),
+          isNull(thread.closedAt),
+        ),
+      ),
   /** The threads pinned to the top of the list, in the operator's order. */
   findPinned: (): Promise<ThreadRow[]> =>
     db

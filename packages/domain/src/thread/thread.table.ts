@@ -12,6 +12,7 @@ import { auditColumns } from '@hodor/core/schema/postgres';
 import { project } from '../project/project.table.js';
 import { user } from '../user/user.table.js';
 import type {
+  ThreadKind,
   ThreadOrigin,
   ThreadOwner,
   ThreadPurpose,
@@ -51,6 +52,9 @@ export const thread = pgTable('thread', {
   origin_session_id: integer('origin_session_id'),
   // What its work is for; the sessions started for it carry the same.
   purpose: varchar('purpose', { length: 255 }).$type<ThreadPurpose>(),
+  // What kind of thing it is; and for a helper, the id its session knows it by.
+  kind: varchar('kind', { length: 255 }).$type<ThreadKind>().notNull().default('work'),
+  helperKey: text('helper_key'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

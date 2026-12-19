@@ -261,20 +261,25 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       state:
         row.owner === 'mycroft'
           ? ('idle' as const)
-          : threadState(
-              {
-                closedAt: row.closedAt,
-                standing: row.standing,
-                activeAt,
-                workers,
-                needs: needs.length,
-                starting,
-                blocked: blocked !== null && !waitingForRoom,
-                waiting: waitingForRoom,
-                prompted: typed.some((e) => e.kind === 'prompt'),
-              },
-              now,
-            ),
+          : row.kind === 'helper'
+            ? // A helper has no session to read a state from: it is at work until it stops.
+              row.closedAt
+              ? ('done' as const)
+              : ('running' as const)
+            : threadState(
+                {
+                  closedAt: row.closedAt,
+                  standing: row.standing,
+                  activeAt,
+                  workers,
+                  needs: needs.length,
+                  starting,
+                  blocked: blocked !== null && !waitingForRoom,
+                  waiting: waitingForRoom,
+                  prompted: typed.some((e) => e.kind === 'prompt'),
+                },
+                now,
+              ),
     };
   });
 }
@@ -599,6 +604,8 @@ export async function splitOff(
       origin: input.by === 'session' ? 'agent' : 'typed',
       origin_session_id: input.by === 'session' ? (input.session_id ?? null) : null,
       purpose: input.purpose ?? null,
+      kind: 'work',
+      helperKey: null,
     },
     actor,
   );
@@ -794,6 +801,8 @@ async function startThread(
       origin: 'typed',
       origin_session_id: null,
       purpose: null,
+      kind: 'work',
+      helperKey: null,
     },
     actor,
   );
@@ -847,8 +856,9 @@ async function answerGeneral(
 ): Promise<void> {
   let answer: GeneralAnswer = { kind: 'work' };
   try {
+    // Mycroft's own agent is told of the operator's lines of work, not of helpers inside them.
     const listed = (await threadsService.overview(actor)).threads.filter(
-      (t) => t.owner !== 'mycroft',
+      (t) => t.owner !== 'mycroft' && t.kind === 'work',
     );
     const earlier = (await threadEntryService.findGeneral(RECENT))
       .filter((e) => e.id !== entry.id)
@@ -941,8 +951,10 @@ export const threadsService = {
     const older = (await threadService.findPinned()).filter(
       (p) => !recent.some((t) => t.id === p.id),
     );
+    // What the listed threads set off inside their sessions, each a thread of its own.
+    const helpers = await threadService.findHelpersUnder([...recent, ...older].map((t) => t.id));
     return {
-      threads: await cards([...recent, ...older], actor),
+      threads: await cards([...recent, ...older, ...helpers], actor),
       capacity: await limitsService.capacity(),
       quotas: await quotaService.standing(),
     };
@@ -997,6 +1009,46 @@ export const threadsService = {
           kind: 'mycroft',
           voice: 'background',
           text: `${action.failed ? 'FAILED: ' : ''}${action.summary}${action.thread_id !== null && titles.has(action.thread_id) ? ` (for "${titles.get(action.thread_id)}")` : ''}${action.durationMs !== null && action.durationMs >= 1000 ? ` · ${(action.durationMs / 1000).toFixed(1)}s` : ''}`,
+          who: null,
+        });
+      return { thread: card, items, history: [] };
+    }
+    if (row.kind === 'helper') {
+      // A helper's log is what it did: who started it, each tool call, and its end.
+      const session =
+        row.origin_session_id === null
+          ? undefined
+          : await agentSessionService.findById(row.origin_session_id);
+      items.push({
+        key: 'helper-start',
+        at: row.createdAt,
+        kind: 'lifecycle',
+        voice: 'speaks',
+        text: `Started by ${session?.title ?? 'a session'} as a helper${row.summary ? ` (${row.summary})` : ''}, to do: ${row.title}`,
+        who: session?.title ?? null,
+      });
+      const calls =
+        row.origin_session_id === null || row.helperKey === null
+          ? []
+          : await sessionEventService.findCommands(row.origin_session_id, row.helperKey, RECENT);
+      for (const call of calls.reverse()) {
+        const command = readCommand(call);
+        items.push({
+          key: command.key,
+          at: command.at,
+          kind: 'lifecycle',
+          voice: 'background',
+          text: `${command.name} ${command.summary}`.trim(),
+          who: null,
+        });
+      }
+      if (row.closedAt)
+        items.push({
+          key: 'helper-end',
+          at: row.closedAt,
+          kind: 'lifecycle',
+          voice: 'record',
+          text: `Finished after ${calls.length} tool ${calls.length === 1 ? 'call' : 'calls'}. What it found went back to ${session?.title ?? 'its session'}, which is where to read it.`,
           who: null,
         });
       return { thread: card, items, history: [] };
@@ -1153,6 +1205,17 @@ export const threadsService = {
         target.id,
         `"${target.title}" is one of Mycroft's own threads. It records what Mycroft did; nothing can be sent to it.`,
       );
+
+    // A helper works inside its session: it can be looked at, not spoken to.
+    if (target?.kind === 'helper' && line.do !== 'focus') {
+      const parent =
+        target.parent_id === null ? undefined : await threadService.findById(target.parent_id);
+      return said(
+        'error',
+        target.id,
+        `"${target.title}" is a helper working inside a session, so nothing can be sent to it. Say it to "${parent?.title ?? 'the thread it works for'}".`,
+      );
+    }
 
     if (line.do === 'focus')
       return target

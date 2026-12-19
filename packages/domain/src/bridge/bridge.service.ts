@@ -27,6 +27,7 @@ import type {
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { quotaService } from '../quota/quota.service.js';
+import { helpersService } from '../threads/helpers.service.js';
 import { isRateLimit } from '../quota/quota.js';
 import type {
   AgentPurpose,
@@ -535,7 +536,17 @@ export const bridgeService = {
     if (event === 'SessionStart' && RESTARTED.has(str(body['source']) ?? ''))
       await toolsConnected(session.externalId);
 
+    // A helper the session started inside itself is a thread of its own.
+    if (event === 'SubagentStart')
+      void helpersService
+        .started(session, str(body['agent_id']) ?? null, str(body['agent_type']) ?? null)
+        .catch(() => undefined);
+    if (event === 'SubagentStop')
+      void helpersService.stopped(session, str(body['agent_id']) ?? null).catch(() => undefined);
+
     if (event === 'SessionEnd') {
+      // Its helpers end with its process, restarted or not.
+      void helpersService.sessionEnded(session.id).catch(() => undefined);
       // Mycroft stopped this process to restart it: the session is not over.
       if (waking.has(session.id)) return {};
       connected.delete(session.externalId);
