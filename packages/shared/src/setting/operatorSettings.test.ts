@@ -50,7 +50,7 @@ describe('readOperatorSettings', () => {
       density: 'compact',
       showMycroftThreads: false,
       threadDepth: 'threads',
-      threadGrouping: 'state',
+      threadGrouping: 'project',
     });
   });
 });

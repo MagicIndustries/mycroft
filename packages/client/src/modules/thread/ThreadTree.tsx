@@ -1,13 +1,8 @@
-import { useMemo } from 'react';
 import { Link } from 'react-router';
-import type { ThreadTree as Tree, TreeNode } from '@app/shared/thread/threadConsole.js';
-import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
-import { useNow } from '../agentSession/sessionDisplay.js';
+import type { TreeNode } from '@app/shared/thread/threadConsole.js';
 import { useOperatorSettings } from '../setting/useOperatorSettings.js';
 import { DepthControl, OwnToggle } from './ThreadConsole.js';
-import { ThreadCardView } from './ThreadCards.js';
-import { threadApi } from './thread.api.js';
-import { foldTree } from './treeModel.js';
+import { ThreadMap, useThreadTree } from './ThreadMap.js';
 
 // The work as it takes shape: every thread as a card, the threads that split
 // out of it nested beneath, the session working for each inside its card, and
@@ -16,21 +11,14 @@ import { foldTree } from './treeModel.js';
 // view will use later.
 
 const KEY = ['threads', 'tree'] as const;
-const KEYS = [[...KEY]];
-const EVENTS = ['agentSession.changed', 'thread.changed'];
+const _KEYS = [[...KEY]];
+const _EVENTS = ['agentSession.changed', 'thread.changed'];
 
 export function ThreadTree() {
-  const now = useNow();
-  useLiveInvalidate(null, EVENTS, KEYS);
-  const tree = threadApi.tree.useQuery({ queryKey: [...KEY] });
-  const body = tree.data?.status === 200 ? (tree.data.body as Tree) : null;
+  const { body } = useThreadTree();
   const operator = useOperatorSettings();
   const showOwn = operator.settings.showMycroftThreads;
   const depth = operator.settings.threadDepth;
-  // Everything is folded in; each card decides how much of it to open up.
-  const roots = useMemo(() => (body ? foldTree(body, showOwn, 'commands') : []), [body, showOwn]);
-  const mine = roots.filter((r) => r.node.owner !== 'mycroft');
-  const own = roots.filter((r) => r.node.owner === 'mycroft');
   const count = (kind: TreeNode['kind'], state?: string) =>
     body?.nodes.filter(
       (n) => n.kind === kind && n.owner !== 'mycroft' && (!state || n.state === state),
@@ -64,33 +52,7 @@ export function ThreadTree() {
         </span>
       </header>
       <main className="min-h-0 flex-1 overflow-auto px-4 py-3">
-        {tree.isPending ? (
-          <p className="text-xs text-muted-foreground">Loading…</p>
-        ) : body === null ? (
-          <p className="text-xs text-muted-foreground">The threads could not be loaded.</p>
-        ) : roots.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No threads yet.</p>
-        ) : (
-          <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
-            <ul className="min-w-0 flex-1 space-y-3">
-              {mine.map((root) => (
-                <ThreadCardView key={root.node.id} branch={root} depth={depth} now={now} />
-              ))}
-            </ul>
-            {own.length > 0 ? (
-              <section className="shrink-0 xl:w-96">
-                <h2 className="pb-1 text-[11px] uppercase tracking-wide text-muted-foreground">
-                  Mycroft's own threads
-                </h2>
-                <ul className="space-y-2">
-                  {own.map((root) => (
-                    <ThreadCardView key={root.node.id} branch={root} depth={depth} now={now} />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-          </div>
-        )}
+        <ThreadMap />
       </main>
       <footer className="border-t bg-card px-4 py-1.5 text-[11px] text-muted-foreground">
         A card is a thread; cards beneath it split out of it (↳ it waits on them, ⤷ asides). ▪ a

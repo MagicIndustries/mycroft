@@ -80,6 +80,8 @@ export interface ListedThread {
 
 export const NO_PROJECT = 'No project yet';
 export const NOT_STARTED = 'Not started';
+/** The heading Mycroft's own threads are listed under when the list is by project. */
+export const MYCROFT_OWN = "Mycroft's own";
 
 /** What a thread is filed under: its initiative or area, failing that its repo project. */
 export const filedUnder = (thread: ThreadCard): string =>
@@ -140,13 +142,20 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
     }
     return out;
   }
-  const nameOf = by === 'project' ? filedUnder : runsAt;
+  // By project, Mycroft's own threads are a group of their own: they belong to
+  // no project of the operator's.
+  const nameOf = (t: ThreadCard) =>
+    by === 'project' ? (t.owner === 'mycroft' ? MYCROFT_OWN : filedUnder(t)) : runsAt(t);
   // Roots are already in order of how pressing they are, so the first root of
-  // each group sets where the group comes.
+  // each group sets where the group comes. By project, the threads with no
+  // project come after every project, and Mycroft's own after those.
   const groups = new Map<string, typeof rest>();
   for (const root of rest)
     groups.set(nameOf(root.t), [...(groups.get(nameOf(root.t)) ?? []), root]);
-  for (const [name, members] of groups)
+  const after = (name: string) => (name === MYCROFT_OWN ? 2 : name === NO_PROJECT ? 1 : 0);
+  const ordered =
+    by === 'project' ? [...groups].sort(([x], [y]) => after(x) - after(y)) : [...groups];
+  for (const [name, members] of ordered)
     for (const root of members) walk(root.t, 0, `${by}:${name}`, name);
   return out;
 }

@@ -57,7 +57,8 @@ export const OPERATOR_SETTING_DEFAULTS: OperatorSettings = {
   density: 'comfortable',
   showMycroftThreads: false,
   threadDepth: 'threads',
-  threadGrouping: 'state',
+  // By what it is filed under: the operator's choice of default (2026-12-19).
+  threadGrouping: 'project',
 };
 
 /** A person's settings out of the settings store, with the default for anything unset or unreadable. */
