@@ -21,7 +21,7 @@ import {
   AGENT_PURPOSE,
   type AgentPurpose,
 } from '@app/shared/agentSession/agentSession.constants.js';
-import { PURPOSE_MEANS, readPurpose } from '@app/shared/agentSession/purpose.js';
+import { PURPOSE_MEANS, readPurpose, repoRule } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { limitsService } from '../limits/limits.service.js';
 import { webUrlOf } from '@app/shared/gitLinks.js';
@@ -412,8 +412,10 @@ async function launch(
       await threadService.update(thread.id, { purpose }, actor);
     }
     const background = await handover(thread, entries);
+    const rule = repoRule(purpose);
     const body = [
       place.brief,
+      ...(rule ? [rule] : []),
       ...(across.length > 1
         ? [
             `This ask touches more than one repo: ${across.join(', ')}. Do not make the changes in this thread. Work out what each repo's part is and what they must agree on (a contract, a field name, an order of work), then call propose_split once per repo, as blocking work, with an ask that stands on its own and names the repo. Each becomes a thread that brings in that repo and does its part; its result is sent back here. When they have reported, check the parts fit together and report the whole with report_result.`,
