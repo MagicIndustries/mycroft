@@ -133,7 +133,10 @@ export async function prepareWorkspace(
   await mkdir(cwd, { recursive: true });
   const home = `You are working in ${cwd}, a folder Mycroft made for this thread of work.`;
   if (folder === null)
-    return { cwd, brief: [home, 'No repo has been brought into it.', MORE_REPOS].join('\n') };
+    return {
+      cwd,
+      brief: [home, 'No repo has been brought into it.', MORE_REPOS, HOW_IT_SHOWS].join('\n'),
+    };
 
   const top = await git(folder, 'rev-parse', '--show-toplevel');
   if (top === null || top !== folder)
@@ -143,12 +146,17 @@ export async function prepareWorkspace(
         home,
         `The project's files are in ${folder}, which is not a git repo.`,
         MORE_REPOS,
+        HOW_IT_SHOWS,
       ].join('\n'),
     };
 
   const added = await addRepo(threadId, slug, folder, waitedOnBy);
   if ('error' in added) return added;
-  return { cwd, brief: [home, ...added.told, MORE_REPOS].join('\n'), made: added.made };
+  return {
+    cwd,
+    brief: [home, ...added.told, MORE_REPOS, HOW_IT_SHOWS].join('\n'),
+    made: added.made,
+  };
 }
 
 // The last piece of work queued for each key; the next one waits for it.
@@ -163,6 +171,12 @@ export function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   );
   return next;
 }
+
+// The console draws what a session says to the operator as markdown
+// (client ui/Markdown.tsx). A session is told so, or it would not know that a
+// diagram or a formula is worth writing.
+const HOW_IT_SHOWS =
+  'What you say to the operator is shown as rendered markdown. Headings, lists, tables, code blocks, maths ($…$ and $$…$$) and mermaid diagrams (a fenced block marked mermaid) all display. Use a table for a comparison, and a diagram for a flow or a structure, when it says the thing better than a paragraph would, and not otherwise.';
 
 const MORE_REPOS =
   "If the work needs another repo or folder from this machine, call list_repos and then bring_repo: Mycroft puts a worktree of it in this folder. Do not clone repos yourself and do not work in the operator's own checkouts.";
