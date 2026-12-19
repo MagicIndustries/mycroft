@@ -28,6 +28,7 @@ import {
   Split,
   SquareTerminal,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { NeedsCount } from './modules/agentSession/NeedsCount.js';
 import { agentSessionCapabilities } from '@app/shared/agentSession/agentSession.capabilities.js';
@@ -54,6 +55,8 @@ import { termCapabilities } from '@app/shared/term/term.capabilities.js';
 import { riskCheckCapabilities } from '@app/shared/riskCheck/riskCheck.capabilities.js';
 import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities.js';
 import { workLimitCapabilities } from '@app/shared/workLimit/workLimit.capabilities.js';
+import { accountCapabilities } from '@app/shared/account/account.capabilities.js';
+import { quotaReadingCapabilities } from '@app/shared/quotaReading/quotaReading.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
 import { threadCapabilities } from '@app/shared/thread/thread.capabilities.js';
 import { useAuth } from './auth.js';
@@ -202,6 +205,20 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Gauge,
     cap: workLimitCapabilities.read,
+  },
+  {
+    to: '/accounts',
+    label: 'Accounts',
+    group: 'Console',
+    icon: Wallet,
+    cap: accountCapabilities.read,
+  },
+  {
+    to: '/quotaReadings',
+    label: 'Quota readings',
+    group: 'Records',
+    icon: Gauge,
+    cap: quotaReadingCapabilities.read,
   },
   {
     to: '/riskChecks',

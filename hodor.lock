@@ -202,6 +202,16 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "Account": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "QuotaReading": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

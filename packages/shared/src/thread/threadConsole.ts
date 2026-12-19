@@ -12,6 +12,7 @@ import { DECISION_REVIEW, DECISION_SCOPE } from '../decision/decision.constants.
 import { THREAD_OWNER, THREAD_RELATION } from './thread.constants.js';
 import { TRANSCRIPT_VOICE } from './transcriptVoice.js';
 import { ThreadSchema } from './thread.schemas.js';
+import { AccountQuotaSchema } from '../quotaReading/accountQuota.js';
 
 // ---- the console's view of threads ----
 //
@@ -123,6 +124,8 @@ export const ThreadsOverviewSchema = z.object({
   threads: z.array(ThreadCardSchema),
   /** Sessions working now, and how many may at once; null when nothing limits it. */
   capacity: z.object({ working: z.number().int(), limit: z.number().int().nullable() }),
+  /** Each account and how much of its limits is used, as last read. */
+  quotas: z.array(AccountQuotaSchema),
 });
 export type ThreadsOverview = z.infer<typeof ThreadsOverviewSchema>;
 

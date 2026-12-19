@@ -26,6 +26,7 @@ import type {
   SessionTimeline,
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { quotaService } from '../quota/quota.service.js';
 import type {
   AgentPurpose,
   AgentStartedBy,
@@ -461,6 +462,12 @@ export const bridgeService = {
   ): Promise<BridgeHookResult> {
     const actor = await systemActor();
     const externalId = str(body['session_id']);
+    // Not a hook: the status line's input, sent when the account's usage
+    // figures change. It is read for those and not kept as an event.
+    if (event === 'StatusLine') {
+      await quotaService.fromStatusLine(externalId ?? null, body);
+      return {};
+    }
     const session = externalId ? await sessionFor(externalId, event, body, actor) : undefined;
     // A tool call is only recorded, and arrives for every tool a session uses.
     // What it was given is cut short, so a file being written is not kept whole.

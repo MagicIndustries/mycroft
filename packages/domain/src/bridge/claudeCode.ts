@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 // The Claude Code CLI on this machine. This is the part that moves to the
@@ -6,6 +9,29 @@ import { promisify } from 'node:util';
 // control plane decides, the machine that owns the session acts.
 
 const run = promisify(execFile);
+
+// The settings every session Mycroft starts is given: the operator's file
+// (MYCROFT_CLAUDE_SETTINGS) when there is one, with a status line command
+// added. The status line is how a session reports its account's usage (see
+// the plugin's bin/statusline.sh). Written to a file of Mycroft's own, since
+// the command's path depends on where the plugin is on this machine.
+async function sessionSettings(pluginDir: string): Promise<string> {
+  const base = process.env['MYCROFT_CLAUDE_SETTINGS'];
+  let settings: Record<string, unknown> = {};
+  if (base) {
+    try {
+      settings = JSON.parse(await readFile(base, 'utf8')) as Record<string, unknown>;
+    } catch {
+      // An unreadable file is the same as none: the session still starts.
+    }
+  }
+  settings['statusLine'] = { type: 'command', command: join(pluginDir, 'bin', 'statusline.sh') };
+  const dir = join(homedir(), '.mycroft');
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, 'session-settings.json');
+  await writeFile(file, JSON.stringify(settings, null, 2));
+  return file;
+}
 
 export interface ClaudeAgent {
   sessionId: string;
@@ -54,7 +80,7 @@ export const claudeCode = {
   }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
-    const settings = process.env['MYCROFT_CLAUDE_SETTINGS'];
+    const settings = await sessionSettings(pluginDir);
     try {
       const { stdout } = await run(
         'claude',
@@ -68,7 +94,8 @@ export const claudeCode = {
           ...(input.rulesFile ? ['--append-system-prompt-file', input.rulesFile] : []),
           '--plugin-dir',
           pluginDir,
-          ...(settings ? ['--settings', settings] : []),
+          '--settings',
+          settings,
         ],
         { cwd: input.cwd },
       );
@@ -113,6 +140,9 @@ export const claudeCode = {
           ...(input.rulesFile ? ['--append-system-prompt-file', input.rulesFile] : []),
           '--plugin-dir',
           pluginDir,
+          // The same settings it was started with, so it keeps reporting usage.
+          '--settings',
+          await sessionSettings(pluginDir),
         ],
         { cwd: input.cwd },
       );

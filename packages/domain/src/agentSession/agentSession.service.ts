@@ -78,6 +78,7 @@ export const agentSessionService = {
         purpose: null,
         startedBy: null,
         parent_session_id: null,
+        account_id: null,
         ...data,
         machine_id: null,
         modelSeen: null,
