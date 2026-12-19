@@ -53,6 +53,32 @@ export const PURPOSE_MEANS: Record<AgentPurpose, string> = {
   coordinate: 'handing parts of the work out and fitting the results together',
 };
 
+/**
+ * The purposes whose result is what the agent reports, not a change to a repo.
+ * A researcher once committed its write-up to a branch the operator had not
+ * expected to exist (2026-12-19), so an agent of one of these is told to leave
+ * repos alone. Testing writes tests, introspection changes Mycroft's own
+ * prompts, and coordinating hands work out, so those are not here.
+ */
+const REPORTS_ONLY: ReadonlySet<AgentPurpose> = new Set([
+  'research',
+  'plan',
+  'review',
+  'challenge',
+  'arbitrate',
+  'analyze',
+]);
+
+/**
+ * What an agent is told about touching repos, from what its thread is for;
+ * null when the purpose is one that changes things, or is not known. It is an
+ * instruction, not a lock: nothing yet stops a session that ignores it.
+ */
+export function repoRule(purpose: AgentPurpose | null): string | null {
+  if (purpose === null || !REPORTS_ONLY.has(purpose)) return null;
+  return `This thread is for ${PURPOSE_MEANS[purpose]}. Its result is what you report: do not change, commit to or push any repo, and make no branch, unless the ask itself says to put something in one. If the ask does, say in your report which repo and branch it went to and the commit.`;
+}
+
 /** A word someone typed or a model gave, as a purpose; null when it is not one. */
 export function readPurpose(word: unknown): AgentPurpose | null {
   if (typeof word !== 'string') return null;

@@ -8,6 +8,7 @@ import {
   PURPOSE_MARK,
   readPurpose,
   startedByWords,
+  repoRule,
 } from './purpose.js';
 
 describe('purposes', () => {
@@ -55,5 +56,15 @@ describe('purposes', () => {
     expect(originWords('typed', null)).toBe('a thought of yours');
     expect(originWords('agent', 't4-core')).toBe('split out by t4-core');
     expect(originWords(null, null)).toBeNull();
+  });
+
+  it('tells an agent whose result is a report to leave repos alone, and no other', () => {
+    expect(repoRule('research')).toContain('do not change, commit to or push any repo');
+    expect(repoRule('research')).toContain('finding something out');
+    for (const p of ['plan', 'review', 'challenge', 'arbitrate', 'analyze'] as const)
+      expect(repoRule(p)).not.toBeNull();
+    for (const p of ['build', 'test', 'introspect', 'operate', 'coordinate'] as const)
+      expect(repoRule(p)).toBeNull();
+    expect(repoRule(null)).toBeNull();
   });
 });
