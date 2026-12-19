@@ -147,6 +147,31 @@ const sleepHandlers: ((session: Session) => Promise<void>)[] = [];
  * Put this session to sleep if it has finished and nothing holds it for more
  * work. `idleFor` is how long it must have sat finished first.
  */
+// How often, at most, open screens are told a session made a tool call. A
+// display choice: often enough that work is seen to move, seldom enough that a
+// session making many calls a second does not have every screen refetch for
+// each. The last call in a burst is always told.
+const SHOW_WORK_EVERY_MS = 2000;
+const shown = new Map<number, { at: number; later: ReturnType<typeof setTimeout> | null }>();
+function showWork(sessionId: number): void {
+  const now = Date.now();
+  const last = shown.get(sessionId) ?? { at: 0, later: null };
+  if (last.later) return;
+  const wait = last.at + SHOW_WORK_EVERY_MS - now;
+  if (wait <= 0) {
+    shown.set(sessionId, { at: now, later: null });
+    void agentSessionService.announce(sessionId);
+    return;
+  }
+  shown.set(sessionId, {
+    at: last.at,
+    later: setTimeout(() => {
+      shown.set(sessionId, { at: Date.now(), later: null });
+      void agentSessionService.announce(sessionId);
+    }, wait),
+  });
+}
+
 /** Read what a session has used so far from its own record, and keep it. Never throws. */
 async function countTokens(id: number, cwd: string, externalId: string, actor: Actor) {
   try {
@@ -478,6 +503,8 @@ export const bridgeService = {
         { session_id: session?.id ?? null, type: 'hook.PreToolUse', payload: toolCall(body) },
         actor,
       );
+      // An open console shows the work as it happens.
+      if (session) showWork(session.id);
       return {};
     }
     // The same tool call, sent a second time and waited on, for the tools that

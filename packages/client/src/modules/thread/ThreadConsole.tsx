@@ -636,6 +636,48 @@ function Fold({
  * so it is never scrolled away. `attend` changes when the operator came here
  * from an alert or the needs-you strip: the block then draws the eye.
  */
+/**
+ * What is at work for the thread right now, pinned under its history: each
+ * session that is working, what it runs on, and the tool call it is making.
+ * It is there whenever work is going on, so a quiet history is never mistaken
+ * for nothing happening.
+ */
+function WorkingBlock({ thread }: { thread: ThreadCard }) {
+  const working = thread.workers.filter((w) => w.state === 'working');
+  if (working.length === 0 && thread.state !== 'running') return null;
+  return (
+    <div role="status" className="border-t border-success/40 bg-card px-4 py-1.5 text-xs">
+      {working.length === 0 ? (
+        <p className="text-success">
+          <span aria-hidden="true" className="animate-pulse">
+            ●
+          </span>{' '}
+          {thread.kind === 'helper' ? 'This helper is at work.' : 'Starting a session for this.'}
+        </p>
+      ) : (
+        working.map((worker) => (
+          <p key={worker.session_id} className="truncate">
+            <span className="text-success">
+              <span aria-hidden="true" className="animate-pulse">
+                ●
+              </span>{' '}
+              Working
+            </span>{' '}
+            <span className="text-muted-foreground">
+              {[worker.title, worker.model, worker.effort, worker.node].filter(Boolean).join(' · ')}
+            </span>
+            {worker.command ? (
+              <span className="text-success"> › {worker.command}</span>
+            ) : (
+              <span className="text-muted-foreground"> · thinking</span>
+            )}
+          </p>
+        ))
+      )}
+    </div>
+  );
+}
+
 function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) {
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState<string | null>(null);
@@ -866,6 +908,7 @@ function Pane({
         )}
         <div ref={end} />
       </div>
+      {thread ? <WorkingBlock thread={thread} /> : null}
       {thread ? <NeedsBlock thread={thread} attend={attend} /> : null}
     </section>
   );
@@ -1281,6 +1324,20 @@ export function ThreadConsole() {
     return () => window.removeEventListener('keydown', onKey);
   }, [focusPrompt]);
 
+  // The line typed to Mycroft that is being followed to the thread it opens.
+  const following = useRef<{ entry: number; from: number | null } | null>(null);
+  const opened = overview.data?.status === 200 ? overview.data.body.opened : undefined;
+  useEffect(() => {
+    const wait = following.current;
+    if (!wait || !opened) return;
+    const made = opened.find((o) => o.entry_id === wait.entry);
+    if (!made) return;
+    following.current = null;
+    // Only when the operator is still where they typed it and has not begun
+    // another line: they are never pulled away from something they moved on to.
+    if (target === wait.from && text === '') select([made.thread_id]);
+  }, [opened, target, text, select]);
+
   const say = threadApi.say.useMutation({
     onSuccess: (result) => {
       const answer = result.body as ThreadSaid;
@@ -1292,6 +1349,12 @@ export function ThreadConsole() {
       setText('');
       setBack(0);
       if (answer.did === 'focus' && answer.thread_id !== null) select([answer.thread_id]);
+      // A line that started a thread takes the operator into it.
+      if (answer.did === 'started' && answer.thread_id !== null) select([answer.thread_id]);
+      // A line Mycroft is still reading may become a thread: remember where the
+      // operator was, to follow it there when it does.
+      if (answer.did === 'heard' && answer.entry_id !== undefined)
+        following.current = { entry: answer.entry_id, from: target };
     },
     onError: () =>
       setStatus({

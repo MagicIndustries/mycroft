@@ -845,7 +845,9 @@ async function hearGeneral(text: string, actor: Actor, model?: string | null): P
     return said('changed', null, 'Left open.');
   }
   void answerGeneral(entry, text, actor, model);
-  return said('heard', null, 'Mycroft is reading it.');
+  // The line's id goes back with the answer: if it becomes a thread, the
+  // console takes the operator to it.
+  return { ...said('heard', null, 'Mycroft is reading it.'), entry_id: entry.id };
 }
 
 async function answerGeneral(
@@ -955,6 +957,9 @@ export const threadsService = {
     const helpers = await threadService.findHelpersUnder([...recent, ...older].map((t) => t.id));
     return {
       threads: await cards([...recent, ...older, ...helpers], actor),
+      opened: (await threadEntryService.findGeneral(RECENT)).flatMap((e) =>
+        e.thread_id === null ? [] : [{ entry_id: e.id, thread_id: e.thread_id }],
+      ),
       capacity: await limitsService.capacity(),
       quotas: await quotaService.standing(),
     };
@@ -1136,6 +1141,20 @@ export const threadsService = {
     const typed = entries.map((e) => e.body.trim());
     const echoes = (text: string) => typed.some((body) => text.includes(body));
     for (const session of await agentSessionService.findForThreads([threadId])) {
+      // What the session itself did, call by call, as background: it is how
+      // work is seen to be going on between the things it says. A helper's
+      // calls are in the helper's own thread.
+      for (const call of await sessionEventService.findCommands(session.id, '', RECENT)) {
+        const command = readCommand(call);
+        items.push({
+          key: `c${command.key}`,
+          at: command.at,
+          kind: 'lifecycle',
+          voice: 'background',
+          text: `› ${command.name} ${command.summary}`.trim(),
+          who: session.title,
+        });
+      }
       const timeline = await bridgeService.timeline(session.id, RECENT);
       for (const item of timeline?.items ?? []) {
         const fromOperator =
