@@ -1764,8 +1764,14 @@ export function ThreadConsole() {
   const opened = overview.data?.status === 200 ? overview.data.body.opened : undefined;
   const readLines = overview.data?.status === 200 ? overview.data.body.answered : undefined;
   const cameOf = readLines?.find((a) => a.entry_id === heard.current?.entry)?.outcome;
-  const shown =
-    status?.did !== 'heard'
+  // "New thread: ... Naming it and finding its project." is true only until
+  // the thread has a session at work; after that it is old news.
+  const startedIsOld =
+    status?.did === 'started' &&
+    (status.thread_id !== target || (focused?.workers.length ?? 0) > 0);
+  const shown = startedIsOld
+    ? null
+    : status?.did !== 'heard'
       ? status
       : heard.current?.at !== target
         ? null
