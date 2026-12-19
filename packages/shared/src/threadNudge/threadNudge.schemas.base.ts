@@ -1,7 +1,7 @@
 // MACHINE-OWNED (hodor) — rewritten by regen/update; do not edit.
 // Customize in the paired extension file (substitution law).
 import { z } from 'zod';
-import { THREAD_NUDGE_KIND, THREAD_NUDGE_OUTCOME, THREAD_NUDGE_RELATION, THREAD_NUDGE_SOURCE } from './threadNudge.constants.js';
+import { THREAD_NUDGE_KIND, THREAD_NUDGE_OUTCOME, THREAD_NUDGE_PURPOSE, THREAD_NUDGE_RELATION, THREAD_NUDGE_SOURCE } from './threadNudge.constants.js';
 
 export const ThreadNudgeSchemaBase = z.object({
   id: z.number().int(),
@@ -17,6 +17,7 @@ export const ThreadNudgeSchemaBase = z.object({
   child_id: z.number().int().nullable(),
   session_id: z.number().int().nullable(),
   model: z.string().nullable(),
+  purpose: z.enum(THREAD_NUDGE_PURPOSE).nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

@@ -6,6 +6,7 @@ import { user } from '../user/user.table.js';
 import type {
   ThreadNudgeKind,
   ThreadNudgeOutcome,
+  ThreadNudgePurpose,
   ThreadNudgeRelation,
   ThreadNudgeSource,
 } from '@app/shared/threadNudge/threadNudge.constants.js';
@@ -27,6 +28,8 @@ export const threadNudge = pgTable('thread_nudge', {
   session_id: integer('session_id').references(() => agentSession.id, { onDelete: 'restrict' }),
   // The model a session asked for the new thread to run on, when it asked.
   model: text('model'),
+  // What a session said the new thread's work is for, when it said.
+  purpose: varchar('purpose', { length: 255 }).$type<ThreadNudgePurpose>(),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

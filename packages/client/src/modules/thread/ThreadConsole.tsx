@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
+import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
+import { PurposeMark } from './PurposeMark.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
   ThreadCard,
@@ -232,6 +234,10 @@ const HELP: [string, string][] = [
   ['/pin  /unpin', 'keep it at the top of the list (or drag it there)'],
   ['/project name', 'say which project it works in'],
   ['/model name', 'the model its next session starts on'],
+  [
+    '/purpose word',
+    'what it is for: research, plan, build, test, review, attack, judge, coordinate',
+  ],
   ['/split text', 'a new thread this one waits on'],
   ['/aside text', 'a new thread this one does not wait on'],
   ['Tab', 'take a suggested split or rename (Esc leaves it)'],
@@ -394,6 +400,7 @@ function Rail({
                     ) : null}
                     {thread.title}
                   </span>
+                  <PurposeMark purpose={thread.purpose} word={false} className="text-[11px]" />
                   <span className="shrink-0 text-[11px] text-muted-foreground">
                     {elapsed(thread.activeAt, now)}
                   </span>
@@ -787,6 +794,11 @@ function Pane({
           ) : null}
         </div>
         <p className="truncate text-xs text-muted-foreground">
+          {thread?.purpose ? (
+            <>
+              <PurposeMark purpose={thread.purpose} /> ·{' '}
+            </>
+          ) : null}
           {threadId === null
             ? 'the general line'
             : thread
@@ -1011,6 +1023,7 @@ function Context({
                     <Link to={`/sessions/${worker.session_id}`} className="underline">
                       {worker.title}
                     </Link>{' '}
+                    <PurposeMark purpose={worker.purpose} />{' '}
                     <span className="text-muted-foreground">
                       {[
                         worker.state,
@@ -1031,6 +1044,11 @@ function Context({
                       <span className="block truncate text-success">› {worker.command}</span>
                     ) : null}
                     {worker.line ? <span className="block">{worker.line}</span> : null}
+                    {startedByWords(worker.startedBy, worker.parent) ? (
+                      <span className="block text-muted-foreground">
+                        {startedByWords(worker.startedBy, worker.parent)}
+                      </span>
+                    ) : null}
                     <span className="block break-all text-muted-foreground">{worker.cwd}</span>
                     {worker.needsNote ? (
                       <span className="block text-warning">{worker.needsNote}</span>
@@ -1069,6 +1087,23 @@ function Context({
             <p className="mt-1 text-muted-foreground">
               model: {thread.model ?? 'the default (/model and a name)'}
             </p>
+          </div>
+          <div className="border-t pt-2">
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              What it is for
+            </p>
+            <p>
+              {thread.purpose ? (
+                <PurposeMark purpose={thread.purpose} />
+              ) : (
+                <span className="text-muted-foreground">Not said: /purpose and a word</span>
+              )}
+            </p>
+            {originWords(thread.origin, thread.originSession) ? (
+              <p className="text-muted-foreground">
+                Came from: {originWords(thread.origin, thread.originSession)}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

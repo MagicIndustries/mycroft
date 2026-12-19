@@ -65,4 +65,9 @@ describe('a line typed at the prompt', () => {
     expect(parseLine('/pin first')).toMatchObject({ do: 'error' });
     expect(parseLine('/unpin')).toEqual({ do: 'unpin', to: null });
   });
+  it('says what a thread is for', () => {
+    expect(parseLine('/purpose research')).toEqual({ do: 'purpose', text: 'research', to: null });
+    expect(parseLine('@news /purpose none')).toEqual({ do: 'purpose', text: 'none', to: 'news' });
+    expect(parseLine('/purpose')).toMatchObject({ do: 'error' });
+  });
 });

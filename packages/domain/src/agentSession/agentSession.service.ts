@@ -50,13 +50,22 @@ export const agentSessionService = {
     data: Pick<
       AgentSessionCreate,
       'externalId' | 'title' | 'cwd' | 'kind' | 'launch' | 'state' | 'project_id' | 'task' | 'model'
-    > & { permissionMode?: string | null; thread_id?: number | null },
+    > & {
+      permissionMode?: string | null;
+      thread_id?: number | null;
+      purpose?: AgentSessionCreate['purpose'];
+      startedBy?: AgentSessionCreate['startedBy'];
+      parent_session_id?: number | null;
+    },
     actor: Actor,
   ) {
     return this.create(
       {
         permissionMode: null,
         thread_id: null,
+        purpose: null,
+        startedBy: null,
+        parent_session_id: null,
         ...data,
         machine_id: null,
         modelSeen: null,

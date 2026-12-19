@@ -40,6 +40,12 @@ async function dispatch(request: Request, actor: Actor): Promise<Request> {
           body: openingPrompt(request, asker?.title ?? null),
         },
         actor,
+        undefined,
+        undefined,
+        // Mycroft starts it, on another session's ask when one made the request.
+        asker
+          ? { startedBy: 'session', parent_session_id: asker.id }
+          : { startedBy: 'mycroft', parent_session_id: null },
       )
     : null;
   if (!started || 'error' in started) {
