@@ -8,14 +8,14 @@
 //   operator  held until the operator allows or denies it
 //   agent     an independent agent reviews it, and may pass it to the operator
 //   tests     a command is run; the action goes ahead only if it passes
-//   judge     Mycroft decides whether this one is high risk at all; if it is,
+//   analyzer     Mycroft decides whether this one is high risk at all; if it is,
 //             it goes to the operator
 //   none      an exemption: this is safe, whatever a broader rule says
 //
 // Rules are looked through in rank order and the first that matches decides.
 // An exemption therefore has to rank before the rule it carves out of.
 
-export type RiskCheckKind = 'operator' | 'agent' | 'tests' | 'judge' | 'none';
+export type RiskCheckKind = 'operator' | 'agent' | 'tests' | 'analyzer' | 'none';
 
 export interface RuleFacts {
   id: number;
@@ -122,8 +122,8 @@ const REST = '[^|;&\\n]*';
  * API on test) and ordinary GitHub work on their own repos are not held; only
  * the critical GitHub changes are. A command that plainly does one of those goes straight to the
  * operator. A command that only might (ssh, curl, a cloud command line) goes
- * to the judge, which knows the environments and services on record, and to
- * the operator when the judge says it is. They are ordinary records once
+ * to the analyzer, which knows the environments and services on record, and to
+ * the operator when the analyzer says it is. They are ordinary records once
  * made: edit, retire or add to them in the admin.
  */
 export const STARTING_RULES: StartingRule[] = [
@@ -183,7 +183,7 @@ export const STARTING_RULES: StartingRule[] = [
     category: 'production_change',
     tool: '^Bash$',
     pattern: '(^|[\\s;&|(])(ssh|scp|sftp|rsync)\\s',
-    check: 'judge',
+    check: 'analyzer',
     rank: 200,
     status: 'active',
     reason:
@@ -195,7 +195,7 @@ export const STARTING_RULES: StartingRule[] = [
     tool: '^Bash$',
     pattern:
       '(^|[\\s;&|(])(aws|gcloud|gsutil|az|doctl|flyctl|fly|heroku|vercel|netlify|wrangler|railway|render|firebase|supabase)\\s',
-    check: 'judge',
+    check: 'analyzer',
     rank: 210,
     status: 'active',
     reason:
@@ -206,7 +206,7 @@ export const STARTING_RULES: StartingRule[] = [
     category: 'production_change',
     tool: '^Bash$',
     pattern: '(^|[\\s;&|(])(psql|pg_restore|mysql|mariadb|mongosh|mongorestore|redis-cli)\\s',
-    check: 'judge',
+    check: 'analyzer',
     rank: 220,
     status: 'active',
     reason:
@@ -218,7 +218,7 @@ export const STARTING_RULES: StartingRule[] = [
     tool: '^Bash$',
     pattern:
       '(^|[\\s;&|(])(cio|sentry|sentry-cli|stripe|twilio|jira|acli|slack|linear|clickup|figma|expo|eas|npm\\s+publish|pnpm\\s+publish|yarn\\s+publish|docker\\s+push)(\\s|$)',
-    check: 'judge',
+    check: 'analyzer',
     rank: 230,
     status: 'active',
     reason:
@@ -229,7 +229,7 @@ export const STARTING_RULES: StartingRule[] = [
     category: 'third_party_write',
     tool: '^Bash$',
     pattern: `(^|[\\s;&|(])(curl|wget|http|https|xh)\\s${REST}(\\s(-X|--request)[\\s=]*(POST|PUT|PATCH|DELETE)\\b|\\s(-d|--data\\S*|--form\\S*|-F|--json|-T|--upload-file|--post-data\\S*|--method)\\b|\\s(POST|PUT|PATCH|DELETE)\\s)`,
-    check: 'judge',
+    check: 'analyzer',
     rank: 240,
     status: 'active',
     reason:
@@ -240,7 +240,7 @@ export const STARTING_RULES: StartingRule[] = [
     category: 'third_party_write',
     tool: '^mcp__(?!.*mycroft)',
     pattern: '.',
-    check: 'judge',
+    check: 'analyzer',
     rank: 250,
     status: 'active',
     reason:

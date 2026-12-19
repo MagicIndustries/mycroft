@@ -20,15 +20,20 @@ export const AGENT_SESSION_STATE = ['working', 'idle', 'held', 'ended'] as const
 export type AgentSessionState = (typeof AGENT_SESSION_STATE)[number];
 
 // What an agent is for. Said when it is started, by whatever started it, and
-// shown wherever the agent is; null on a record means nobody has said.
+// shown wherever the agent is; null on a record means nobody has said. The
+// operator's names for the agents that do each are in purpose.ts: an agent that
+// challenges work is an adversary, one that arbitrates is an arbiter, and so
+// on. "Judge" is not one of these: it is the router's chooser of models only.
 export const AGENT_PURPOSE = [
   'research',
   'plan',
   'build',
   'test',
   'review',
-  'attack',
-  'judge',
+  'challenge',
+  'arbitrate',
+  'analyze',
+  'introspect',
   'coordinate',
 ] as const;
 export type AgentPurpose = (typeof AGENT_PURPOSE)[number];

@@ -13,7 +13,7 @@ import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { own } from '../orchestrator/own.js';
-import { judgeSplit } from './splitJudge.js';
+import { analyzeSplit } from './splitAnalyzer.js';
 import { limitsService } from '../limits/limits.service.js';
 import { carriedIds, nudgeView, splitOff } from './threads.service.js';
 
@@ -28,7 +28,7 @@ import { carriedIds, nudgeView, splitOff } from './threads.service.js';
 // PLACEHOLDERS, none measured. They limit how often the check runs and how
 // often a suggestion is put in front of the operator. Replace them from the
 // record of suggestions taken and ignored once there is one.
-/** A draft shorter than this says too little to judge. */
+/** A draft shorter than this says too little to analyze. */
 export const MIN_WORDS = 6;
 /** After a suggestion in a thread was ignored or waved away, none is made there for this long. */
 export const QUIET_AFTER_NO_MS = 10 * 60 * 1000;
@@ -98,7 +98,7 @@ export const threadNudgesService = {
           detail: { draft: line.text.slice(0, 300) },
         },
         () =>
-          judgeSplit({
+          analyzeSplit({
             title: thread.title,
             summary: thread.summary,
             prompts: prompts.map((p) => p.body),
@@ -112,7 +112,7 @@ export const threadNudgesService = {
           }),
         (j) =>
           !j.ok
-            ? { summary: `Could not judge a draft: ${j.out.slice(0, 300)}`, failed: true }
+            ? { summary: `Could not analyze a draft: ${j.out.slice(0, 300)}`, failed: true }
             : {
                 summary:
                   j.answer.verdict === 'same'

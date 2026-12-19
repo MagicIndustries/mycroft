@@ -8,8 +8,10 @@ export const MODEL_PREFERENCE_PURPOSE = [
   'build',
   'test',
   'review',
-  'attack',
-  'judge',
+  'challenge',
+  'arbitrate',
+  'analyze',
+  'introspect',
   'coordinate',
 ] as const;
 export type ModelPreferencePurpose = (typeof MODEL_PREFERENCE_PURPOSE)[number];

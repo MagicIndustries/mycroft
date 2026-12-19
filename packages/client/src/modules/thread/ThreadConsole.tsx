@@ -240,7 +240,7 @@ const HELP: [string, string][] = [
   ['/model name', 'the model its next session starts on'],
   [
     '/purpose word',
-    'what it is for: research, plan, build, test, review, attack, judge, coordinate',
+    'what it is for: research, plan, build, test, review, challenge, arbitrate, analyze, introspect, coordinate',
   ],
   ['/split text', 'a new thread this one waits on'],
   ['/aside text', 'a new thread this one does not wait on'],
@@ -1095,7 +1095,7 @@ function Context({
                     <Link to={`/sessions/${worker.session_id}`} className="underline">
                       {worker.title}
                     </Link>{' '}
-                    <PurposeMark purpose={worker.purpose} />{' '}
+                    <PurposeMark purpose={worker.purpose} agent />{' '}
                     <span className="text-muted-foreground">
                       {[
                         worker.state,

@@ -10,9 +10,29 @@ export const PURPOSE_MARK: Record<AgentPurpose, string> = {
   build: '■',
   test: '✓',
   review: '◎',
-  attack: '✕',
-  judge: '⚖',
+  challenge: '✕',
+  arbitrate: '⚖',
+  analyze: '◈',
+  introspect: '↻',
   coordinate: '◆',
+};
+
+/**
+ * What an agent doing each kind of work is called. The names from "automated
+ * tester" down to "introspector" are the operator's own (2026-12-19); the
+ * others follow the same pattern.
+ */
+export const PURPOSE_ROLE: Record<AgentPurpose, string> = {
+  research: 'researcher',
+  plan: 'planner',
+  build: 'builder',
+  test: 'automated tester',
+  review: 'expert reviewer',
+  challenge: 'adversary',
+  arbitrate: 'arbiter',
+  analyze: 'analyzer',
+  introspect: 'introspector',
+  coordinate: 'coordinator',
 };
 
 /** What each purpose means, in a line: shown on hover, and given to a model that has to choose one. */
@@ -20,10 +40,13 @@ export const PURPOSE_MEANS: Record<AgentPurpose, string> = {
   research: 'finding something out; nothing is changed',
   plan: 'working out what to do and in what order',
   build: 'making or changing the thing itself',
-  test: 'running or writing checks on work already made',
-  review: 'reading work already made and saying what is wrong with it',
-  attack: 'trying to break work already made',
-  judge: 'choosing between attempts, or ruling on a disagreement',
+  test: 'running tests on work already made, or writing them',
+  review: 'checking work for architectural issues, the framework laws and best practice',
+  challenge:
+    'challenging or checking work as an adversary, or offering another approach, to reach the right outcome',
+  arbitrate: 'working out a decision on a clash or conflict',
+  analyze: 'evaluating something, such as a prompt or whether a thread should split',
+  introspect: "working on Mycroft's own improvement, such as evaluating its prompts",
   coordinate: 'handing parts of the work out and fitting the results together',
 };
 
@@ -31,7 +54,8 @@ export const PURPOSE_MEANS: Record<AgentPurpose, string> = {
 export function readPurpose(word: unknown): AgentPurpose | null {
   if (typeof word !== 'string') return null;
   const wanted = word.trim().toLowerCase();
-  return AGENT_PURPOSE.find((p) => p === wanted) ?? null;
+  // Either the work or the name of the agent that does it: "challenge" or "adversary".
+  return AGENT_PURPOSE.find((p) => p === wanted || PURPOSE_ROLE[p] === wanted) ?? null;
 }
 
 // The kinds of helper Claude Code ships whose name says what they are for. A

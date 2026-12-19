@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import type { ThreadRelation } from '@app/shared/thread/thread.constants.js';
-import { judgeModel } from '../routing/judge.js';
+import { analyzerModel } from '../routing/judge.js';
 
 // Says whether what the operator is typing still belongs in the thread it is
 // being typed into. It is asked while they type and never holds a prompt up:
@@ -118,7 +118,7 @@ export function readVerdict(answer: unknown, prompts: number): SplitVerdict {
   };
 }
 
-export async function judgeSplit(input: SplitJudgeInput): Promise<SplitJudgeResult> {
+export async function analyzeSplit(input: SplitJudgeInput): Promise<SplitJudgeResult> {
   try {
     const { stdout } = await run(
       'claude',
@@ -126,7 +126,7 @@ export async function judgeSplit(input: SplitJudgeInput): Promise<SplitJudgeResu
         '-p',
         question(input),
         '--model',
-        judgeModel(),
+        analyzerModel(),
         '--tools',
         '',
         '--strict-mcp-config',

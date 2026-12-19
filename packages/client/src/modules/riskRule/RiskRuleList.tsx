@@ -71,7 +71,7 @@ const CHECK: Record<string, string> = {
   operator: 'You approve',
   agent: 'Independent agent',
   tests: 'Test command',
-  judge: 'Mycroft judges, then you',
+  analyzer: 'An analyzer, then you',
   none: 'Exempt',
 };
 const STATUS: Record<RiskRuleRow['status'], { label: string; tone: PillTone }> = {

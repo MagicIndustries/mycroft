@@ -170,7 +170,7 @@ function AgentChip({ branch, depth }: { branch: Branch; depth: ThreadDepth }) {
         <span className="min-w-0 truncate" title={node.label}>
           {node.label}
         </span>
-        <PurposeMark purpose={node.purpose} />
+        <PurposeMark purpose={node.purpose} agent />
         <span className={cn('shrink-0', tone.text)}>{tone.label}</span>
       </p>
       {tone.live && now ? (
@@ -235,7 +235,7 @@ export function SessionCard({
             {node.label}
           </Link>
         )}
-        <PurposeMark purpose={node.purpose} className="text-[11px]" />
+        <PurposeMark purpose={node.purpose} agent className="text-[11px]" />
         <span className={cn('shrink-0 text-[11px]', tone.text)}>{tone.label}</span>
       </p>
       {tone.live && doing ? (

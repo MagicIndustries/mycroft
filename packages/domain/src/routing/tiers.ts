@@ -3,7 +3,7 @@ import type { AgentPurpose } from '@app/shared/agentSession/agentSession.constan
 // Which model runs a piece of work, from records before any model is asked.
 // The operator keeps, for each purpose, the models preferred for it in tiers:
 // tier 1 is tried first. One model in the tier that applies is the answer with
-// no inference at all; several are put to the judge, which then chooses among
+// no inference at all; several are put to the router's judge, which then chooses among
 // those only. A model whose account is past its spill point is passed over
 // when a later tier has one that is not. Pure, so the rules can be tested.
 
@@ -21,9 +21,9 @@ export interface Option {
 export type Choice =
   /** One model, with no model asked. */
   | { pick: string; why: string }
-  /** The judge chooses among these. */
+  /** The router's judge chooses among these. */
   | { ask: string[]; why: string }
-  /** Nothing is preferred for this work: the judge reads the whole catalogue, as before. */
+  /** Nothing is preferred for this work: the router's judge reads the whole catalogue, as before. */
   | { open: true };
 
 const list = (names: string[]) => names.join(', ');
@@ -77,8 +77,10 @@ export const STARTING_TIERS: Record<AgentPurpose, string[][]> = {
   build: [['sonnet', 'opus'], ['fable'], ['haiku']],
   test: [['sonnet'], ['haiku']],
   review: [['opus'], ['sonnet']],
-  attack: [['opus'], ['fable']],
-  judge: [['opus'], ['fable']],
+  challenge: [['opus'], ['fable']],
+  arbitrate: [['opus'], ['fable']],
+  analyze: [['haiku'], ['sonnet']],
+  introspect: [['opus'], ['sonnet']],
   coordinate: [['sonnet'], ['opus']],
 };
 

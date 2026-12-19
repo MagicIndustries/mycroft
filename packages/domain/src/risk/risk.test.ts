@@ -64,16 +64,16 @@ describe('the starting rules', () => {
     expect(decided(bash('./gradlew assembleDebug'))).toBeNull();
   });
 
-  it('send what only might be high risk to the judge', () => {
+  it('send what only might be high risk to the analyzer', () => {
     expect(decided(bash('ssh ubuntu@hub.example.com "sudo systemctl restart app"'))).toMatch(
-      /^judge: Remote shell/,
+      /^analyzer: Remote shell/,
     );
-    expect(decided(bash('aws s3 ls'))).toMatch(/^judge: Cloud/);
-    expect(decided(bash('psql "$DATABASE_URL" -c "select 1"'))).toMatch(/^judge: Database/);
-    expect(decided(bash('cio campaigns list'))).toMatch(/^judge: Command lines/);
+    expect(decided(bash('aws s3 ls'))).toMatch(/^analyzer: Cloud/);
+    expect(decided(bash('psql "$DATABASE_URL" -c "select 1"'))).toMatch(/^analyzer: Database/);
+    expect(decided(bash('cio campaigns list'))).toMatch(/^analyzer: Command lines/);
     expect(
       decided(bash('curl -s -X POST https://api.example.com/v1/people -d @body.json')),
-    ).toMatch(/^judge: HTTP/);
+    ).toMatch(/^analyzer: HTTP/);
     expect(decided(bash('curl -s https://api.example.com/v1/people'))).toBeNull();
   });
 
@@ -83,10 +83,10 @@ describe('the starting rules', () => {
     expect(decided(bash('git status'))).toBeNull();
   });
 
-  it("send outside services' tools to the judge, and never Mycroft's own", () => {
+  it("send outside services' tools to the analyzer, and never Mycroft's own", () => {
     expect(
       decided({ tool: 'mcp__claude_ai_Figma__use_figma', text: 'x {}', project_id: null }),
-    ).toMatch(/^judge: Tools of outside services/);
+    ).toMatch(/^analyzer: Tools of outside services/);
     expect(
       decided({
         tool: 'mcp__plugin_mycroft-bridge_mycroft__report_result',

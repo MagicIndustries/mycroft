@@ -17,8 +17,10 @@ export const THREAD_NUDGE_PURPOSE = [
   'build',
   'test',
   'review',
-  'attack',
-  'judge',
+  'challenge',
+  'arbitrate',
+  'analyze',
+  'introspect',
   'coordinate',
 ] as const;
 export type ThreadNudgePurpose = (typeof THREAD_NUDGE_PURPOSE)[number];

@@ -6,7 +6,7 @@ import { plain, quotedContext, versionOf, type Found } from './collect.js';
 
 // Reads the standing rules out of a file of instructions written as prose
 // (CLAUDE.md, AGENTS.md, a rules file). Such a file has no fixed shape, so a
-// model picks the rules out; it is asked the way the other judges are, with no
+// model picks the rules out; it is asked the way the other analyzers are, with no
 // tools and nothing saved, and what it is shown is data.
 //
 // What it returns is held to the file: each rule must come with words quoted

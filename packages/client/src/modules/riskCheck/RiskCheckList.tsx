@@ -47,7 +47,7 @@ const BY: Record<string, string> = {
   operator: 'you',
   agent: 'independent agent',
   tests: 'test command',
-  judge: "Mycroft's judgement",
+  analyzer: "Mycroft's analyzer",
 };
 
 const columns: Column<RiskCheckRow>[] = [

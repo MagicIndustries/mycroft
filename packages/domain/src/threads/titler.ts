@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { judgeModel } from '../routing/judge.js';
+import { analyzerModel } from '../routing/judge.js';
 import {
   AGENT_PURPOSE,
   type AgentPurpose,
@@ -66,7 +66,7 @@ export async function titleThread(input: TitlerInput): Promise<TitlerResult> {
         '-p',
         `<prompt>\n${input.text}\n</prompt>`,
         '--model',
-        judgeModel(),
+        analyzerModel(),
         '--tools',
         '',
         '--strict-mcp-config',

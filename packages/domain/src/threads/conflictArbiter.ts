@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 // which should stand. It rules only when those records show it. When they do
 // not it says so, and the question goes to the operator.
 //
-// It is asked the way the titler and the split judge are: Claude Code's print
+// It is asked the way the titler and the split analyzer are: Claude Code's print
 // mode, with no tools, no project settings and nothing saved. What it is shown
 // is data to it.
 
@@ -129,7 +129,7 @@ export function readRuling(answer: unknown): ConflictRuling {
   };
 }
 
-export async function judgeConflict(input: ConflictJudgeInput): Promise<ConflictJudgeResult> {
+export async function arbitrateConflict(input: ConflictJudgeInput): Promise<ConflictJudgeResult> {
   try {
     const { stdout } = await run(
       'claude',
