@@ -1,4 +1,5 @@
 import { Route } from 'react-router';
+import { NodeSettings } from './NodeSettings.js';
 import { OperatorSettings } from './OperatorSettings.js';
 
 // Owned route list — hodor sync spreads it into routes.gen.tsx. A person's own
@@ -8,5 +9,14 @@ import { OperatorSettings } from './OperatorSettings.js';
 // caller read and write theirs, and only app-wide defaults need a capability.
 
 export const settingRoutes = [
-  <Route key="settings" path="/settings" element={<OperatorSettings />} />,
+  <Route
+    key="settings"
+    path="/settings"
+    element={
+      <div className="space-y-10">
+        <OperatorSettings />
+        <NodeSettings />
+      </div>
+    }
+  />,
 ];

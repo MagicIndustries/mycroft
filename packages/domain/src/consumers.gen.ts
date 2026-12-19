@@ -2,8 +2,10 @@
 import type { WorkerDefinition } from '@hodor/core';
 import { capabilitySync } from './capability-sync.consumer.js';
 import { jobsWorker } from './jobs.worker.consumer.js';
+import { keepAwake } from './node/keepAwake.consumer.js';
 
 export const consumers = [
   capabilitySync,
   jobsWorker,
+  keepAwake,
 ] as const satisfies readonly WorkerDefinition[];
