@@ -59,12 +59,11 @@ describe('work limits', () => {
     expect(splitHeld(limits, { depth: 0, live: 3 })).toBeNull();
     expect(splitHeld(limits, { depth: 0, live: 4 })).toMatch(/4 sessions are already/);
   });
-  it('starts with one limit of each kind but the node ones, each saying what its figure rests on', () => {
-    // The limits on a node's load and memory have no starting figure: there
-    // were a few hours of readings when they were added, not enough to rest one on.
-    const unseeded = ['node_load_percent', 'node_memory_free_gb'];
+  it('starts with one limit of each kind that is not about a node, each saying what its figure rests on', () => {
+    // The limits on a node are recommended from the node itself (node/recommend.ts).
+    const fromTheNode = ['node_load_percent', 'node_memory_free_gb'];
     expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual(
-      WORK_LIMIT_KIND.filter((kind) => !unseeded.includes(kind)).sort(),
+      WORK_LIMIT_KIND.filter((kind) => !fromTheNode.includes(kind)).sort(),
     );
     for (const limit of STARTING_LIMITS) {
       expect(limit.amount).toBeGreaterThan(0);

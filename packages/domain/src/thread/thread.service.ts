@@ -11,6 +11,7 @@ export const threadService = {
   findRecent: (limit: number) => repo.findRecent(limit),
   findPinned: () => repo.findPinned(),
   findOwn: (title: string) => repo.findOwn(title),
+  findLatestFromMycroft: (title: string) => repo.findLatestFromMycroft(title),
   findChildren: (parentId: number) => repo.findChildren(parentId),
   findHelpersUnder: (parentIds: number[]) => repo.findHelpersUnder(parentIds),
   findHelper: (sessionId: number, key: string) => repo.findHelper(sessionId, key),

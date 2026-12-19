@@ -46,6 +46,7 @@ import { machineService } from '../machine/machine.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { readCommand } from './commands.js';
 import { helpersService } from './helpers.service.js';
+import { roomNoticeService } from './roomNotice.service.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
 import { namedProject } from './namedProject.js';
@@ -247,7 +248,9 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     const waiting = typed.filter((e) => e.kind === 'prompt' && e.doneAt === null);
     const starting = waiting.some((e) => launching.has(e.id));
     const stuck = waiting.find((e) => !launching.has(e.id));
-    const blocked = stuck ? (stuck.outcome ?? NOT_HANDED) : null;
+    // Held on a prompt that could not be handed on, or on something Mycroft
+    // itself wants looked at here.
+    const blocked = stuck ? (stuck.outcome ?? NOT_HANDED) : row.attention;
     // Held only for want of room: it starts by itself, and wants nothing of the operator.
     const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
     const activeAt = latest(
@@ -698,6 +701,7 @@ export async function splitOff(
       purpose: input.purpose ?? null,
       kind: 'work',
       helperKey: null,
+      attention: null,
       stoppedAt: null,
       seenAt: null,
     },
@@ -850,6 +854,8 @@ agentSessionService.onStoppedWorking((threadId) => {
 workLimitService.onChanged(handOnWaiting);
 // So does a node that has quietened: each reading of its load is a chance.
 loadService.onRead(handOnWaiting);
+// And a chance to say that there is room for more (roomNotice.ts).
+loadService.onRead(() => void roomNoticeService.check().catch(() => undefined));
 
 bridgeService.onSleep(async () => {
   void mergeRelayService.check().catch(() => undefined);
@@ -911,6 +917,7 @@ async function startThread(
       purpose: null,
       kind: 'work',
       helperKey: null,
+      attention: null,
       stoppedAt: null,
       seenAt: null,
     },
@@ -1203,6 +1210,17 @@ export const threadsService = {
     }
     const entries = await threadEntryService.findForThreads([threadId]);
     for (const entry of entries) add(entry, null);
+    // What Mycroft wants looked at here, in its own words.
+    if (row.attention)
+      items.push({
+        key: `attention-${row.updatedAt.getTime()}`,
+        at: row.lastActivityAt,
+        kind: 'mycroft',
+        // Said to the operator, so it is drawn as speech and not as background.
+        voice: 'speaks',
+        text: row.attention,
+        who: null,
+      });
     // Where it came from, and what split out of it.
     const lifecycle = (key: string, at: Date, text: string) =>
       items.push({ key, at, kind: 'lifecycle', voice: 'background', text, who: null });
@@ -1454,6 +1472,12 @@ export const threadsService = {
     } else if (input.thread_id !== null) {
       target = await threadService.findById(input.thread_id);
       if (!target) return said('error', null, 'That thread no longer exists.');
+    }
+
+    // Saying anything to a thread answers what Mycroft wanted looked at in it.
+    if (target?.attention && line.do !== 'focus') {
+      await threadService.update(target.id, { attention: null }, actor);
+      target = { ...target, attention: null };
     }
 
     // Mycroft's own threads only record what it did; nothing is typed into them.

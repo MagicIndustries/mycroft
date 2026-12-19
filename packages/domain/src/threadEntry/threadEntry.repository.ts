@@ -23,6 +23,15 @@ export const threadEntryRepository = {
       )
       .orderBy(asc(threadEntry.id));
   },
+  /** Who typed the newest line of all; undefined when nothing has been typed. */
+  async lastTypedBy(): Promise<number | undefined> {
+    const [row] = await db
+      .select({ by: threadEntry.createdBy })
+      .from(threadEntry)
+      .orderBy(desc(threadEntry.id))
+      .limit(1);
+    return row?.by;
+  },
   /** The notes and queued lines nothing has yet been done with, oldest first. */
   findOpenKept(): Promise<ThreadEntryRow[]> {
     return db

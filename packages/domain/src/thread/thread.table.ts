@@ -60,6 +60,10 @@ export const thread = pgTable('thread', {
   // What kind of thing it is; and for a helper, the id its session knows it by.
   kind: varchar('kind', { length: 255 }).$type<ThreadKind>().notNull().default('work'),
   helperKey: text('helper_key'),
+  // Something Mycroft wants the operator to look at in this thread, in its
+  // own words, when no session is asking: the thread needs them until they
+  // answer in it or close it. Null when there is nothing.
+  attention: text('attention'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });
