@@ -6,6 +6,7 @@ import {
   isAtBottom,
   type ReadingPlace,
   readingPlace,
+  scrollToEnd,
   scrollWithin,
 } from './scrollFollow.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1071,7 +1072,6 @@ function Pane({
   const web = body?.thread?.repoUrl ?? null;
   // Rendered markdown or the text as typed: a choice kept in this browser.
   const [mode, setMode] = useState<TextMode>(readTextMode);
-  const end = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLLIElement>(null);
   const count = body?.items.length ?? 0;
   // Where the operator had read to when this pane opened. It stays put while
@@ -1102,8 +1102,7 @@ function Pane({
     const box = scroller.current;
     if (!box) return;
     if (reading.current) holdPlace(box, reading.current);
-    else if (atBottom.current && !first.current && end.current)
-      scrollWithin(box, end.current, 'end');
+    else if (atBottom.current && !first.current) scrollToEnd(box);
   }, []);
   // After every draw of this pane, and whenever what is in it changes size.
   useLayoutEffect(settle);
@@ -1115,7 +1114,7 @@ function Pane({
     return () => watch.disconnect();
   });
   const toEnd = () => {
-    if (scroller.current && end.current) scrollWithin(scroller.current, end.current, 'end');
+    if (scroller.current) scrollToEnd(scroller.current);
     atBottom.current = true;
     setBelow(0);
   };
@@ -1130,8 +1129,8 @@ function Pane({
     // them, and the lines that arrived are counted instead.
     if (first.current) {
       if (marker.current) scrollWithin(box, marker.current, 'start');
-      else if (end.current) scrollWithin(box, end.current, 'end');
-    } else if (atBottom.current && end.current) scrollWithin(box, end.current, 'end');
+      else scrollToEnd(box);
+    } else if (atBottom.current) scrollToEnd(box);
     else if (arrived > 0) setBelow((n) => n + arrived);
     // Where that left the window is noted at once, not when the browser gets
     // round to saying it scrolled: a draw in between would take the window
@@ -1142,8 +1141,7 @@ function Pane({
   }, [count, threadId, onScroll]);
   // Sent here for something that needs the operator: the latest words are it.
   useEffect(() => {
-    if (attend > 0 && scroller.current && end.current)
-      scrollWithin(scroller.current, end.current, 'end');
+    if (attend > 0 && scroller.current) scrollToEnd(scroller.current);
   }, [attend]);
 
   const thread = body?.thread ?? null;
@@ -1308,7 +1306,6 @@ function Pane({
             )}
           </ol>
         )}
-        <div ref={end} />
       </div>
       {below > 0 ? (
         <button

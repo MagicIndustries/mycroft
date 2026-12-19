@@ -48,3 +48,13 @@ export function holdPlace(box: HTMLElement, place: ReadingPlace): void {
   // Under half a pixel is the browser's own rounding, not a move.
   if (Math.abs(now - place.offset) >= 0.5) box.scrollTop += now - place.offset;
 }
+
+/**
+ * Scroll `box` all the way down: past its last line and its own padding, so
+ * that it then counts as at the bottom and goes on following new lines.
+ * (Bringing the last line's edge into view stops short by the padding, and
+ * the box then reads as scrolled up.)
+ */
+export function scrollToEnd(box: HTMLElement): void {
+  box.scrollTop = box.scrollHeight;
+}
