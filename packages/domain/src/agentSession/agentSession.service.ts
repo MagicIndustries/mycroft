@@ -10,8 +10,9 @@ import { agentSessionServiceBase as base } from './agentSession.service.base.js'
 // Owned forever — hodor never touches this file. Domain-specific work lives
 // here; override base methods by redefining them (base.method() delegates).
 
-// Told whenever a session stops working: there is then room for other work.
-const stoppedHandlers: (() => void)[] = [];
+// Told whenever a session stops working, and which thread it was working for:
+// there is then room for other work, and the thread's work has stopped.
+const stoppedHandlers: ((threadId: number | null) => void)[] = [];
 
 export const agentSessionService = {
   ...base,
@@ -43,12 +44,12 @@ export const agentSessionService = {
     }
     const row = await base.update(id, stamped, actor);
     await events.emit('agentSession.changed', { id });
-    if (stopped) for (const told of stoppedHandlers) told();
+    if (stopped) for (const told of stoppedHandlers) told(row?.thread_id ?? null);
     return row;
   },
 
   /** Be told each time a session stops working. */
-  onStoppedWorking(told: () => void): void {
+  onStoppedWorking(told: (threadId: number | null) => void): void {
     stoppedHandlers.push(told);
   },
 

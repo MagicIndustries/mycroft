@@ -45,6 +45,11 @@ export const thread = pgTable('thread', {
   // Where it sits among the threads the operator pinned to the top of the
   // list, lowest first; null for a thread that is not pinned.
   pinOrder: integer('pin_order'),
+  // When one of its sessions last stopped working, and when the operator last
+  // looked at it. Stopped later than looked at, it has finished unseen: the
+  // list marks it until it is opened, whichever console was open at the time.
+  stoppedAt: timestamp('stopped_at', { withTimezone: true, mode: 'date' }),
+  seenAt: timestamp('seen_at', { withTimezone: true, mode: 'date' }),
   // Where it came from, and the session that split it out when one did. Null
   // for a thread from before this was recorded.
   origin: varchar('origin', { length: 255 }).$type<ThreadOrigin>(),

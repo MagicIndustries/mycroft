@@ -3,6 +3,8 @@ import { errorBody } from '@hodor/core/contract';
 import { threadContractBase } from './thread.contract.base.js';
 import {
   ThreadArrangeSchema,
+  ThreadSeenSchema,
+  ThreadSeenResultSchema,
   ThreadNudgeAnswerSchema,
   ThreadSaidSchema,
   ThreadSaySchema,
@@ -67,6 +69,13 @@ export const threadContract = c.router({
     path: '/console/arrange',
     body: ThreadArrangeSchema,
     responses: { 200: ThreadSaidSchema },
+  },
+  // The operator has looked at these threads: their finished marks go.
+  seen: {
+    method: 'POST',
+    path: '/console/seen',
+    body: ThreadSeenSchema,
+    responses: { 200: ThreadSeenResultSchema },
   },
   tree: {
     method: 'GET',

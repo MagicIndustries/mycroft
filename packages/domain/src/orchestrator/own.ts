@@ -81,6 +81,8 @@ function ownThreadId(which: OwnThread): Promise<number> {
           purpose: null,
           kind: 'work',
           helperKey: null,
+          stoppedAt: null,
+          seenAt: null,
         },
         await systemActor(),
       );

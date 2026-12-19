@@ -48,7 +48,7 @@ import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
-import { firstTitle, matchByName, sessionName, threadState } from './state.js';
+import { finishedUnseen, firstTitle, matchByName, sessionName, threadState } from './state.js';
 import { headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
 import { decisionService } from '../decision/decision.service.js';
@@ -236,7 +236,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       row.lastActivityAt,
       ...mine.flatMap((s) => [s.lastSeenAt, s.stateSince]),
     );
-    return {
+    const card = {
       ...row,
       project: row.project_id === null ? null : (projectName.get(row.project_id) ?? null),
       workers,
@@ -284,6 +284,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
                 now,
               ),
     };
+    return { ...card, unseen: finishedUnseen(card) };
   });
 }
 
@@ -678,6 +679,8 @@ export async function splitOff(
       purpose: input.purpose ?? null,
       kind: 'work',
       helperKey: null,
+      stoppedAt: null,
+      seenAt: null,
     },
     actor,
   );
@@ -812,6 +815,15 @@ const handOnWaiting = () => {
   })().catch(() => undefined);
 };
 agentSessionService.onStoppedWorking(handOnWaiting);
+// The thread a session was working for has stopped: say when, so the list can
+// mark it until the operator has looked (finishedUnseen).
+agentSessionService.onStoppedWorking((threadId) => {
+  if (threadId === null) return;
+  void (async () => {
+    await threadService.update(threadId, { stoppedAt: new Date() }, await systemActorOf());
+    await threadService.announce(threadId);
+  })().catch(() => undefined);
+});
 // A limit that was raised or taken away makes room as well.
 workLimitService.onChanged(handOnWaiting);
 
@@ -875,6 +887,8 @@ async function startThread(
       purpose: null,
       kind: 'work',
       helperKey: null,
+      stoppedAt: null,
+      seenAt: null,
     },
     actor,
   );
@@ -1275,6 +1289,23 @@ export const threadsService = {
         await threadService.update(id, { pinOrder: place }, actor);
     await threadService.announce(0);
     return said('changed', null, `${order.length} pinned.`);
+  },
+
+  /**
+   * The operator has looked at these threads. Only one that stopped since it
+   * was last looked at is written to, so an open console costs nothing.
+   */
+  async seen(ids: number[], actor: Actor): Promise<{ seen: number }> {
+    let seen = 0;
+    for (const id of new Set(ids)) {
+      const thread = await threadService.findById(id);
+      if (!thread?.stoppedAt) continue;
+      if (thread.seenAt && thread.seenAt.getTime() >= thread.stoppedAt.getTime()) continue;
+      await threadService.update(id, { seenAt: new Date() }, actor);
+      seen += 1;
+    }
+    if (seen > 0) await threadService.announce(0);
+    return { seen };
   },
 
   async say(input: ThreadSay, actor: Actor): Promise<ThreadSaid> {

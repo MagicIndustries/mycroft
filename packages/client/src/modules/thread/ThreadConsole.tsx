@@ -1856,7 +1856,17 @@ export function ThreadConsole() {
     }
   };
 
-  const finished = useFinished(threads, selection, (id) => select([id]));
+  const seen = threadApi.seen.useMutation({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...KEY, 'overview'] }),
+  });
+  const finished = useFinished(
+    threads,
+    selection,
+    (id) => select([id]),
+    (ids) => {
+      if (canSay && !seen.isPending) seen.mutate({ body: { ids } });
+    },
+  );
   const waits = needsYou(threads);
   const waiting = threads.filter((t) => t.state === 'needs_you').length;
   const running = threads.filter((t) => t.state === 'running').length;
@@ -2027,7 +2037,13 @@ export function ThreadConsole() {
                 threads={threads}
                 onPick={(to) => select([to])}
                 attend={attend?.id === id ? attend.n : 0}
-                endedAt={finished.ended.get(id)}
+                // When it stopped: as this page saw it, else as the server recorded it.
+                endedAt={
+                  finished.ended.get(id) ??
+                  ((at) => (at ? new Date(at) : undefined))(
+                    threads.find((t) => t.id === id)?.stoppedAt,
+                  )
+                }
                 background={background}
                 onBackground={onBackground}
               />
