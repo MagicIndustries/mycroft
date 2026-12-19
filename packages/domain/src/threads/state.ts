@@ -20,6 +20,8 @@ export interface StateFacts {
   starting: boolean;
   /** A prompt cannot be handed over until the operator says something. */
   blocked: boolean;
+  /** A prompt is held only until there is room for another session; nothing is wanted of the operator. */
+  waiting?: boolean;
   /** It has been given at least one prompt. */
   prompted: boolean;
 }
@@ -33,6 +35,7 @@ export function threadState(facts: StateFacts, now: Date): ThreadState {
   if (facts.blocked || facts.needs > 0 || facts.workers.some((w) => w.needs !== 'nothing'))
     return 'needs_you';
   if (facts.starting || facts.workers.some((w) => w.state === 'working')) return 'running';
+  if (facts.waiting) return 'waiting';
   if (!facts.prompted && facts.workers.length === 0) return 'unstarted';
   if (!facts.standing && now.getTime() - facts.activeAt.getTime() > STALE_AFTER_MS) return 'stale';
   return 'idle';

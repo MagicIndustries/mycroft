@@ -10,6 +10,9 @@ import { agentSessionServiceBase as base } from './agentSession.service.base.js'
 // Owned forever — hodor never touches this file. Domain-specific work lives
 // here; override base methods by redefining them (base.method() delegates).
 
+// Told whenever a session stops working: there is then room for other work.
+const stoppedHandlers: (() => void)[] = [];
+
 export const agentSessionService = {
   ...base,
   // -- custom domain methods below --
@@ -28,8 +31,11 @@ export const agentSessionService = {
   // can say how long a session has been that way.
   async update(id: number, patch: AgentSessionUpdate, actor: Actor) {
     const stamped = { ...patch };
+    let stopped = false;
     if (patch.state !== undefined || patch.needs !== undefined) {
       const current = await repo.findById(id);
+      stopped =
+        current?.state === 'working' && patch.state !== undefined && patch.state !== 'working';
       if (patch.state !== undefined && current?.state !== patch.state)
         stamped.stateSince = new Date();
       if (patch.needs !== undefined && current?.needs !== patch.needs)
@@ -37,7 +43,13 @@ export const agentSessionService = {
     }
     const row = await base.update(id, stamped, actor);
     await events.emit('agentSession.changed', { id });
+    if (stopped) for (const told of stoppedHandlers) told();
     return row;
+  },
+
+  /** Be told each time a session stops working. */
+  onStoppedWorking(told: () => void): void {
+    stoppedHandlers.push(told);
   },
 
   findLive: () => repo.findLive(),

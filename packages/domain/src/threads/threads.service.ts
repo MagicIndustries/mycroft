@@ -22,6 +22,9 @@ import {
   type AgentPurpose,
 } from '@app/shared/agentSession/agentSession.constants.js';
 import { PURPOSE_MEANS, readPurpose } from '@app/shared/agentSession/purpose.js';
+import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
+import { limitsService } from '../limits/limits.service.js';
+import { workLimitService } from '../workLimit/workLimit.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/threadEntry.schemas.js';
 import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/threadNudge.schemas.js';
@@ -220,6 +223,8 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     const starting = waiting.some((e) => launching.has(e.id));
     const stuck = waiting.find((e) => !launching.has(e.id));
     const blocked = stuck ? (stuck.outcome ?? NOT_HANDED) : null;
+    // Held only for want of room: it starts by itself, and wants nothing of the operator.
+    const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
     const activeAt = latest(
       row.lastActivityAt,
       ...mine.flatMap((s) => [s.lastSeenAt, s.stateSince]),
@@ -250,7 +255,8 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
                 workers,
                 needs: needs.length,
                 starting,
-                blocked: blocked !== null,
+                blocked: blocked !== null && !waitingForRoom,
+                waiting: waitingForRoom,
                 prompted: typed.some((e) => e.kind === 'prompt'),
               },
               now,
@@ -302,7 +308,13 @@ async function handover(thread: ThreadRow, entries: ThreadEntryRow[]): Promise<s
  * still running. What happened is written on the entry; an entry left without
  * `doneAt` is one the operator still has to do something about.
  */
-async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Promise<void> {
+async function launch(
+  thread: ThreadRow,
+  entry: ThreadEntryRow,
+  actor: Actor,
+  // The operator said /go: start it whatever the limits say.
+  anyway = false,
+): Promise<void> {
   launching.add(entry.id);
   const settle = (outcome: string, done: boolean, session_id: number | null = null) =>
     threadEntryService.update(
@@ -328,6 +340,13 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
         await settle(DELIVERY[sent.how], true, live.id);
         return;
       }
+    }
+    // A new session is more work at once: it starts only within the limits
+    // the operator keeps. Words to a session already there are never held.
+    const held = anyway ? null : await limitsService.forStart(thread);
+    if (held) {
+      await settle('wait' in held ? held.wait : held.ask, false);
+      return;
     }
     // A thread whose earlier session has ended carries on in a new one, which
     // knows nothing of the old: it is told what the thread is and what was asked.
@@ -670,6 +689,33 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
 // never closed here.
 // A session that finished a turn may have committed, merged or pushed: look
 // at where every thread's branch now stands.
+// A session has stopped working: hand on the prompts that waited for room,
+// oldest first. Each is checked against the limits again as it starts.
+let handingOn = false;
+const handOnWaiting = () => {
+  if (handingOn) return;
+  handingOn = true;
+  void (async () => {
+    try {
+      const actor = await systemActorOf();
+      for (const entry of await threadEntryService.findWaitingForRoom(WAITING_FOR_ROOM)) {
+        if (entry.thread_id === null || launching.has(entry.id)) continue;
+        const thread = await threadService.findById(entry.thread_id);
+        if (!thread || thread.closedAt) continue;
+        await launch(thread, entry, actor);
+        const now = await threadEntryService.findById(entry.id);
+        // Still no room: the ones behind it wait too.
+        if (now && now.doneAt === null && isWaitingForRoom(now.outcome)) break;
+      }
+    } finally {
+      handingOn = false;
+    }
+  })().catch(() => undefined);
+};
+agentSessionService.onStoppedWorking(handOnWaiting);
+// A limit that was raised or taken away makes room as well.
+workLimitService.onChanged(handOnWaiting);
+
 bridgeService.onSleep(async () => {
   void mergeRelayService.check().catch(() => undefined);
 });
@@ -875,7 +921,10 @@ export const threadsService = {
     const older = (await threadService.findPinned()).filter(
       (p) => !recent.some((t) => t.id === p.id),
     );
-    return { threads: await cards([...recent, ...older], actor) };
+    return {
+      threads: await cards([...recent, ...older], actor),
+      capacity: await limitsService.capacity(),
+    };
   },
 
   /**
@@ -1181,7 +1230,7 @@ export const threadsService = {
         (e) => e.doneAt === null && e.kind !== 'note' && !launching.has(e.id),
       );
       if (!next) return said('error', target.id, `Nothing is waiting on "${target.title}".`);
-      void launch(target, next, actor);
+      void launch(target, next, actor, true);
       return said('sent', target.id, `Sending on: ${firstTitle(next.body)}`);
     }
 

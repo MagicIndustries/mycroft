@@ -20,7 +20,16 @@ import { ThreadSchema } from './thread.schemas.js';
 // Its state is worked out from what its sessions are doing, never set by hand.
 
 // Most pressing first: this is also the order the console lists them in.
-export const THREAD_STATE = ['needs_you', 'running', 'idle', 'unstarted', 'stale', 'done'] as const;
+// `waiting`: it has work to start and is held until there is room for another session.
+export const THREAD_STATE = [
+  'needs_you',
+  'running',
+  'waiting',
+  'idle',
+  'unstarted',
+  'stale',
+  'done',
+] as const;
 export type ThreadState = (typeof THREAD_STATE)[number];
 
 /** A session working for a thread, and what it is on. */
@@ -110,7 +119,11 @@ export const ThreadCardSchema = ThreadSchema.extend({
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 
-export const ThreadsOverviewSchema = z.object({ threads: z.array(ThreadCardSchema) });
+export const ThreadsOverviewSchema = z.object({
+  threads: z.array(ThreadCardSchema),
+  /** Sessions working now, and how many may at once; null when nothing limits it. */
+  capacity: z.object({ working: z.number().int(), limit: z.number().int().nullable() }),
+});
 export type ThreadsOverview = z.infer<typeof ThreadsOverviewSchema>;
 
 export const TRANSCRIPT_KIND = [

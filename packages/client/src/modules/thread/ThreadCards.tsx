@@ -31,6 +31,7 @@ type Tone = { bar: string; text: string; label: string; live: boolean };
 const THREAD_TONE: Record<Card['state'], Omit<Tone, 'label'>> = {
   needs_you: { bar: 'border-l-warning', text: 'text-warning', live: false },
   running: { bar: 'border-l-success', text: 'text-success', live: true },
+  waiting: { bar: 'border-l-primary/50', text: 'text-primary', live: false },
   idle: { bar: 'border-l-primary/50', text: 'text-primary', live: false },
   unstarted: { bar: 'border-l-border', text: 'text-muted-foreground', live: false },
   stale: { bar: 'border-l-border', text: 'text-muted-foreground', live: false },
@@ -39,6 +40,7 @@ const THREAD_TONE: Record<Card['state'], Omit<Tone, 'label'>> = {
 const THREAD_ICON: Record<Card['state'], string> = {
   needs_you: '!',
   running: '●',
+  waiting: '◔',
   idle: '○',
   unstarted: '·',
   stale: '◌',

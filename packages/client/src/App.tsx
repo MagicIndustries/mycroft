@@ -15,6 +15,7 @@ import {
   Plug,
   Cpu,
   FolderGit2,
+  Gauge,
   FolderTree,
   KeyRound,
   ArrowLeftRight,
@@ -52,6 +53,7 @@ import { decisionCapabilities } from '@app/shared/decision/decision.capabilities
 import { termCapabilities } from '@app/shared/term/term.capabilities.js';
 import { riskCheckCapabilities } from '@app/shared/riskCheck/riskCheck.capabilities.js';
 import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities.js';
+import { workLimitCapabilities } from '@app/shared/workLimit/workLimit.capabilities.js';
 import { mergeConflictCapabilities } from '@app/shared/mergeConflict/mergeConflict.capabilities.js';
 import { threadCapabilities } from '@app/shared/thread/thread.capabilities.js';
 import { useAuth } from './auth.js';
@@ -193,6 +195,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: ShieldAlert,
     cap: riskRuleCapabilities.read,
+  },
+  {
+    to: '/workLimits',
+    label: 'Work limits',
+    group: 'Console',
+    icon: Gauge,
+    cap: workLimitCapabilities.read,
   },
   {
     to: '/riskChecks',

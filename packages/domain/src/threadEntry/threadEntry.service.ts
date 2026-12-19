@@ -9,4 +9,5 @@ export const threadEntryService = {
   // -- custom domain methods below --
   findForThreads: (ids: number[]) => repo.findForThreads(ids),
   findGeneral: (limit: number) => repo.findGeneral(limit),
+  findWaitingForRoom: (words: string) => repo.findWaitingForRoom(words),
 };

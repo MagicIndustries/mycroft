@@ -34,6 +34,7 @@ import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
 import { threadProjectRoutes } from './modules/threadProject/threadProject.routes.js';
 import { threadWorktreeRoutes } from './modules/threadWorktree/threadWorktree.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
+import { workLimitRoutes } from './modules/workLimit/workLimit.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
 export const moduleRoutes = [
@@ -72,5 +73,6 @@ export const moduleRoutes = [
   ...threadProjectRoutes,
   ...threadWorktreeRoutes,
   ...userRoutes,
+  ...workLimitRoutes,
   ...workRequestRoutes,
 ];

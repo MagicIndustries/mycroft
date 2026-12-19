@@ -1,0 +1,88 @@
+import type { WorkLimitKind } from '@app/shared/workLimit/workLimit.constants.js';
+
+// How much work may run at once, and how far it may spread without the
+// operator. The numbers are records the operator keeps (work limits); nothing
+// here carries a figure of its own. With no limit of a kind in force, that
+// kind of work is not limited: which is how it was before there were limits.
+// Pure, so the rules can be read and tested without a database.
+
+export interface LimitRow {
+  name: string;
+  kind: WorkLimitKind;
+  amount: number;
+  status: string;
+}
+export type InForce = Partial<Record<WorkLimitKind, { name: string; amount: number }>>;
+
+/** The limits that apply: the active ones, and of two of a kind the tighter. */
+export function inForce(rows: LimitRow[]): InForce {
+  const out: InForce = {};
+  for (const row of rows) {
+    if (row.status !== 'active') continue;
+    const held = out[row.kind];
+    if (!held || row.amount < held.amount) out[row.kind] = { name: row.name, amount: row.amount };
+  }
+  return out;
+}
+
+// How a prompt that waits for room says so. The words are also how it is
+// known to be waiting, so it is tried again when a session stops working.
+export const WAITING_FOR_ROOM = 'Waiting for room';
+export const isWaitingForRoom = (outcome: string | null) =>
+  outcome?.startsWith(WAITING_FOR_ROOM) === true;
+
+export interface StartFacts {
+  /** Sessions working right now, anywhere. */
+  working: number;
+  /** Tokens used so far by the thread, the thread it split out of, and everything split out of that. */
+  treeTokens: number;
+}
+
+/**
+ * Whether a new session may start now. `wait`: there is no room, and there
+ * will be when a session stops working; nothing is wanted of the operator.
+ * `ask`: the work has used what it was allowed, which only the operator can
+ * answer. Null: start it.
+ */
+export function startHeld(
+  limits: InForce,
+  facts: StartFacts,
+): { wait: string } | { ask: string } | null {
+  const tokens = limits.tokens_per_thread;
+  if (tokens && facts.treeTokens >= tokens.amount)
+    return {
+      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} tokens and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
+    };
+  const room = limits.sessions_working;
+  if (room && facts.working >= room.amount)
+    return {
+      wait: `${WAITING_FOR_ROOM}: ${facts.working} ${facts.working === 1 ? 'session is' : 'sessions are'} working and the limit "${room.name}" is ${room.amount}. It starts when one stops; /go starts it now.`,
+    };
+  return null;
+}
+
+// What happened before there were limits, and still does with none in force:
+// a session's split of a thread the operator started begins at once, and a
+// thread made that way does not start more by itself.
+export const SPLIT_DEPTH_UNSET = 1;
+
+export interface SplitFacts {
+  /** How many threads above the one asking, counting itself, were split out by a session. */
+  depth: number;
+  /** Sessions not yet ended under the thread the operator started and everything split out of it. */
+  live: number;
+}
+
+/** Why a session's split may not start by itself and goes to the operator instead; null when it may start. */
+export function splitHeld(limits: InForce, facts: SplitFacts): string | null {
+  const depth = limits.split_depth;
+  const allowed = depth?.amount ?? SPLIT_DEPTH_UNSET;
+  if (facts.depth >= allowed)
+    return depth
+      ? `threads split out by sessions start by themselves ${allowed} deep, by the limit "${depth.name}"`
+      : 'a thread a session split out does not start more by itself';
+  const crew = limits.sessions_per_thread;
+  if (crew && facts.live >= crew.amount)
+    return `${facts.live} sessions are already at work under this thread and the limit "${crew.name}" is ${crew.amount}`;
+  return null;
+}

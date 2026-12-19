@@ -93,6 +93,7 @@ export const SPLIT_MARK = {
 export const GLYPH: Record<ThreadCard['state'], { shape: string; tone: string }> = {
   needs_you: { shape: '!', tone: 'text-warning' },
   running: { shape: '●', tone: 'text-success' },
+  waiting: { shape: '◔', tone: 'text-primary' },
   idle: { shape: '○', tone: 'text-muted-foreground' },
   unstarted: { shape: '·', tone: 'text-muted-foreground' },
   stale: { shape: '◌', tone: 'text-muted-foreground' },
@@ -1381,6 +1382,8 @@ export function ThreadConsole() {
   const waits = needsYou(threads);
   const waiting = threads.filter((t) => t.state === 'needs_you').length;
   const running = threads.filter((t) => t.state === 'running').length;
+  const queuedForRoom = threads.filter((t) => t.state === 'waiting').length;
+  const capacity = overview.data?.status === 200 ? overview.data.body.capacity : null;
   const aim =
     target !== null
       ? (focused?.title ?? `thread ${target}`)
@@ -1396,6 +1399,23 @@ export function ThreadConsole() {
           {waiting} need{waiting === 1 ? 's' : ''} you
         </span>
         <span className="text-muted-foreground">{running} running</span>
+        {capacity ? (
+          <Link
+            to="/workLimits"
+            className={cn(
+              'hover:underline',
+              capacity.limit !== null && capacity.working >= capacity.limit
+                ? 'text-primary'
+                : 'text-muted-foreground',
+            )}
+            title="Sessions working now, and how many may at once. Open the limits."
+          >
+            {capacity.working}
+            {capacity.limit === null ? '' : ` of ${capacity.limit}`} session
+            {capacity.limit === null && capacity.working === 1 ? '' : 's'} working
+            {queuedForRoom > 0 ? ` · ${queuedForRoom} waiting for room` : ''}
+          </Link>
+        ) : null}
         <span className="ml-auto flex gap-4 text-muted-foreground">
           <button
             type="button"
