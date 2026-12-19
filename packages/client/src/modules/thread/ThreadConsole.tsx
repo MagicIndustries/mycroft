@@ -1,6 +1,7 @@
 import { addTokens, NO_TOKENS, tokenLine } from '@app/shared/agentSession/tokenUse.js';
 import { nodeLoadLine } from '@app/shared/nodeLoad/nodeLoadView.js';
 import { backlogLine, placesFree } from '@app/shared/thread/capacityLines.js';
+import { isAtBottom } from './scrollFollow.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -1069,12 +1070,37 @@ function Pane({
   // the pane is open, so lines arriving now are still below the marker.
   const [seenAt] = useState(() => readSeen(threadId));
   const first = useRef(true);
+  // Whether the operator is at the bottom of what was said. It is read from
+  // where they have scrolled to, so it is known before new lines arrive.
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  // Lines that arrived while they were reading further up.
+  const [below, setBelow] = useState(0);
+  const had = useRef(0);
+  const onScroll = () => {
+    const box = scroller.current;
+    if (!box) return;
+    atBottom.current = isAtBottom(box.scrollHeight, box.scrollTop, box.clientHeight);
+    if (atBottom.current) setBelow(0);
+  };
+  const toEnd = () => {
+    end.current?.scrollIntoView({ block: 'end' });
+    atBottom.current = true;
+    setBelow(0);
+  };
   useEffect(() => {
     if (count === 0) return;
-    // The first time, start at the first line not yet seen; after that, follow
-    // the newest line.
-    if (first.current && marker.current) marker.current.scrollIntoView({ block: 'start' });
-    else end.current?.scrollIntoView({ block: 'end' });
+    const arrived = count - had.current;
+    had.current = count;
+    // The first time, start at the first line not yet seen. After that the
+    // newest line is followed only while the operator is already at the
+    // bottom: scrolled up to read something, the window never moves under
+    // them, and the lines that arrived are counted instead.
+    if (first.current) {
+      if (marker.current) marker.current.scrollIntoView({ block: 'start' });
+      else end.current?.scrollIntoView({ block: 'end' });
+    } else if (atBottom.current) end.current?.scrollIntoView({ block: 'end' });
+    else if (arrived > 0) setBelow((n) => n + arrived);
     first.current = false;
     writeSeen(threadId);
   }, [count, threadId]);
@@ -1181,7 +1207,7 @@ function Pane({
           </p>
         ) : null}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
         {threadId === null && view === 'map' ? (
           <div className="pt-3">
             <ThreadMap />
@@ -1243,6 +1269,16 @@ function Pane({
         )}
         <div ref={end} />
       </div>
+      {below > 0 ? (
+        <button
+          type="button"
+          onClick={toEnd}
+          className="border-t bg-card px-4 py-1 text-left text-xs text-primary hover:underline"
+          title="You are reading further up, so the window has stayed where it is. This goes to the newest line."
+        >
+          ↓ {below} new {below === 1 ? 'line' : 'lines'} below
+        </button>
+      ) : null}
       {thread ? <WorkingBlock thread={thread} /> : null}
       {thread && endedAt && thread.state !== 'running' ? (
         <p role="status" className="border-t border-success/40 bg-card px-4 py-1.5 text-xs">
