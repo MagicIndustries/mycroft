@@ -19,6 +19,8 @@ export const ThreadSchemaBase = z.object({
   model: z.string().nullable(),
   owner: z.enum(THREAD_OWNER).default('operator'),
   pinOrder: z.number().int().nullable(),
+  stoppedAt: z.coerce.date().nullable(),
+  seenAt: z.coerce.date().nullable(),
   origin: z.enum(THREAD_ORIGIN).nullable(),
   origin_session_id: z.number().int().nullable(),
   purpose: z.enum(THREAD_PURPOSE).nullable(),

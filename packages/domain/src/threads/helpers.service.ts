@@ -57,6 +57,8 @@ export const helpersService = {
         purpose: helperPurpose(type),
         kind: 'helper',
         helperKey: key,
+        stoppedAt: null,
+        seenAt: null,
       },
       await systemActor(),
     );

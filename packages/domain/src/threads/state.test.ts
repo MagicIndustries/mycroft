@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { STALE_AFTER_MS, firstTitle, matchByName, sessionName, threadState } from './state.js';
+import {
+  STALE_AFTER_MS,
+  finishedUnseen,
+  firstTitle,
+  matchByName,
+  sessionName,
+  threadState,
+} from './state.js';
 
 const now = new Date('2026-12-14T10:00:00Z');
 const facts = {
@@ -62,5 +69,31 @@ describe('names', () => {
     );
     expect(sessionName(12, 'News in the app!', 0)).toBe('t12-news-in-the-app');
     expect(sessionName(12, 'News in the app!', 1)).toBe('t12-news-in-the-app-2');
+  });
+});
+
+describe('finishedUnseen', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 19, 10, minute));
+  const thread = (over: Partial<Parameters<typeof finishedUnseen>[0]> = {}) => ({
+    state: 'idle' as const,
+    owner: 'operator',
+    kind: 'work',
+    stoppedAt: at(5),
+    seenAt: at(1),
+    ...over,
+  });
+  it('marks a thread that stopped after it was last looked at, or was never looked at', () => {
+    expect(finishedUnseen(thread())).toBe(true);
+    expect(finishedUnseen(thread({ seenAt: null }))).toBe(true);
+    expect(finishedUnseen(thread({ state: 'needs_you' }))).toBe(true);
+  });
+  it('does not mark one looked at since it stopped, or that has never stopped', () => {
+    expect(finishedUnseen(thread({ seenAt: at(6) }))).toBe(false);
+    expect(finishedUnseen(thread({ stoppedAt: null, seenAt: null }))).toBe(false);
+  });
+  it("does not mark one at work again, a helper, or one of Mycroft's own", () => {
+    expect(finishedUnseen(thread({ state: 'running' }))).toBe(false);
+    expect(finishedUnseen(thread({ kind: 'helper' }))).toBe(false);
+    expect(finishedUnseen(thread({ owner: 'mycroft' }))).toBe(false);
   });
 });

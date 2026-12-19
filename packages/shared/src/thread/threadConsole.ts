@@ -119,6 +119,8 @@ export const ThreadCardSchema = ThreadSchema.extend({
   originSession: z.string().nullable(),
   /** Merge conflicts it is or was on either side of, newest first. */
   conflicts: z.array(ConflictViewSchema),
+  /** Its work stopped and the operator has not looked at it since. */
+  unseen: z.boolean(),
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 
@@ -201,6 +203,11 @@ export type ThreadSuggested = z.infer<typeof ThreadSuggestedSchema>;
 /** The pinned threads, in the order they are to be listed. */
 export const ThreadArrangeSchema = z.object({ pinned: z.array(z.number().int()) });
 export type ThreadArrange = z.infer<typeof ThreadArrangeSchema>;
+
+/** The threads the operator has just looked at. */
+export const ThreadSeenSchema = z.object({ ids: z.array(z.number().int()) });
+/** How many of them had stopped since they were last looked at. */
+export const ThreadSeenResultSchema = z.object({ seen: z.number().int() });
 
 export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
 

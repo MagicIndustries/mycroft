@@ -41,6 +41,26 @@ export function threadState(facts: StateFacts, now: Date): ThreadState {
   return 'idle';
 }
 
+/**
+ * Whether a thread's work stopped and the operator has not looked at it since.
+ * Only the operator's own work threads are marked: Mycroft's own threads and
+ * helpers start and stop all the time. One that is at work again is not marked
+ * until it next stops.
+ */
+export function finishedUnseen(thread: {
+  state: ThreadState;
+  owner: string;
+  kind: string;
+  stoppedAt: Date | null;
+  seenAt: Date | null;
+}): boolean {
+  if (thread.owner !== 'operator' || thread.kind !== 'work') return false;
+  if (thread.state !== 'idle' && thread.state !== 'needs_you' && thread.state !== 'done')
+    return false;
+  if (thread.stoppedAt === null) return false;
+  return thread.seenAt === null || thread.stoppedAt.getTime() > thread.seenAt.getTime();
+}
+
 // A title until the titling model answers, and for good if it does not: the
 // opening words of what was typed. The lengths are a display choice (a title
 // has to fit one line of the thread list), not a measured figure.

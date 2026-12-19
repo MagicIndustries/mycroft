@@ -86,6 +86,11 @@ export const threadRouter = defineRouter(threadContract, {
     if (!actor.can(caps.say)) throw new Forbidden();
     return { status: 200, body: await controller.arrange(body.pinned, actor) };
   },
+  seen: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    return { status: 200, body: await controller.seen(body.ids, actor) };
+  },
   tree: async ({ request }) => {
     const actor = actorOf(request);
     if (!actor.can(caps.read)) throw new Forbidden();

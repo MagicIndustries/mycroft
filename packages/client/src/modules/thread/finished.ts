@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // Telling the operator that a thread's work has stopped. A long turn used to
 // end with nothing but its text arriving, so it was easy to miss while looking
@@ -6,9 +6,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 //
 // A thread has finished when it was running and now is not: it is idle, it
 // needs the operator, or it is done. (Running to waiting is not an end: it is
-// waiting on another thread or for room.) The console learns this by comparing
-// one reading of the threads with the next, so a turn that ends while the page
-// is closed is not caught; the server keeps no record of what has been seen.
+// waiting on another thread or for room.)
+//
+// The mark in the list comes from the server, which records when a thread's
+// work stopped and when the operator last looked at it (`unseen` on its card),
+// so a turn that ends while the page is closed is still marked, and looking at
+// it on one device clears it on every other. What this page works out itself,
+// by comparing one reading of the threads with the next, is only the moment to
+// tell the desktop, and the time shown under an open thread's history.
 
 export interface Watched {
   id: number;
@@ -16,6 +21,9 @@ export interface Watched {
   title: string;
   kind?: string | null;
   owner?: string | null;
+  /** Its work stopped and the operator has not looked at it since. */
+  unseen?: boolean;
+  stoppedAt?: Date | string | null;
 }
 
 const ENDS = new Set(['idle', 'needs_you', 'done']);
@@ -29,24 +37,6 @@ export function turnsEnded(
 }
 
 const NOTIFY_KEY = 'mycroft.console.notify';
-const UNREAD_KEY = 'mycroft.console.finished';
-
-function readUnread(): Map<number, string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(UNREAD_KEY) ?? '{}') as Record<string, string>;
-    return new Map(Object.entries(raw).map(([id, at]) => [Number(id), at]));
-  } catch {
-    return new Map();
-  }
-}
-function writeUnread(unread: ReadonlyMap<number, string>): void {
-  try {
-    localStorage.setItem(UNREAD_KEY, JSON.stringify(Object.fromEntries(unread)));
-  } catch {
-    // The marks then last only until the page is reloaded.
-  }
-}
-
 const canNotify = () => typeof Notification !== 'undefined';
 const looking = () =>
   typeof document === 'undefined' ||
@@ -56,19 +46,20 @@ const looking = () =>
  * Watches the threads for work that has stopped.
  *  - `ended`: when each thread last stopped, until it runs again. A thread's
  *    pane says so under its history.
- *  - `unread`: the threads that stopped while the operator was not looking at
- *    them. They are marked in the list, and counted in the page's title, until
- *    the thread is opened with the window in front.
+ *  - `unread`: the threads whose work stopped and that the operator has not
+ *    looked at since, as the server has it. They are marked in the list, and
+ *    counted in the page's title, until the thread is opened with the window
+ *    in front: `onSeen` is then called with them, to tell the server.
  *  - `notify`: whether the desktop is told too, which the operator turns on.
  */
 export function useFinished(
   threads: readonly Watched[],
   open: readonly number[],
   onOpen: (id: number) => void,
+  onSeen: (ids: number[]) => void = () => {},
 ) {
   const before = useRef<Map<number, string> | null>(null);
   const [ended, setEnded] = useState<Map<number, Date>>(() => new Map());
-  const [unread, setUnread] = useState<Map<number, string>>(readUnread);
   const [notify, setNotifyState] = useState<boolean>(() => {
     try {
       return (
@@ -84,6 +75,24 @@ export function useFinished(
   openNow.current = open;
   const go = useRef(onOpen);
   go.current = onOpen;
+  const tell = useRef(onSeen);
+  tell.current = onSeen;
+  const unreadKey = threads
+    .filter((t) => t.unseen)
+    .map((t) => `${t.id}@${t.stoppedAt ? new Date(t.stoppedAt).toISOString() : ''}`)
+    .join(',');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the key says all that matters of the threads
+  const unread = useMemo(
+    () =>
+      new Map(
+        threads
+          .filter((t) => t.unseen)
+          .map((t) => [t.id, t.stoppedAt ? new Date(t.stoppedAt).toISOString() : '']),
+      ),
+    [unreadKey],
+  );
+  const unreadNow = useRef(unread);
+  unreadNow.current = unread;
 
   useEffect(() => {
     const was = before.current;
@@ -104,13 +113,6 @@ export function useFinished(
       return next;
     });
     const missed = stopped.filter((t) => !(looking() && openNow.current.includes(t.id)));
-    setUnread((map) => {
-      const next = new Map(map);
-      for (const id of running) next.delete(id);
-      for (const t of missed) next.set(t.id, at.toISOString());
-      writeUnread(next);
-      return next;
-    });
     if (notify && canNotify() && Notification.permission === 'granted')
       for (const t of missed) {
         const note = new Notification(t.title, {
@@ -128,16 +130,11 @@ export function useFinished(
   // Opening a thread with the window in front is having seen that it stopped.
   const see = useCallback(() => {
     if (!looking()) return;
-    setUnread((map) => {
-      if (!openNow.current.some((id) => map.has(id))) return map;
-      const next = new Map(map);
-      for (const id of openNow.current) next.delete(id);
-      writeUnread(next);
-      return next;
-    });
+    const seen = openNow.current.filter((id) => unreadNow.current.has(id));
+    if (seen.length > 0) tell.current(seen);
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: run again whenever which threads are open changes
-  useEffect(see, [see, open.join(',')]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run again whenever which threads are open, or which are marked, changes
+  useEffect(see, [see, open.join(','), unreadKey]);
   useEffect(() => {
     window.addEventListener('focus', see);
     document.addEventListener('visibilitychange', see);
