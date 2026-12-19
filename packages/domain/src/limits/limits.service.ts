@@ -8,6 +8,8 @@ import { threadService } from '../thread/thread.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import { loadService } from '../node/load.service.js';
 import { nodeService } from '../node/node.service.js';
+import { recommendNodeLimits } from '../node/recommend.js';
+import { settingService } from '../setting/setting.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import { type InForce, inForce, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
 
@@ -45,16 +47,42 @@ async function systemActor(): Promise<Actor> {
   return system;
 }
 
-// The starting limits are made once, the first time limits are looked at.
-// After that they are the operator's: one that was retired or deleted is not
-// made again, because the check is only whether any was ever made.
+// The starting limits are made once each, the first time limits are looked at
+// after their kind exists. After that they are the operator's: one that was
+// retired or deleted is not made again, because which kinds have been seeded
+// is itself kept (an app-wide setting), not worked out from the rows left.
+const SEEDED_KEY = 'limits.seededKinds';
+const FIRST_KINDS = STARTING_LIMITS.map((limit) => limit.kind);
 let started: Promise<void> | null = null;
 function ensureStarting(): Promise<void> {
   started ??= (async () => {
-    if ((await workLimitService.everSeeded()) > 0) return;
     const actor = await systemActor();
-    for (const limit of STARTING_LIMITS)
+    const kept = (await settingService.forUser())[SEEDED_KEY];
+    // Before the list was kept, the first four were seeded together or not at all.
+    const seeded: string[] = Array.isArray(kept)
+      ? kept.filter((kind): kind is string => typeof kind === 'string')
+      : (await workLimitService.everSeeded()) > 0
+        ? [...FIRST_KINDS]
+        : [];
+    // The limits on this node are recommended from the node itself.
+    const here = await nodeService.here(actor);
+    const read = await loadService.read(actor);
+    const wanted = [
+      ...STARTING_LIMITS,
+      ...recommendNodeLimits({
+        name: here.name,
+        cores: read.cores,
+        memoryTotalMb: read.memoryTotalMb,
+      }),
+    ].filter((limit) => !seeded.includes(limit.kind));
+    if (wanted.length === 0 && Array.isArray(kept)) return;
+    for (const limit of wanted)
       await workLimitService.create({ ...limit, status: 'active', source: 'seed' }, actor);
+    await settingService.setApp(
+      SEEDED_KEY,
+      [...new Set([...seeded, ...wanted.map((limit) => limit.kind)])],
+      actor,
+    );
   })();
   started.catch(() => {
     started = null;
