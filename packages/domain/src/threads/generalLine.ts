@@ -69,7 +69,7 @@ export const instructions = [
   'Answer with the structured output only.',
 ].join('\n');
 
-const SCHEMA = {
+export const SCHEMA = {
   type: 'object',
   properties: {
     kind: { type: 'string', enum: ['work', 'note', 'question', 'console'] },

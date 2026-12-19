@@ -12,6 +12,7 @@ import { instructionPartContract } from '@app/shared/instructionPart/instruction
 import { mergeConflictContract } from '@app/shared/mergeConflict/mergeConflict.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
 import { modelPreferenceContract } from '@app/shared/modelPreference/modelPreference.contract.js';
+import { modelTrialContract } from '@app/shared/modelTrial/modelTrial.contract.js';
 import { orchestratorActionContract } from '@app/shared/orchestratorAction/orchestratorAction.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
@@ -54,6 +55,7 @@ export const modulesContract = {
   mergeConflicts: mergeConflictContract,
   modelOptions: modelOptionContract,
   modelPreferences: modelPreferenceContract,
+  modelTrials: modelTrialContract,
   orchestratorActions: orchestratorActionContract,
   organisations: organisationContract,
   parkedItems: parkedItemContract,
