@@ -113,6 +113,8 @@ export const HandoverFactsSchema = z.object({
   lastAsk: z.string().nullable(),
   lastSaid: z.string().nullable(),
   branch: z.string().nullable(),
+  /** The repo's page on the web, from its remote; absent in a handover made before this was kept. */
+  repoUrl: z.string().nullable().optional(),
   commits: z.array(z.string()),
   uncommitted: z.number().int().nullable(),
 });

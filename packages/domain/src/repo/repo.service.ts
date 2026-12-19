@@ -1,3 +1,4 @@
+import { repoRepository as repo } from './repo.repository.js';
 import { repoServiceBase as base } from './repo.service.base.js';
 
 // Owned forever — hodor never touches this file. Domain-specific work lives
@@ -6,4 +7,5 @@ import { repoServiceBase as base } from './repo.service.base.js';
 export const repoService = {
   ...base,
   // -- custom domain methods below --
+  findAll: () => repo.findAll(),
 };

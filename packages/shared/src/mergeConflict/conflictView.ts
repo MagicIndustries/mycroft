@@ -20,6 +20,8 @@ export const ConflictViewSchema = z.object({
   project_id: z.number().int().nullable(),
   project: z.string().nullable(),
   repo: z.string(),
+  /** The repo's page on the web, for links to its branches and commits; null when its remote is not known. */
+  repoUrl: z.string().nullable(),
   branch: z.string(),
   against: z.enum(MERGE_CONFLICT_AGAINST),
   files: z.array(z.string()),
