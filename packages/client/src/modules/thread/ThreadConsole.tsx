@@ -9,6 +9,7 @@ import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
 import { useFinished } from './finished.js';
+import { ThreadMap } from './ThreadMap.js';
 import { noteTyped, readTyped } from './typed.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
@@ -236,6 +237,25 @@ const HELP: [string, string][] = [
   ['Shift Enter', 'a new line in the prompt'],
 ];
 
+/**
+ * Whose a thread is, where it is not the operator's own: one of Mycroft's, or
+ * one an agent started (a split a session asked for, or a helper). The
+ * operator's own threads carry no mark.
+ */
+export function whoseMark(
+  thread: ThreadCard,
+): { shape: string; tone: string; says: string } | null {
+  if (thread.owner === 'mycroft')
+    return { shape: '◆', tone: 'text-primary', says: "one of Mycroft's own threads" };
+  if (thread.kind === 'helper' || thread.origin === 'agent')
+    return {
+      shape: '▪',
+      tone: 'text-primary',
+      says: thread.originSession ? `started by ${thread.originSession}` : 'started by an agent',
+    };
+  return null;
+}
+
 function Rail({
   threads,
   selection,
@@ -253,7 +273,6 @@ function Rail({
   now: Date;
   onPick: (id: number, add: boolean) => void;
 }) {
-  let last: ListGroup | null = null;
   const pinned = threads
     .filter((r) => r.group === 'pinned' && r.depth === 0)
     .map((r) => r.thread.id);
@@ -278,10 +297,28 @@ function Rail({
             drop(to);
           },
         };
+  // The list as cards: one for each heading, with what is pressing inside it.
+  const cards: {
+    group: ListGroup;
+    label: string;
+    rows: ListedThread[];
+    needs: number;
+    running: number;
+  }[] = [];
+  for (const row of threads) {
+    let card = cards[cards.length - 1];
+    if (!card || card.group !== row.group) {
+      card = { group: row.group, label: row.label, rows: [], needs: 0, running: 0 };
+      cards.push(card);
+    }
+    card.rows.push(row);
+    if (row.thread.state === 'needs_you') card.needs += 1;
+    if (row.thread.state === 'running') card.running += 1;
+  }
   return (
     <nav
       aria-label="Threads"
-      className="hidden w-72 shrink-0 overflow-y-auto border-r bg-card md:block"
+      className="hidden w-80 shrink-0 overflow-y-auto border-r bg-card pb-2 md:block"
     >
       {threads.length === 0 ? (
         <p className="p-3 text-xs text-muted-foreground">
@@ -299,135 +336,187 @@ function Rail({
           Drop here to pin it, or on a pinned thread to put it before that one.
         </p>
       ) : null}
-      <ul>
-        {threads.map(({ thread, depth, group, label }) => {
-          const heading = group !== last;
-          last = group;
-          const isPinned = group === 'pinned';
-          // A thread listed under another moves with it, so only the top of a tree is dragged.
-          const movable = onArrange !== undefined && depth === 0;
-          const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
-          const picked = selection.includes(thread.id);
-          const busy = thread.workers.filter((w) => w.state === 'working');
-          return (
-            <li
-              key={thread.id}
-              className="group/row relative"
-              {...(depth === 0
-                ? target(thread.id, isPinned ? { pin: true, before: thread.id } : { pin: false })
-                : {})}
-            >
-              {heading ? (
-                <p className="px-3 pb-1 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">
-                  {label}
-                </p>
-              ) : null}
-              {movable ? (
-                <button
-                  type="button"
-                  title={isPinned ? 'Unpin (or type /unpin)' : 'Pin to the top (or type /pin)'}
-                  onClick={() =>
-                    onArrange(
-                      arrangePins(
-                        pinned,
+      {cards.map((card) => (
+        <section
+          key={card.group}
+          aria-label={card.label}
+          className={cn(
+            'mx-2 mt-2 overflow-hidden rounded-md border bg-background/40',
+            card.needs > 0 ? 'border-warning/60' : 'border-border',
+          )}
+        >
+          <header className="flex items-baseline gap-2 border-b px-2.5 py-1.5">
+            <h3 className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-foreground/90">
+              {card.label}
+            </h3>
+            {card.needs > 0 ? (
+              <span className="shrink-0 text-[11px] font-semibold text-warning">
+                <span aria-hidden="true">!</span> {card.needs} need{card.needs === 1 ? 's' : ''} you
+              </span>
+            ) : null}
+            {card.running > 0 ? (
+              <span className="shrink-0 text-[11px] text-success">
+                <span aria-hidden="true">●</span> {card.running}
+                <span className="sr-only"> running</span>
+              </span>
+            ) : null}
+            <span className="shrink-0 text-[11px] text-muted-foreground">{card.rows.length}</span>
+          </header>
+          <ul>
+            {card.rows.map(({ thread, depth, group }) => {
+              const isPinned = group === 'pinned';
+              // A thread listed under another moves with it, so only the top of a tree is dragged.
+              const movable = onArrange !== undefined && depth === 0;
+              const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
+              const picked = selection.includes(thread.id);
+              const busy = thread.workers.filter((w) => w.state === 'working');
+              const needs = thread.state === 'needs_you';
+              const whose = whoseMark(thread);
+              // What it is doing or waiting for, when there is anything to say.
+              const activity =
+                thread.blocked ??
+                thread.needs[0]?.reason ??
+                (thread.nudge?.source === 'session'
+                  ? `suggests a new thread: ${thread.nudge.title}`
+                  : null) ??
+                (busy[0]?.command ? `› ${busy[0].command}` : null) ??
+                busy[0]?.line ??
+                (thread.kind === 'helper' && thread.summary ? thread.summary : null);
+              // Under a project's card the project is already said.
+              const filed = group.startsWith('project:')
+                ? null
+                : (thread.headline ?? thread.project);
+              return (
+                <li
+                  key={thread.id}
+                  className="group/row relative border-b border-border/50 last:border-b-0"
+                  {...(depth === 0
+                    ? target(
                         thread.id,
-                        isPinned ? { pin: false } : { pin: true, before: null },
-                      ),
-                    )
-                  }
-                  className="absolute bottom-1 right-1 z-10 rounded bg-card px-1.5 text-[11px] text-muted-foreground opacity-0 hover:text-primary focus:opacity-100 group-hover/row:opacity-100"
+                        isPinned ? { pin: true, before: thread.id } : { pin: false },
+                      )
+                    : {})}
                 >
-                  {isPinned ? 'unpin' : 'pin'}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                draggable={movable}
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', String(thread.id));
-                  setDragged(thread.id);
-                }}
-                onDragEnd={() => {
-                  setDragged(null);
-                  setOver(null);
-                }}
-                aria-current={picked}
-                onClick={(event) => onPick(thread.id, event.metaKey || event.ctrlKey)}
-                className={cn(
-                  'block w-full border-l-2 px-3 py-1.5 text-left hover:bg-accent/50',
-                  picked ? 'border-primary bg-accent' : 'border-transparent',
-                  over === thread.id && dragged !== thread.id ? 'border-t border-t-primary' : '',
-                )}
-                style={depth > 0 ? { paddingLeft: `${0.75 + Math.min(depth, 4)}rem` } : undefined}
-              >
-                {depth === 0 && thread.headline && !group.startsWith('project:') ? (
-                  <span className="block truncate pl-5 text-[11px] uppercase tracking-wide text-primary/80">
-                    {thread.headline}
-                  </span>
-                ) : null}
-                <span className="flex items-baseline gap-2">
-                  {mark ? (
-                    <span className={mark.tone} title={mark.says}>
-                      <span aria-hidden="true">{mark.shape}</span>
-                      <span className="sr-only">{mark.says}</span>
-                    </span>
-                  ) : null}
-                  {finished.has(thread.id) ? (
-                    <span
-                      className="text-success"
-                      title="Its work stopped while you were elsewhere"
+                  {movable ? (
+                    <button
+                      type="button"
+                      title={isPinned ? 'Unpin (or type /unpin)' : 'Pin to the top (or type /pin)'}
+                      onClick={() =>
+                        onArrange(
+                          arrangePins(
+                            pinned,
+                            thread.id,
+                            isPinned ? { pin: false } : { pin: true, before: null },
+                          ),
+                        )
+                      }
+                      className="absolute bottom-1 right-1 z-10 rounded bg-card px-1.5 text-[11px] text-muted-foreground opacity-0 hover:text-primary focus:opacity-100 group-hover/row:opacity-100"
                     >
-                      <span aria-hidden="true">✓</span>
-                      <span className="sr-only">finished, not yet looked at</span>
-                    </span>
+                      {isPinned ? 'unpin' : 'pin'}
+                    </button>
                   ) : null}
-                  <span aria-hidden="true" className={GLYPH[thread.state].tone}>
-                    {GLYPH[thread.state].shape}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">
-                    {thread.owner === 'mycroft' ? (
-                      <span className="mr-1 text-primary" title="One of Mycroft's own threads">
-                        ◆
+                  <button
+                    type="button"
+                    draggable={movable}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', String(thread.id));
+                      setDragged(thread.id);
+                    }}
+                    onDragEnd={() => {
+                      setDragged(null);
+                      setOver(null);
+                    }}
+                    aria-current={picked}
+                    onClick={(event) => onPick(thread.id, event.metaKey || event.ctrlKey)}
+                    className={cn(
+                      'block w-full border-l-2 px-2.5 py-1.5 text-left hover:bg-accent/50',
+                      picked
+                        ? 'border-primary bg-accent'
+                        : needs
+                          ? 'border-warning bg-warning/10'
+                          : 'border-transparent',
+                      over === thread.id && dragged !== thread.id
+                        ? 'border-t border-t-primary'
+                        : '',
+                    )}
+                    style={
+                      depth > 0
+                        ? { paddingLeft: `${0.625 + Math.min(depth, 4) * 0.875}rem` }
+                        : undefined
+                    }
+                  >
+                    <span className="flex items-baseline gap-1.5">
+                      {mark ? (
+                        <span className={mark.tone} title={mark.says}>
+                          <span aria-hidden="true">{mark.shape}</span>
+                          <span className="sr-only">{mark.says}</span>
+                        </span>
+                      ) : null}
+                      {finished.has(thread.id) ? (
+                        <span
+                          className="text-success"
+                          title="Its work stopped while you were elsewhere"
+                        >
+                          <span aria-hidden="true">✓</span>
+                          <span className="sr-only">finished, not yet looked at</span>
+                        </span>
+                      ) : null}
+                      <span
+                        className={cn('shrink-0', GLYPH[thread.state].tone)}
+                        title={STATE_LABEL[thread.state]}
+                      >
+                        <span aria-hidden="true">{GLYPH[thread.state].shape}</span>
+                        <span className="sr-only">{STATE_LABEL[thread.state]}</span>
                       </span>
-                    ) : null}
-                    {thread.title}
-                  </span>
-                  <PurposeMark purpose={thread.purpose} word={false} className="text-[11px]" />
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {elapsed(thread.activeAt, now)}
-                  </span>
-                </span>
-                <span className="block truncate pl-5 text-[11px] text-muted-foreground">
-                  {thread.blocked ??
-                    thread.needs[0]?.reason ??
-                    (thread.nudge?.source === 'session'
-                      ? `suggests a new thread: ${thread.nudge.title}`
-                      : null) ??
-                    busy[0]?.line ??
-                    (thread.kind === 'helper'
-                      ? `helper${thread.originSession ? ` of ${thread.originSession}` : ''}${thread.summary ? ` · ${thread.summary}` : ''}`
-                      : null) ??
-                    thread.project ??
-                    (thread.owner === 'mycroft' ? 'what Mycroft did by itself' : 'no project yet')}
-                  {busy.length > 1 ? ` (+${busy.length - 1})` : ''}
-                  {thread.queued > 0 ? ` · ${thread.queued} queued` : ''}
-                </span>
-                {runsOn(thread) ? (
-                  <span className="block truncate pl-5 text-[11px] text-muted-foreground/80">
-                    {runsOn(thread)}
-                  </span>
-                ) : null}
-                {busy[0]?.command ? (
-                  <span className="block truncate pl-5 text-[11px] text-success">
-                    › {busy[0].command}
-                  </span>
-                ) : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+                      {whose ? (
+                        <span className={cn('shrink-0', whose.tone)} title={whose.says}>
+                          <span aria-hidden="true">{whose.shape}</span>
+                          <span className="sr-only">{whose.says}</span>
+                        </span>
+                      ) : null}
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate',
+                          depth === 0 ? 'font-medium' : '',
+                          thread.state === 'done' ? 'text-muted-foreground' : '',
+                        )}
+                      >
+                        {thread.title}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 flex items-baseline gap-1.5 pl-4 text-[11px] text-muted-foreground">
+                      <PurposeMark purpose={thread.purpose} className="shrink-0" />
+                      {needs ? (
+                        <span className="shrink-0 font-semibold text-warning">needs you</span>
+                      ) : null}
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate',
+                          needs ? 'text-foreground/80' : busy[0]?.command ? 'text-success' : '',
+                        )}
+                      >
+                        {activity ?? filed ?? ''}
+                        {busy.length > 1 ? ` (+${busy.length - 1})` : ''}
+                      </span>
+                      {thread.queued > 0 ? (
+                        <span className="shrink-0">{thread.queued} queued</span>
+                      ) : null}
+                      <span className="shrink-0" title="Since it was last active">
+                        {elapsed(thread.activeAt, now)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <p className="px-3 py-2 text-[10px] leading-4 text-muted-foreground">
+        <span className="text-primary">◆</span> Mycroft's own ·{' '}
+        <span className="text-primary">▪</span> started by an agent · no mark: yours
+      </p>
     </nav>
   );
 }
@@ -451,6 +540,23 @@ function readTextMode(): TextMode {
 function writeTextMode(mode: TextMode): void {
   try {
     localStorage.setItem(TEXT_MODE_KEY, mode);
+  } catch {
+    // The choice then lasts only until the page is reloaded.
+  }
+}
+
+type GeneralView = 'line' | 'map';
+const GENERAL_VIEW_KEY = 'mycroft.console.generalView';
+function readGeneralView(): GeneralView {
+  try {
+    return localStorage.getItem(GENERAL_VIEW_KEY) === 'map' ? 'map' : 'line';
+  } catch {
+    return 'line';
+  }
+}
+function writeGeneralView(view: GeneralView): void {
+  try {
+    localStorage.setItem(GENERAL_VIEW_KEY, view);
   } catch {
     // The choice then lasts only until the page is reloaded.
   }
@@ -669,6 +775,61 @@ function Fold({
  * from an alert or the needs-you strip: the block then draws the eye.
  */
 /**
+ * Who is doing what, at a glance, under a thread's title: what the work is,
+ * the model and the machine it runs on, what it is filed under, the repos it
+ * touches. Each is a labelled chip, so the eye finds the same fact in the same
+ * place in every thread.
+ */
+function HeaderFacts({ thread, now }: { thread: ThreadCard; now: Date }) {
+  const worker = thread.workers.find((w) => w.state !== 'ended') ?? thread.workers.at(-1);
+  const filed = thread.links.filter((l) => l.kind !== 'repo');
+  const repos = thread.links.filter((l) => l.kind === 'repo');
+  const whose = whoseMark(thread);
+  const fact = (label: string, value: React.ReactNode, title?: string) => (
+    <span
+      className="inline-flex max-w-full items-baseline gap-1 rounded border border-border/70 bg-card px-1.5 py-px"
+      title={title}
+    >
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="min-w-0 truncate text-foreground/90">{value}</span>
+    </span>
+  );
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+      {whose ? (
+        <span className={whose.tone} title={whose.says}>
+          <span aria-hidden="true">{whose.shape}</span>
+          <span className="sr-only">{whose.says}</span>
+        </span>
+      ) : null}
+      {thread.purpose ? fact('work', <PurposeMark purpose={thread.purpose} />) : null}
+      {fact(
+        'model',
+        worker
+          ? [worker.model, worker.effort].filter(Boolean).join(' · ') || 'not reported'
+          : (thread.model ?? 'not started'),
+        worker ? `The session ${worker.title}` : 'No session has been started for it yet',
+      )}
+      {worker?.node ? fact('node', worker.node) : null}
+      {fact(
+        'project',
+        filed.length > 0
+          ? filed.map((l) => l.name).join(', ')
+          : (thread.headline ?? thread.project ?? 'none yet'),
+      )}
+      {repos.length > 0
+        ? fact('repos', repos.map((l) => l.name).join(', '))
+        : thread.project && filed.length > 0
+          ? fact('repo', thread.project)
+          : null}
+      <span className="text-muted-foreground">
+        @{handle(thread.title)} · active {elapsed(thread.activeAt, now)} ago
+      </span>
+    </div>
+  );
+}
+
+/**
  * What is at work for the thread right now, pinned under its history: each
  * session that is working, what it runs on, and the tool call it is making.
  * It is there whenever work is going on, so a quiet history is never mistaken
@@ -839,6 +1000,8 @@ function Pane({
   }, [attend]);
 
   const thread = body?.thread ?? null;
+  // The general line can show the map of all the work in place of what was said.
+  const [view, setView] = useState<GeneralView>(readGeneralView);
   const lines = useMemo(() => {
     const items = body?.items ?? [];
     return drawn(
@@ -878,24 +1041,43 @@ function Pane({
             text: <span className="text-foreground">{mode}</span>
           </button>
           {thread ? (
-            <span className={cn('shrink-0 text-xs', GLYPH[thread.state].tone)}>
+            <span
+              className={cn(
+                'shrink-0 rounded border px-1.5 py-px text-xs font-semibold',
+                GLYPH[thread.state].tone,
+                thread.state === 'needs_you' ? 'border-warning bg-warning/10' : 'border-current/40',
+              )}
+            >
               <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
               {STATE_LABEL[thread.state]}
             </span>
           ) : null}
         </div>
-        <p className="truncate text-xs text-muted-foreground">
-          {thread?.purpose ? (
-            <>
-              <PurposeMark purpose={thread.purpose} /> ·{' '}
-            </>
-          ) : null}
-          {threadId === null
-            ? 'the general line'
-            : thread
-              ? `${[thread.headline, thread.project].filter(Boolean).join(' · ') || 'no project yet'} · @${handle(thread.title)} · active ${elapsed(thread.activeAt, now)} ago`
-              : ' '}
-        </p>
+        {threadId === null ? (
+          <p className="flex items-baseline gap-3 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">
+              {view === 'map'
+                ? 'every thread, its sessions and their sub-agents'
+                : 'the general line'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const next = view === 'map' ? 'line' : 'map';
+                setView(next);
+                writeGeneralView(next);
+              }}
+              title="What is shown here when no thread is selected: what you and Mycroft have said, or a map of all the work as cards"
+              className="shrink-0 hover:text-foreground"
+            >
+              view: <span className="text-foreground">{view}</span>
+            </button>
+          </p>
+        ) : thread ? (
+          <HeaderFacts thread={thread} now={now} />
+        ) : (
+          <p className="text-xs"> </p>
+        )}
         {thread?.parent_id != null && thread.relation ? (
           <p className="truncate text-xs">
             <span className={SPLIT_MARK[thread.relation].tone} aria-hidden="true">
@@ -916,7 +1098,11 @@ function Pane({
         ) : null}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-        {transcript.isPending ? (
+        {threadId === null && view === 'map' ? (
+          <div className="pt-3">
+            <ThreadMap />
+          </div>
+        ) : transcript.isPending ? (
           <p className="pt-3 text-xs text-muted-foreground">Loading…</p>
         ) : body === null ? (
           <p className="pt-3 text-xs text-muted-foreground">
@@ -994,10 +1180,12 @@ function Pane({
 function Context({
   thread,
   threads,
+  now,
   onPick,
 }: {
   thread: ThreadCard | null;
   threads: ThreadCard[];
+  now: Date;
   onPick: (id: number) => void;
 }) {
   // What the thread's work has produced, read from its history: the pull
@@ -1019,6 +1207,25 @@ function Context({
         )
       : [];
   const split = thread ? threads.filter((t) => t.parent_id === thread.id) : [];
+  // Everything under this thread, however deep, and of those (and itself)
+  // what is at work now: the breakdown the panel gives down to the command.
+  const under: ThreadCard[] = [];
+  if (thread) {
+    const seen = new Set<number>([thread.id]);
+    for (let frontier = [thread.id]; frontier.length > 0; ) {
+      const next = threads.filter(
+        (t) => t.parent_id != null && frontier.includes(t.parent_id) && !seen.has(t.id),
+      );
+      for (const t of next) seen.add(t.id);
+      under.push(...next);
+      frontier = next.map((t) => t.id);
+    }
+  }
+  const atWork = thread
+    ? [thread, ...under].filter(
+        (t) => t.state === 'running' || t.workers.some((w) => w.state === 'working'),
+      )
+    : [];
   const waitsOn = split.filter((t) => t.relation === 'blocking');
   const asides = split.filter((t) => t.relation !== 'blocking');
   const list = (label: string, tone: string, rows: ThreadCard[]) =>
@@ -1069,18 +1276,62 @@ function Context({
               <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
               {STATE_LABEL[thread.state]}
             </p>
-            {thread.workers
-              .filter((worker) => worker.state === 'working')
-              .map((worker) => (
-                <p key={worker.session_id} className="truncate">
-                  {worker.command ? (
-                    <span className="text-success">› {worker.command}</span>
-                  ) : (
-                    (worker.line ?? worker.title)
-                  )}
-                </p>
-              ))}
+            <p className="text-muted-foreground">active {elapsed(thread.activeAt, now)} ago</p>
           </div>
+          {atWork.length > 0 ? (
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-success">
+                At work · {atWork.length}
+              </p>
+              <ul className="space-y-1.5">
+                {atWork.map((t) => {
+                  const working = t.workers.filter((w) => w.state === 'working');
+                  return (
+                    <li key={t.id} className="rounded border border-success/30 px-1.5 py-1">
+                      <p className="flex items-baseline gap-1.5">
+                        <PurposeMark purpose={t.purpose} word={false} />
+                        {t.id === thread.id ? (
+                          <span className="min-w-0 flex-1 truncate font-medium">this thread</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onPick(t.id)}
+                            className="min-w-0 flex-1 truncate text-left font-medium underline"
+                          >
+                            {t.title}
+                          </button>
+                        )}
+                        <span className="shrink-0 text-muted-foreground">
+                          {elapsed(t.activeAt, now)}
+                        </span>
+                      </p>
+                      {working.length === 0 ? (
+                        <p className="text-muted-foreground">
+                          {t.kind === 'helper' ? 'a helper at work' : 'starting a session'}
+                        </p>
+                      ) : (
+                        working.map((w) => (
+                          <div key={w.session_id}>
+                            <p className="truncate text-muted-foreground">
+                              {[w.model, w.effort, w.node].filter(Boolean).join(' · ') || w.title}
+                            </p>
+                            <p className="truncate">
+                              {w.command ? (
+                                <span className="text-success">› {w.command}</span>
+                              ) : (
+                                <span className="text-muted-foreground">thinking</span>
+                              )}
+                            </p>
+                            {w.line ? <p className="line-clamp-2">{w.line}</p> : null}
+                          </div>
+                        ))
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
           {list(
             'Waits on',
             waitsOn.some((t) => t.state !== 'done') ? 'text-primary' : 'text-muted-foreground',
@@ -1723,7 +1974,7 @@ export function ThreadConsole() {
             ))
           )}
         </main>
-        <Context thread={focused} threads={threads} onPick={(id) => select([id])} />
+        <Context thread={focused} threads={threads} now={now} onPick={(id) => select([id])} />
       </div>
       <footer className="border-t bg-card">
         {nudge ? (
