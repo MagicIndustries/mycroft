@@ -49,6 +49,7 @@ import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 import { harnessNotice, promptKind } from './promptKind.js';
+import { awaitsFirstPrompt } from './firstPrompt.js';
 import { forThread } from '../ownCall/context.js';
 import { mycroftHome } from '../home.js';
 
@@ -310,6 +311,10 @@ async function take(session: Session, actor: Actor): Promise<string | null> {
   return text;
 }
 
+// Sessions Mycroft has started that have not yet taken their first prompt, by
+// title, with when they were started (see firstPrompt.ts).
+const unprompted = new Map<string, number>();
+
 // Sessions Mycroft is restarting right now, by row id. Stopping the old process
 // fires its SessionEnd, which must not end the session: the conversation
 // carries on under a new Claude Code id.
@@ -382,7 +387,22 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   // name whose old id Claude Code no longer lists is the same conversation in
   // a new process, so the row follows it: its history and its waiting mail
   // stay in one place, and a screen open on it keeps working.
-  const previous = (await agentSessionService.findLive()).find(
+  //
+  // A session Mycroft is restarting right now is known for certain: the new
+  // process is the one it just asked for. That holds even while Claude Code
+  // still lists the old process (it takes a moment to go), and for a session
+  // that had ended and is being started again from its conversation. Before
+  // this was checked first, both cases made a second record with no thread,
+  // and the thread lost sight of its own session (seen 2026-12-20).
+  let previous: Session | undefined;
+  for (const id of waking) {
+    const row = await agentSessionService.findById(id);
+    if (row && row.title === title) {
+      previous = row;
+      break;
+    }
+  }
+  previous ??= (await agentSessionService.findLive()).find(
     (s) => s.title === title && !agents.some((a) => a.sessionId === s.externalId),
   );
   if (previous) {
@@ -390,7 +410,14 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
     held.get(previous.id)?.({});
     const adopted = await agentSessionService.update(
       previous.id,
-      { externalId, launch, cwd: str(body['cwd']) ?? previous.cwd, lastSeenAt: new Date() },
+      {
+        externalId,
+        launch,
+        cwd: str(body['cwd']) ?? previous.cwd,
+        lastSeenAt: new Date(),
+        // One that had ended is live again; what it is doing follows from its next events.
+        ...(previous.state === 'ended' ? { state: 'idle' as const, asleep: false } : {}),
+      },
       actor,
     );
     return adopted ?? previous;
@@ -590,6 +617,8 @@ export const bridgeService = {
     }
 
     if (event === 'UserPromptSubmit') {
+      // It has taken a prompt: from here it can be restarted to deliver mail.
+      unprompted.delete(session.title);
       await agentSessionService.update(
         session.id,
         { ...seen, state: 'working', needs: 'nothing', needsNote: null },
@@ -893,7 +922,8 @@ export const bridgeService = {
         ...(permissionMode ? { permissionMode } : {}),
         ...(option ? { model: option.modelRef } : {}),
       });
-      if (!started.ok) pendingStarts.delete(title);
+      if (started.ok) unprompted.set(title, Date.now());
+      else pendingStarts.delete(title);
       void noteOwn({
         kind: 'start_session',
         thread_id: input.thread_id ?? null,
@@ -1108,6 +1138,9 @@ async function deliver(
     return 'woken';
   }
   if (target.state === 'working') return 'working';
+  // Just started and still to take its first prompt: the mail waits and is
+  // handed over with that prompt. Restarting it now would lose the prompt.
+  if (awaitsFirstPrompt(unprompted.get(target.title), Date.now())) return 'queued';
 
   // Idle. Only a background session can be restarted from outside; one a person
   // started in a terminal keeps its mail until that person's next prompt.
