@@ -24,6 +24,9 @@ import {
 import { PURPOSE_MEANS, readPurpose, repoRule } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { loadService } from '../node/load.service.js';
+import { ownCallService } from '../ownCall/ownCall.service.js';
+import { forThread } from '../ownCall/context.js';
+import { NO_TOKENS } from '@app/shared/agentSession/tokenUse.js';
 import { capacityLines } from '@app/shared/thread/capacityLines.js';
 import { limitsService } from '../limits/limits.service.js';
 import { webUrlOf } from '@app/shared/gitLinks.js';
@@ -161,6 +164,9 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     conflictsService.views(ids),
     projectLinksService.forThreads(ids),
   ]);
+  const ownUse = new Map(
+    (await ownCallService.useByThread(ids)).map(({ thread_id, ...use }) => [thread_id, use]),
+  );
   const machineName = new Map<number, string>();
   for (const id of new Set(sessions.flatMap((s) => (s.machine_id === null ? [] : [s.machine_id]))))
     machineName.set(id, (await machineService.findById(id))?.name ?? `machine ${id}`);
@@ -242,6 +248,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       ...row,
       project: row.project_id === null ? null : (projectName.get(row.project_id) ?? null),
       workers,
+      ownTokens: ownUse.get(row.id) ?? NO_TOKENS,
       needs,
       queued: typed.filter((e) => e.kind === 'later' && e.doneAt === null).length,
       blocked,
@@ -1542,11 +1549,13 @@ export const threadsService = {
           target.id,
           `Nothing has been asked in "${target.title}" to name it from.`,
         );
-      const answer = await titleThread({
-        text: prompts.map((e) => e.body).join('\n\n'),
-        projects: [],
-        latest: true,
-      });
+      const answer = await forThread(target.id, () =>
+        titleThread({
+          text: prompts.map((e) => e.body).join('\n\n'),
+          projects: [],
+          latest: true,
+        }),
+      );
       if (!answer.ok) return said('error', target.id, `Could not name it: ${answer.out}`);
       // Kept as the operator's own choice of name, since they asked for it.
       await threadService.update(target.id, { title: answer.title, titledByOperator: true }, actor);

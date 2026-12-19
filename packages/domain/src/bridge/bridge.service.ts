@@ -49,6 +49,7 @@ import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 import { harnessNotice, promptKind } from './promptKind.js';
+import { forThread } from '../ownCall/context.js';
 import { mycroftHome } from '../home.js';
 
 type Session = NonNullable<Awaited<ReturnType<typeof agentSessionService.findById>>>;
@@ -811,13 +812,16 @@ export const bridgeService = {
     let reason: string | null = null;
     let route_id: number | null = null;
     if (input.model === SESSION_MODEL_AUTO) {
-      const route = await routingService.suggest(
-        {
-          body: ask ?? input.body,
-          ...(project ? { project_id: project.id } : {}),
-          purpose: input.purpose ?? null,
-        },
-        actor,
+      // The router's own model call is counted against the thread it is for.
+      const route = await forThread(input.thread_id ?? null, () =>
+        routingService.suggest(
+          {
+            body: ask ?? input.body,
+            ...(project ? { project_id: project.id } : {}),
+            purpose: input.purpose ?? null,
+          },
+          actor,
+        ),
       );
       if (route && !('error' in route)) ({ model, reason, id: route_id } = route);
       // A thread's work is not held up by the router: it starts on Claude

@@ -15,6 +15,7 @@ export const OwnCallSchemaBase = z.object({
   tokensOutput: z.number().int(),
   costMicros: z.number().int().nullable(),
   error: z.string().nullable(),
+  thread_id: z.number().int().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

@@ -1,4 +1,5 @@
 import { noteOwn } from '../orchestrator/own.js';
+import { currentThread } from '../ownCall/context.js';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type {
   RouteRequest,
@@ -195,6 +196,7 @@ export const routingService = {
     );
     void noteOwn({
       kind: 'route_model',
+      thread_id: currentThread(),
       summary: chosen
         ? `Chose the model ${chosen.name} for a task${project ? ` in ${project.name}` : ''}: ${answer.ok ? answer.reason : ''}`
         : `Could not choose a model: ${answer.ok ? `unknown model ${answer.model}` : answer.out.slice(0, 300)}`,

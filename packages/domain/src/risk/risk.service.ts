@@ -18,6 +18,7 @@ import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { actionOf, ruleFor, STARTING_RULES, type Action } from './risk.js';
 import { analyzeRisk, reviewAction, suggestRule, type Surroundings } from './riskAnalyzer.js';
+import { forThread } from '../ownCall/context.js';
 
 // The gate in front of risky actions.
 //
@@ -105,15 +106,20 @@ async function surroundingsOf(session: AgentSession): Promise<Surroundings> {
 /** After the operator allowed something: propose a narrower exemption, when there is one. */
 async function learn(rule: RiskRule, session: AgentSession, allowed: string): Promise<void> {
   const past = await riskCheckService.findForRule(rule.id, PAST_SHOWN);
-  const suggestion = await suggestRule(
-    {
-      rule: { name: rule.name, pattern: rule.pattern, reason: rule.reason },
-      allowed,
-      past: past
-        .filter((c) => c.verdict === 'allowed' || c.verdict === 'denied')
-        .map((c) => ({ action: c.action, outcome: `${c.verdict} by ${c.decidedBy ?? 'nobody'}` })),
-    },
-    past.filter((c) => c.verdict === 'denied').map((c) => c.action),
+  const suggestion = await forThread(session.thread_id, () =>
+    suggestRule(
+      {
+        rule: { name: rule.name, pattern: rule.pattern, reason: rule.reason },
+        allowed,
+        past: past
+          .filter((c) => c.verdict === 'allowed' || c.verdict === 'denied')
+          .map((c) => ({
+            action: c.action,
+            outcome: `${c.verdict} by ${c.decidedBy ?? 'nobody'}`,
+          })),
+      },
+      past.filter((c) => c.verdict === 'denied').map((c) => c.action),
+    ),
   );
   if (!suggestion) return;
   const all = await riskRuleService.findAll();
@@ -241,12 +247,14 @@ async function check(
       );
       return { decision: 'pass' };
     }
-    const verdict = await analyzeRisk({
-      rule: { name: rule.name, reason: rule.reason },
-      tool: action.tool,
-      action: action.text,
-      around: await surroundingsOf(session),
-    });
+    const verdict = await forThread(session.thread_id, async () =>
+      analyzeRisk({
+        rule: { name: rule.name, reason: rule.reason },
+        tool: action.tool,
+        action: action.text,
+        around: await surroundingsOf(session),
+      }),
+    );
     if (!verdict.high) {
       await settle('allowed', 'analyzer', verdict.reason);
       return { decision: 'pass' };
@@ -261,14 +269,16 @@ async function check(
       session.thread_id === null
         ? []
         : await threadEntryService.findForThreads([session.thread_id]);
-    const review = await reviewAction({
-      rule: { name: rule.name, reason: rule.reason },
-      tool: action.tool,
-      action: action.text,
-      thread: thread?.title ?? null,
-      prompts: entries.filter((e) => e.kind === 'prompt').map((e) => e.body),
-      around: await surroundingsOf(session),
-    });
+    const review = await forThread(session.thread_id, async () =>
+      reviewAction({
+        rule: { name: rule.name, reason: rule.reason },
+        tool: action.tool,
+        action: action.text,
+        thread: thread?.title ?? null,
+        prompts: entries.filter((e) => e.kind === 'prompt').map((e) => e.body),
+        around: await surroundingsOf(session),
+      }),
+    );
     if (review.verdict === 'allow') {
       await settle('allowed', 'agent', review.reason);
       return { decision: 'pass' };

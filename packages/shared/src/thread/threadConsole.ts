@@ -93,6 +93,14 @@ export const ThreadCardSchema = ThreadSchema.extend({
   state: z.enum(THREAD_STATE),
   project: z.string().nullable(),
   workers: z.array(ThreadWorkerSchema),
+  /** Tokens used by the model calls Mycroft made for this thread itself: naming it, choosing its model, checking its actions. */
+  ownTokens: z.object({
+    input: z.number().int(),
+    cacheWrite: z.number().int(),
+    cacheRead: z.number().int(),
+    output: z.number().int(),
+    calls: z.number().int(),
+  }),
   /** What its sessions are waiting on the operator for. */
   needs: z.array(NeedItemSchema),
   /** Lines queued with /later and not yet sent on. */
