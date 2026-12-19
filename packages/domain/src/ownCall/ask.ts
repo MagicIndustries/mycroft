@@ -5,6 +5,7 @@ import { createSystemActor, type Actor } from '@hodor/core';
 import type { OwnCallJob } from '@app/shared/ownCall/ownCall.constants.js';
 import { authService } from '../auth/auth.service.js';
 import { NO_USE, readCall, type CallUse } from './callUse.js';
+import { currentThread } from './context.js';
 import { ownCallService } from './ownCall.service.js';
 
 // The one way Mycroft asks a Claude model something for itself: naming a
@@ -58,6 +59,7 @@ async function record(ask: Ask, ms: number, use: CallUse, error: string | null):
         tokensOutput: use.output,
         costMicros: use.costMicros,
         error,
+        thread_id: currentThread(),
       },
       await systemActor(),
     );

@@ -21,6 +21,7 @@ interface OwnCallRow {
   tokensOutput: number;
   costMicros: number | null;
   error: string | null;
+  thread_id: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +38,11 @@ const columns: Column<OwnCallRow>[] = [
     render: (r) => new Date(r.createdAt).toLocaleString(),
   },
   { key: 'job', header: 'Job' },
+  {
+    key: 'thread_id',
+    header: 'For thread',
+    render: (r) => (r.thread_id === null ? '' : `t${r.thread_id}`),
+  },
   { key: 'model', header: 'Model' },
   { key: 'ok', header: 'Worked', render: (r) => (r.ok ? 'yes' : `no: ${r.error ?? ''}`) },
   {

@@ -2,6 +2,7 @@ import { createSystemActor, type Actor } from '@hodor/core';
 import type { OrchestratorActionKind } from '@app/shared/orchestratorAction/orchestratorAction.constants.js';
 import { authService } from '../auth/auth.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
+import { forThread } from '../ownCall/context.js';
 import { threadService } from '../thread/thread.service.js';
 
 // Mycroft's own work, kept the way the operator's is: as threads. Each kind of
@@ -144,7 +145,8 @@ export async function own<T>(
   const began = Date.now();
   const { doing, ...rest } = action;
   try {
-    const result = await work();
+    // What the work calls can tell which thread it is for (see ownCall/context.ts).
+    const result = await forThread(rest.thread_id ?? null, work);
     const said = told(result);
     void noteOwn({
       ...rest,

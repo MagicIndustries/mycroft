@@ -1516,6 +1516,14 @@ function Context({
                 ? ` · ${tokenLine(thread.workers.map((w) => w.tokens).reduce(addTokens, NO_TOKENS))}`
                 : ''}
             </p>
+            {tokenLine(thread.ownTokens) ? (
+              <p
+                className="text-muted-foreground"
+                title="Model calls Mycroft made for this thread itself: naming it, choosing its model, looking at drafts, checking risky actions. Not counted in the sessions' figure."
+              >
+                Mycroft's own calls for it: {tokenLine(thread.ownTokens)}
+              </p>
+            ) : null}
             {thread.workers.length === 0 ? (
               <p className="text-muted-foreground">None yet.</p>
             ) : (
