@@ -16,6 +16,7 @@ import { machineCapabilities } from './machine/machine.capabilities.js';
 import { mergeConflictCapabilities } from './mergeConflict/mergeConflict.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { modelPreferenceCapabilities } from './modelPreference/modelPreference.capabilities.js';
+import { modelTrialCapabilities } from './modelTrial/modelTrial.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
@@ -66,6 +67,7 @@ export const capabilityGroups = [
   mergeConflictCapabilities.$group,
   modelOptionCapabilities.$group,
   modelPreferenceCapabilities.$group,
+  modelTrialCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,
   parkedItemCapabilities.$group,

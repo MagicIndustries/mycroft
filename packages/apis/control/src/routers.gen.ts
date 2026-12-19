@@ -17,6 +17,7 @@ import { machineRouter } from './routers/machine.router.js';
 import { mergeConflictRouter } from './routers/mergeConflict.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
 import { modelPreferenceRouter } from './routers/modelPreference.router.js';
+import { modelTrialRouter } from './routers/modelTrial.router.js';
 import { orchestratorActionRouter } from './routers/orchestratorAction.router.js';
 import { organisationRouter } from './routers/organisation.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
@@ -68,6 +69,7 @@ export const routers = [
   mergeConflictRouter,
   modelOptionRouter,
   modelPreferenceRouter,
+  modelTrialRouter,
   orchestratorActionRouter,
   organisationRouter,
   parkedItemRouter,
