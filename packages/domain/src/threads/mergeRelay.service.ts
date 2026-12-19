@@ -185,6 +185,7 @@ interface Seen {
   thread: ThreadRow;
   head: string;
   ahead: number;
+  behind: number;
   /** A merge of the branch into the default branch. */
   merged: { tree: string | null; files: string[] };
 }
@@ -216,7 +217,8 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
     const ahead = Number(await git(clone, 'rev-list', '--count', `${mainRef}..${row.branch}`));
     const merged =
       ahead > 0 ? await mergeCheck(clone, mainRef, row.branch) : { tree: mainTree, files: [] };
-    seen.push({ row, thread, head, ahead, merged });
+    const behind = Number(await git(clone, 'rev-list', '--count', `${row.branch}..${mainRef}`));
+    seen.push({ row, thread, head, ahead, behind, merged });
   }
 
   const landed = seen.filter((s) =>
@@ -224,6 +226,7 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       base: s.row.baseSha,
       head: s.head,
       ahead: s.ahead,
+      behind: s.behind,
       mergedTree: s.merged.tree,
       mainTree,
     }),

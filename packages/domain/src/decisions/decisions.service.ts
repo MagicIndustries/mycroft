@@ -290,18 +290,29 @@ export const decisionsService = {
     };
   },
 
+  /**
+   * The decisions that apply to work in the given places: a decision counts
+   * when it applies to any one of them. A conflict has two sides, and what was
+   * settled in either side's thread bears on it.
+   */
+  async applying(
+    places: { thread_id: number | null; project_id: number | null }[],
+  ): Promise<Awaited<ReturnType<typeof decisionService.findAll>>> {
+    const up = await parents();
+    const top = (project: number) => lineageOf(project, up).at(-1) ?? project;
+    const wheres = places.map((place) => ({ ...place, lineage: lineageOf(place.project_id, up) }));
+    return (await decisionService.findAll()).filter((row) =>
+      wheres.some((where) => applies(row, where, top)),
+    );
+  },
+
   /** The decisions that apply to a session's work, newest first. Null when nothing live answers to it. */
   async list(from: string): Promise<DecisionAnswer | null> {
     const session = await agentSessionService.resolveLive(from);
     if (!session) return null;
-    const up = await parents();
-    const top = (project: number) => lineageOf(project, up).at(-1) ?? project;
-    const where = {
-      thread_id: session.thread_id,
-      project_id: session.project_id,
-      lineage: lineageOf(session.project_id, up),
-    };
-    const rows = (await decisionService.findAll()).filter((row) => applies(row, where, top));
+    const rows = await decisionsService.applying([
+      { thread_id: session.thread_id, project_id: session.project_id },
+    ]);
     if (rows.length === 0) return { ok: true, text: 'No recorded decision applies to this work.' };
     return { ok: true, text: rows.map(decisionLine).join('\n\n') };
   },

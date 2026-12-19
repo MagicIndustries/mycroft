@@ -1041,10 +1041,14 @@ export const threadsService = {
     );
     // What the listed threads set off inside their sessions, each a thread of its own.
     const helpers = await threadService.findHelpersUnder([...recent, ...older].map((t) => t.id));
+    const general = await threadEntryService.findGeneral(RECENT);
     return {
       threads: await cards([...recent, ...older, ...helpers], actor),
-      opened: (await threadEntryService.findGeneral(RECENT)).flatMap((e) =>
+      opened: general.flatMap((e) =>
         e.thread_id === null ? [] : [{ entry_id: e.id, thread_id: e.thread_id }],
+      ),
+      answered: general.flatMap((e) =>
+        e.doneAt !== null && e.outcome ? [{ entry_id: e.id, outcome: e.outcome }] : [],
       ),
       capacity: await limitsService.capacity(),
       quotas: await quotaService.standing(),

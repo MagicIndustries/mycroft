@@ -130,6 +130,8 @@ export const ThreadsOverviewSchema = z.object({
   capacity: z.object({ working: z.number().int(), limit: z.number().int().nullable() }),
   /** Lines typed with no thread in focus that became threads: the line's id and the thread it opened. */
   opened: z.array(z.object({ entry_id: z.number().int(), thread_id: z.number().int() })),
+  /** Lines typed with no thread in focus that Mycroft has finished reading, and what came of each. */
+  answered: z.array(z.object({ entry_id: z.number().int(), outcome: z.string() })),
   /** Each account and how much of its limits is used, as last read. */
   quotas: z.array(AccountQuotaSchema),
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clashText, hasLanded, newClashes, parseMergeTree, readClashes } from './landing.js';
 
-const facts = { base: 'a', head: 'b', ahead: 1, mergedTree: 't2', mainTree: 't1' };
+const facts = { base: 'a', head: 'b', ahead: 1, behind: 1, mergedTree: 't2', mainTree: 't1' };
 
 describe('hasLanded', () => {
   it('is false for a branch nothing was committed to', () => {
@@ -12,6 +12,9 @@ describe('hasLanded', () => {
   });
   it('is true when merging it would change nothing (a squash)', () => {
     expect(hasLanded({ ...facts, mergedTree: 't1' })).toBe(true);
+  });
+  it('is false for a branch that took the default branch in and kept nothing of its own', () => {
+    expect(hasLanded({ ...facts, ahead: 2, behind: 0, mergedTree: 't1' })).toBe(false);
   });
   it('is false while its work is not there', () => {
     expect(hasLanded(facts)).toBe(false);

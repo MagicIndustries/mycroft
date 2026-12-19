@@ -3,6 +3,7 @@ import { mergeConflictService } from '../mergeConflict/mergeConflict.service.js'
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
+import { promptKind } from '../bridge/promptKind.js';
 import { clipLine, firstLine, gitFacts, needsFrom, type HandoverFacts } from './handover.js';
 
 // PLACEHOLDER, not measured: how far back in a session's log to look for the
@@ -28,7 +29,7 @@ export const handoverService = {
     const asked = events
       .filter((e) => PROMPT_EVENTS.has(e.type))
       .map((e) => (e.payload as { prompt?: unknown } | null)?.prompt)
-      .find((p): p is string => typeof p === 'string' && !p.startsWith('<mycroft-message'));
+      .find((p): p is string => typeof p === 'string' && promptKind(p) === 'typed');
     const facts: HandoverFacts = {
       lastAsk: asked ? clipLine(asked.trim()) : null,
       lastSaid: firstLine(input.reply),

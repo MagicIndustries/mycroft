@@ -48,6 +48,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
+import { harnessNotice, promptKind } from './promptKind.js';
 import { mycroftHome } from '../home.js';
 
 type Session = NonNullable<Awaited<ReturnType<typeof agentSessionService.findById>>>;
@@ -937,19 +938,17 @@ export const bridgeService = {
         items.push({ key: `e${event.id}`, at: event.createdAt, kind, text, peer: null });
       const prompt = str(payload['prompt']);
       const reply = str(payload['last_assistant_message']);
-      // A sub-agent's result is handed to its session as a prompt. It is the
-      // session's own work coming back, not something the operator typed.
-      if (event.type === 'hook.UserPromptSubmit' && prompt?.startsWith('<agent-message'))
+      // Everything that starts a turn arrives as a prompt; only what a person
+      // typed is shown as one. Bus mail is already in the list as the message.
+      const from = prompt ? promptKind(prompt) : null;
+      if (event.type === 'hook.UserPromptSubmit' && prompt && from === 'helper')
         item('lifecycle', 'A sub-agent handed its result back to the session');
-      // A prompt that is bus mail is already in the list as the message itself.
-      else if (
-        event.type === 'hook.UserPromptSubmit' &&
-        prompt &&
-        !prompt.startsWith('<mycroft-message')
-      )
+      else if (event.type === 'hook.UserPromptSubmit' && prompt && from === 'harness')
+        item('lifecycle', harnessNotice(prompt));
+      else if (event.type === 'hook.UserPromptSubmit' && prompt && from === 'typed')
         item('prompt', prompt);
       else if (event.type === 'hook.Stop' && reply) item('reply', reply);
-      else if (event.type === 'harness.prompt' && prompt && !prompt.startsWith('<mycroft-message'))
+      else if (event.type === 'harness.prompt' && prompt && from === 'typed')
         item('prompt', prompt);
       else if (event.type === 'harness.reply' && reply) item('reply', reply);
       else if (event.type === 'harness.tool')
