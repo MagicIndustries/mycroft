@@ -7,6 +7,7 @@ import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js
 import { PurposeMark } from './PurposeMark.js';
 import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
+import { Markdown, type TextMode } from '../../ui/Markdown.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
@@ -425,6 +426,22 @@ const BACKGROUND_NEXT: Record<BackgroundMode, BackgroundMode> = {
   shown: 'hidden',
   hidden: 'folded',
 };
+const TEXT_MODE_KEY = 'mycroft.console.textMode';
+function readTextMode(): TextMode {
+  try {
+    return localStorage.getItem(TEXT_MODE_KEY) === 'plain' ? 'plain' : 'markdown';
+  } catch {
+    return 'markdown';
+  }
+}
+function writeTextMode(mode: TextMode): void {
+  try {
+    localStorage.setItem(TEXT_MODE_KEY, mode);
+  } catch {
+    // The choice then lasts only until the page is reloaded.
+  }
+}
+
 function readBackground(): BackgroundMode {
   try {
     const value = localStorage.getItem(BACKGROUND_KEY);
@@ -465,10 +482,13 @@ function Line({
   item,
   general,
   web = null,
+  mode = 'markdown',
 }: {
   item: TranscriptItem;
   general: boolean;
   web?: string | null;
+  /** Whether prompts and replies are drawn as rendered markdown or as typed. */
+  mode?: TextMode;
 }) {
   const time = clock(item.at);
   if (item.voice === 'you') {
@@ -479,16 +499,16 @@ function Line({
         <span aria-hidden="true" className="text-primary">
           {mark}
         </span>
-        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-primary">
+        <div className="min-w-0 flex-1 text-primary">
           <span className="sr-only">You: </span>
           {label ? (
             <span className="mr-2 text-[11px] uppercase text-muted-foreground">{label}</span>
           ) : null}
-          <LinkedText text={item.text} web={web} />
+          <Markdown text={item.text} web={web} mode={mode} />
           {general && item.who ? (
-            <span className="ml-2 text-[11px] text-muted-foreground">→ {item.who}</span>
+            <span className="text-[11px] text-muted-foreground">→ {item.who}</span>
           ) : null}
-        </p>
+        </div>
         <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>
       </li>
     );
@@ -505,9 +525,7 @@ function Line({
         <p className="text-[11px] text-muted-foreground">
           <span className="font-semibold text-foreground">{who}</span> to you · {time}
         </p>
-        <p className="whitespace-pre-wrap break-words">
-          <LinkedText text={item.text} web={web} />
-        </p>
+        <Markdown text={item.text} web={web} mode={mode} />
       </li>
     );
   }
@@ -516,9 +534,7 @@ function Line({
       <li className="mt-2 border-l-2 border-primary/50 py-0.5 pl-3 text-xs">
         <div className="flex gap-2">
           <span className="shrink-0 text-primary">◆ on record</span>
-          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">
-            <LinkedText text={item.text} web={web} />
-          </p>
+          <Markdown text={item.text} web={web} mode={mode} className="min-w-0 flex-1" />
           <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>
         </div>
         {item.decision ? <DecisionControls decision={item.decision} /> : null}
@@ -598,10 +614,12 @@ function Fold({
   items,
   general,
   web,
+  mode,
 }: {
   items: TranscriptItem[];
   general: boolean;
   web: string | null;
+  mode: TextMode;
 }) {
   const [open, setOpen] = useState(false);
   const first = items[0];
@@ -623,7 +641,7 @@ function Fold({
       {open ? (
         <ol className="border-l border-border">
           {items.map((item) => (
-            <Line key={item.key} item={item} general={general} web={web} />
+            <Line key={item.key} item={item} general={general} web={web} mode={mode} />
           ))}
         </ol>
       ) : null}
@@ -782,6 +800,8 @@ function Pane({
   const body = transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript) : null;
   // The repo its history is about, for linking the commits and pull requests it names.
   const web = body?.thread?.repoUrl ?? null;
+  // Rendered markdown or the text as typed: a choice kept in this browser.
+  const [mode, setMode] = useState<TextMode>(readTextMode);
   const end = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLLIElement>(null);
   const count = body?.items.length ?? 0;
@@ -830,6 +850,18 @@ function Pane({
               {background === 'hidden' ? ` (${quiet})` : ''}
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              const next = mode === 'markdown' ? 'plain' : 'markdown';
+              setMode(next);
+              writeTextMode(next);
+            }}
+            title="How prompts and replies are drawn: as rendered markdown, or as plain text. One block can be switched alone from its own corner."
+            className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+          >
+            text: <span className="text-foreground">{mode}</span>
+          </button>
           {thread ? (
             <span className={cn('shrink-0 text-xs', GLYPH[thread.state].tone)}>
               <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
@@ -895,13 +927,31 @@ function Pane({
                   <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
                 </li>
               ) : line.kind === 'fold' && background === 'folded' ? (
-                <Fold key={line.key} items={line.items} general={threadId === null} web={web} />
+                <Fold
+                  key={line.key}
+                  items={line.items}
+                  general={threadId === null}
+                  web={web}
+                  mode={mode}
+                />
               ) : line.kind === 'fold' ? (
                 line.items.map((item) => (
-                  <Line key={item.key} item={item} general={threadId === null} web={web} />
+                  <Line
+                    key={item.key}
+                    item={item}
+                    general={threadId === null}
+                    web={web}
+                    mode={mode}
+                  />
                 ))
               ) : (
-                <Line key={line.item.key} item={line.item} general={threadId === null} web={web} />
+                <Line
+                  key={line.item.key}
+                  item={line.item}
+                  general={threadId === null}
+                  web={web}
+                  mode={mode}
+                />
               ),
             )}
           </ol>
