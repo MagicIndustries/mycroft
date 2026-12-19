@@ -504,7 +504,7 @@ function Line({
           {label ? (
             <span className="mr-2 text-[11px] uppercase text-muted-foreground">{label}</span>
           ) : null}
-          <Markdown text={item.text} web={web} mode={mode} />
+          <Markdown text={item.text} web={web} mode={mode} breaks />
           {general && item.who ? (
             <span className="text-[11px] text-muted-foreground">→ {item.who}</span>
           ) : null}
