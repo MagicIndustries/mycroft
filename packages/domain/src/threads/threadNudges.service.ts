@@ -14,6 +14,7 @@ import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { own } from '../orchestrator/own.js';
 import { judgeSplit } from './splitJudge.js';
+import { limitsService } from '../limits/limits.service.js';
 import { carriedIds, nudgeView, splitOff } from './threads.service.js';
 
 // Suggestions to split a thread or rename it. Two things make them: Mycroft,
@@ -282,7 +283,8 @@ export const threadNudgesService = {
     // start more threads by itself; that waits for them, until there are limits
     // on how much work may run.
     const thread = await threadService.findById(session.thread_id);
-    if (thread && thread.owner === 'operator' && thread.splitBy !== 'session') {
+    const heldBy = thread ? await limitsService.forSplit(thread) : null;
+    if (thread && thread.owner === 'operator' && heldBy === null) {
       const began = await threadNudgesService.take(nudge.id, actor);
       if (began.did !== 'error') {
         await threadNudgeService.update(nudge.id, { outcome: 'started' }, actor);

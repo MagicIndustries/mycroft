@@ -197,6 +197,11 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "WorkLimit": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

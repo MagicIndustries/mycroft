@@ -43,6 +43,7 @@ import { threadNudgeCapabilities } from './threadNudge/threadNudge.capabilities.
 import { threadProjectCapabilities } from './threadProject/threadProject.capabilities.js';
 import { threadWorktreeCapabilities } from './threadWorktree/threadWorktree.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
+import { workLimitCapabilities } from './workLimit/workLimit.capabilities.js';
 import { workRequestCapabilities } from './workRequest/workRequest.capabilities.js';
 
 export const capabilityGroups = [
@@ -89,5 +90,6 @@ export const capabilityGroups = [
   threadProjectCapabilities.$group,
   threadWorktreeCapabilities.$group,
   userCapabilities.$group,
+  workLimitCapabilities.$group,
   workRequestCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];

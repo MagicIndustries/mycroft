@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, like } from 'drizzle-orm';
 import { db } from '#db';
 import { threadEntry, type ThreadEntryRow } from './threadEntry.table.js';
 import { threadEntryRepositoryBase as base } from './threadEntry.repository.base.js';
@@ -9,6 +9,20 @@ import { threadEntryRepositoryBase as base } from './threadEntry.repository.base
 export const threadEntryRepository = {
   ...base,
   // -- custom queries below --
+  /** Prompts not yet handed on whose outcome begins with these words, oldest first. */
+  findWaitingForRoom(words: string): Promise<ThreadEntryRow[]> {
+    return db
+      .select()
+      .from(threadEntry)
+      .where(
+        and(
+          eq(threadEntry.kind, 'prompt'),
+          isNull(threadEntry.doneAt),
+          like(threadEntry.outcome, `${words}%`),
+        ),
+      )
+      .orderBy(asc(threadEntry.id));
+  },
   /** Everything typed into these threads, oldest first. */
   findForThreads(ids: number[]): Promise<ThreadEntryRow[]> {
     if (ids.length === 0) return Promise.resolve([]);
