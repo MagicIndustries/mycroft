@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { mycroftHome } from '../home.js';
 
 // The Claude Code CLI on this machine. This is the part that moves to the
 // per-machine node daemon once sessions run on more than one machine: the
@@ -26,7 +26,14 @@ async function sessionSettings(pluginDir: string): Promise<string> {
     }
   }
   settings['statusLine'] = { type: 'command', command: join(pluginDir, 'bin', 'statusline.sh') };
-  const dir = join(homedir(), '.mycroft');
+  // A session's hooks, status line and bus tools find Mycroft through its
+  // home folder. When that is not the usual one, the session is told which.
+  if (process.env['MYCROFT_HOME'])
+    settings['env'] = {
+      ...((settings['env'] as Record<string, string> | undefined) ?? {}),
+      MYCROFT_HOME: mycroftHome(),
+    };
+  const dir = mycroftHome();
   await mkdir(dir, { recursive: true });
   const file = join(dir, 'session-settings.json');
   await writeFile(file, JSON.stringify(settings, null, 2));

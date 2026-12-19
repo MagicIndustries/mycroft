@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import { alerts } from '#providers';
@@ -16,6 +15,7 @@ import { environmentService } from '../environment/environment.service.js';
 import { serviceService } from '../service/service.service.js';
 import { secretService } from '../secret/secret.service.js';
 import { secretGrantService } from '../secretGrant/secretGrant.service.js';
+import { mycroftHome } from '../home.js';
 
 // How a session comes to use a secret.
 //
@@ -227,7 +227,7 @@ export const secretAccessService = {
       if (value !== undefined) env[key] = value;
     }
     // Command-line tools Mycroft installed for its connections are found first.
-    env['PATH'] = `${join(homedir(), '.mycroft', 'tools', 'bin')}:${env['PATH'] ?? ''}`;
+    env['PATH'] = `${join(mycroftHome(), 'tools', 'bin')}:${env['PATH'] ?? ''}`;
     const output = redact(
       await shell(input.command, session.cwd, env),
       revealed.value,

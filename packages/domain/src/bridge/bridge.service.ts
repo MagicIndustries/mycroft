@@ -4,7 +4,6 @@ import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type {
@@ -49,6 +48,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
+import { mycroftHome } from '../home.js';
 
 type Session = NonNullable<Awaited<ReturnType<typeof agentSessionService.findById>>>;
 
@@ -196,8 +196,7 @@ async function countTokens(id: number, cwd: string, externalId: string, actor: A
 async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
   const session = await agentSessionService.findById(sessionId);
   if (
-    !session ||
-    session.state !== 'idle' ||
+    session?.state !== 'idle' ||
     session.launch !== 'background' ||
     session.thread_id === null ||
     session.awaitingReply ||
@@ -206,7 +205,7 @@ async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Pr
   )
     return;
   const thread = await threadService.findById(session.thread_id);
-  if (!thread || thread.owner !== 'operator') return;
+  if (thread?.owner !== 'operator') return;
   // A closed thread has nothing left to hold a session for, whoever started
   // it. An open one is left alone unless another session proposed it.
   if (thread.closedAt === null) {
@@ -353,7 +352,7 @@ function hookRules(rules: string): string {
 async function rulesFileFor(project_id: number, cwd: string, title: string) {
   const rules = await instructionsService.forFolder(project_id, cwd);
   if (!rules) return null;
-  const dir = join(homedir(), '.mycroft', 'rules');
+  const dir = join(mycroftHome(), 'rules');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${title.replace(/[^A-Za-z0-9._-]/g, '_')}.md`);
   await writeFile(file, rules, { mode: 0o600 });
@@ -839,7 +838,7 @@ export const bridgeService = {
     if (input.folder_id !== undefined && !folder)
       return { error: 'That folder does not belong to the project.' };
     const cwd =
-      workdir ?? folder?.path ?? join(homedir(), '.mycroft', 'workspaces', `project-${projectId}`);
+      workdir ?? folder?.path ?? join(mycroftHome(), 'workspaces', `project-${projectId}`);
     if (!folder && !workdir) await mkdir(cwd, { recursive: true });
 
     const title = input.title ?? `${project?.name ?? 'session'}-${randomBytes(2).toString('hex')}`;

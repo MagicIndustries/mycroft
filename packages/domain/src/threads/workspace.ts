@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
+import { mycroftHome } from '../home.js';
 
 // Where a thread's sessions work.
 //
@@ -35,7 +35,7 @@ const FETCH_TIMEOUT_MS = 30_000;
 const CLONE_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Where Mycroft keeps its own clone of each repo, apart from the operator's checkouts. */
-export const reposRoot = () => process.env['MYCROFT_REPOS'] || join(homedir(), '.mycroft', 'repos');
+export const reposRoot = () => process.env['MYCROFT_REPOS'] || join(mycroftHome(), 'repos');
 
 /** `owner/name` from a remote's address, or null when it has no such shape. */
 export function remoteSlug(url: string): string | null {
@@ -83,7 +83,7 @@ export async function ownClone(folder: string): Promise<{ path: string } | { err
 }
 
 export const workspaceRoot = () =>
-  process.env['MYCROFT_WORKSPACES'] || join(homedir(), '.mycroft', 'workspaces');
+  process.env['MYCROFT_WORKSPACES'] || join(mycroftHome(), 'workspaces');
 
 export interface Workspace {
   /** The folder a session is started in. */

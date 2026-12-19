@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createMail, createStorage, env } from '@hodor/core';
 import { createAlerts } from './alert/alertsProvider.js';
@@ -9,6 +8,7 @@ import {
   scriptAdapter,
 } from './deploy/deployProvider.js';
 import { createSecrets, instanceKey } from './secret/secretsProvider.js';
+import { mycroftHome } from './home.js';
 
 /**
  * The composition root for provider seams (spec §3.1): services import
@@ -77,7 +77,7 @@ export const secrets = createSecrets({
       driver: 'builtin',
       key: instanceKey({
         fromEnv: process.env['MYCROFT_SECRETS_KEY'],
-        file: env.str('MYCROFT_SECRETS_KEY_FILE', join(homedir(), '.mycroft', 'secrets.key')),
+        file: env.str('MYCROFT_SECRETS_KEY_FILE', join(mycroftHome(), 'secrets.key')),
       }),
     },
   },

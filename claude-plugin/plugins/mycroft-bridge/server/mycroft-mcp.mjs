@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import fs from "node:fs";
 import os from "node:os";
-const env = Object.fromEntries((() => { try { return fs.readFileSync(os.homedir() + "/.mycroft/node.env", "utf8"); } catch { return ""; } })().split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+const env = Object.fromEntries((() => { try { return fs.readFileSync((process.env.MYCROFT_HOME || os.homedir() + "/.mycroft") + "/node.env", "utf8"); } catch { return ""; } })().split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const BRIDGE = (env.MYCROFT_URL ?? "http://127.0.0.1:4577/node") + "/bridge";
 const headers = { "content-type": "application/json", "x-mycroft-token": env.MYCROFT_TOKEN ?? "" };
 const sessionId = process.env.CLAUDE_CODE_SESSION_ID ?? null;
