@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isNews, readRateLimits } from './quota.js';
+import { isNews, isRateLimit, limitedUntil, readRateLimits } from './quota.js';
 
 describe('quota readings', () => {
   it('reads both windows as Claude Code reports them', () => {
@@ -30,5 +30,23 @@ describe('quota readings', () => {
     expect(isNews({ usedPercent: 19, resetsAt: new Date(at) }, next)).toBe(false);
     expect(isNews({ usedPercent: 18, resetsAt: at }, next)).toBe(true);
     expect(isNews({ usedPercent: 19, resetsAt: new Date(at.getTime() + 1000) }, next)).toBe(true);
+  });
+  it('knows a stop for a usage limit from any other failure', () => {
+    expect(isRateLimit({ hook_event_name: 'StopFailure', error: 'rate_limit' })).toBe(true);
+    expect(isRateLimit({ hook_event_name: 'StopFailure', reason: 'Rate limit reached' })).toBe(
+      true,
+    );
+    expect(isRateLimit({ hook_event_name: 'StopFailure', error: 'authentication_failed' })).toBe(
+      false,
+    );
+    expect(isRateLimit({ hook_event_name: 'rate_limit' })).toBe(false);
+  });
+
+  it('treats a stopped account as full until its next window starts, or five hours when none is known', () => {
+    const now = new Date('2026-12-19T10:00:00Z');
+    const soon = new Date('2026-12-19T12:00:00Z');
+    const later = new Date('2026-12-21T06:00:00Z');
+    expect(limitedUntil([later, soon, new Date('2026-12-19T09:00:00Z')], now)).toEqual(soon);
+    expect(limitedUntil([null], now)).toEqual(new Date('2026-12-19T15:00:00Z'));
   });
 });

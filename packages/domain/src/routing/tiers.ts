@@ -81,6 +81,7 @@ export const STARTING_TIERS: Record<AgentPurpose, string[][]> = {
   arbitrate: [['opus'], ['fable']],
   analyze: [['haiku'], ['sonnet']],
   introspect: [['opus'], ['sonnet']],
+  operate: [['sonnet'], ['opus']],
   coordinate: [['sonnet'], ['opus']],
 };
 

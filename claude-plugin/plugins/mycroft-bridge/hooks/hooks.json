@@ -110,6 +110,17 @@
           }
         ]
       }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" StopFailure 5 background",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

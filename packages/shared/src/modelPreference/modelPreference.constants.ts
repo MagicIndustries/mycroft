@@ -12,6 +12,7 @@ export const MODEL_PREFERENCE_PURPOSE = [
   'arbitrate',
   'analyze',
   'introspect',
+  'operate',
   'coordinate',
 ] as const;
 export type ModelPreferencePurpose = (typeof MODEL_PREFERENCE_PURPOSE)[number];

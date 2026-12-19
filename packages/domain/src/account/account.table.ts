@@ -1,4 +1,4 @@
-import { pgTable, bigint, integer, text, varchar } from 'drizzle-orm/pg-core';
+import { pgTable, bigint, integer, text, timestamp, varchar } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { organisation } from '../organisation/organisation.table.js';
 import { user } from '../user/user.table.js';
@@ -31,6 +31,10 @@ export const account = pgTable('account', {
   // to another model when one is preferred for the task; null never moves it.
   // What is left above this is for Mycroft's own calls and the operator's work.
   spillAt: integer('spill_at'),
+  // Set when a session on this account was stopped by its usage limit: until
+  // this moment the account is treated as past its spill point, whatever the
+  // last reading said. Null when no limit has been hit, or it has passed.
+  limitedUntil: timestamp('limited_until', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

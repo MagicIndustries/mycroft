@@ -16,6 +16,8 @@ describe('purposes', () => {
     expect(readPurpose('arbitrate')).toBe('arbitrate');
     // The name of the agent that does the work reads as the work.
     expect(readPurpose('adversary')).toBe('challenge');
+    expect(readPurpose('coder')).toBe('build');
+    expect(readPurpose('devops')).toBe('operate');
     expect(readPurpose('Expert reviewer')).toBe('review');
     // A judge is the router's chooser of models, not a purpose.
     expect(readPurpose('judge')).toBeNull();
