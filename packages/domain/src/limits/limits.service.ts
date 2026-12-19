@@ -1,9 +1,12 @@
 import { totalTokens } from '@app/shared/agentSession/tokenUse.js';
+import { type Actor, createSystemActor } from '@hodor/core';
+import { authService } from '../auth/auth.service.js';
+import { bridgeService } from '../bridge/bridge.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { threadService } from '../thread/thread.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
-import { type InForce, inForce, splitHeld, startHeld } from './limits.js';
+import { type InForce, inForce, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
 
 // The facts the limits are checked against, read from the records.
 
@@ -33,8 +36,36 @@ async function treeOf(thread: ThreadRow): Promise<{ ids: number[]; depth: number
   return { ids, depth };
 }
 
+let system: Actor | null = null;
+async function systemActor(): Promise<Actor> {
+  system ??= createSystemActor((await authService.seedSystem()).user_id);
+  return system;
+}
+
+// The starting limits are made once, the first time limits are looked at.
+// After that they are the operator's: one that was retired or deleted is not
+// made again, because the check is only whether any was ever made.
+let started: Promise<void> | null = null;
+function ensureStarting(): Promise<void> {
+  started ??= (async () => {
+    if ((await workLimitService.everSeeded()) > 0) return;
+    const actor = await systemActor();
+    for (const limit of STARTING_LIMITS)
+      await workLimitService.create({ ...limit, status: 'active', source: 'seed' }, actor);
+  })();
+  started.catch(() => {
+    started = null;
+  });
+  return started;
+}
+
+/** Sessions working right now, as the records have it. */
+const workingNow = async () =>
+  (await agentSessionService.findLive()).filter((s) => s.state === 'working').length;
+
 export const limitsService = {
   async inForce(): Promise<InForce> {
+    await ensureStarting();
     return inForce(await workLimitService.findAll());
   },
 
@@ -42,9 +73,14 @@ export const limitsService = {
   async forStart(thread: ThreadRow) {
     const limits = await this.inForce();
     if (!limits.sessions_working && !limits.tokens_per_thread) return null;
-    const working = (await agentSessionService.findLive()).filter(
-      (s) => s.state === 'working',
-    ).length;
+    let working = await workingNow();
+    // Before anything is held for want of room, the count is checked against
+    // what Claude Code itself says: a session it reports as blocked or idle is
+    // not working, whatever its record last heard.
+    if (limits.sessions_working && working >= limits.sessions_working.amount) {
+      await bridgeService.settleWorking(await systemActor());
+      working = await workingNow();
+    }
     const treeTokens = limits.tokens_per_thread
       ? (await agentSessionService.findForThreads((await treeOf(thread)).ids)).reduce(
           (sum, s) =>
@@ -76,9 +112,7 @@ export const limitsService = {
   /** How many sessions are working, and how many may; null for no limit. */
   async capacity(): Promise<{ working: number; limit: number | null }> {
     const limits = await this.inForce();
-    const working = (await agentSessionService.findLive()).filter(
-      (s) => s.state === 'working',
-    ).length;
+    const working = await workingNow();
     return { working, limit: limits.sessions_working?.amount ?? null };
   },
 };

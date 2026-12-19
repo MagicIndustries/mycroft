@@ -13,5 +13,6 @@ export type WorkLimitKind = (typeof WORK_LIMIT_KIND)[number];
 export const WORK_LIMIT_STATUS = ['active', 'proposed', 'retired'] as const;
 export type WorkLimitStatus = (typeof WORK_LIMIT_STATUS)[number];
 
-export const WORK_LIMIT_SOURCE = ['operator', 'mycroft'] as const;
+// `seed`: one of the starting limits, made once; the operator's to change from then on.
+export const WORK_LIMIT_SOURCE = ['operator', 'mycroft', 'seed'] as const;
 export type WorkLimitSource = (typeof WORK_LIMIT_SOURCE)[number];

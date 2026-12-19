@@ -86,3 +86,43 @@ export function splitHeld(limits: InForce, facts: SplitFacts): string | null {
     return `${facts.live} sessions are already at work under this thread and the limit "${crew.name}" is ${crew.amount}`;
   return null;
 }
+
+// The limits Mycroft starts with. STARTING FIGURES, NOT MEASURED: the operator
+// asked for recommended defaults (2026-12-19), and each says in its reason what
+// it rests on and what should replace it. They are made once and are the
+// operator's from then on.
+export const STARTING_LIMITS: {
+  name: string;
+  kind: WorkLimitKind;
+  amount: number;
+  reason: string;
+}[] = [
+  {
+    name: 'Sessions working at once',
+    kind: 'sessions_working',
+    amount: 6,
+    reason:
+      'A starting figure, not measured. Sessions share two Claude Max accounts and one machine with your own work, and there is no record yet of how many working sessions those carry. Replace it from quota readings once accounts are tracked.',
+  },
+  {
+    name: 'Sessions under one thread',
+    kind: 'sessions_per_thread',
+    amount: 4,
+    reason:
+      'A starting figure, not measured. It keeps one piece of work from taking every place under the sessions limit: past this, a session that wants to split more work out asks you. Raise it for work you mean to run as a crew.',
+  },
+  {
+    name: 'Session splits that start by themselves',
+    kind: 'split_depth',
+    amount: 2,
+    reason:
+      'A starting figure. It lets a part that was parcelled out split once more without asking. Until now only one level started by itself; deeper splits have only been made by hand.',
+  },
+  {
+    name: 'Tokens for one thread and its splits',
+    kind: 'tokens_per_thread',
+    amount: 25_000_000,
+    reason:
+      'A starting figure. The trial threads up to 2026-12-19 used a median of 0.6 million tokens and at most 2.3 million, re-reads included; real work will use more, and this is about ten times the most seen. Replace it from what real threads use.',
+  },
+];

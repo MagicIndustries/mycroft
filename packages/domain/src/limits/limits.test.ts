@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { inForce, isWaitingForRoom, splitHeld, startHeld } from './limits.js';
+import { WORK_LIMIT_KIND } from '@app/shared/workLimit/workLimit.constants.js';
+import { inForce, isWaitingForRoom, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
 
 const row = (
   kind: Parameters<typeof inForce>[0][number]['kind'],
@@ -57,5 +58,12 @@ describe('work limits', () => {
     const limits = inForce([row('sessions_per_thread', 4)]);
     expect(splitHeld(limits, { depth: 0, live: 3 })).toBeNull();
     expect(splitHeld(limits, { depth: 0, live: 4 })).toMatch(/4 sessions are already/);
+  });
+  it('starts with one limit of each kind, each saying what its figure rests on', () => {
+    expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual([...WORK_LIMIT_KIND].sort());
+    for (const limit of STARTING_LIMITS) {
+      expect(limit.amount).toBeGreaterThan(0);
+      expect(limit.reason).toMatch(/starting figure/i);
+    }
   });
 });
