@@ -364,7 +364,7 @@ function Rail({
           </header>
           <ul>
             {card.rows.map(({ thread, depth, group }) => {
-              const isPinned = group === 'pinned';
+              const isPinned = thread.pinOrder != null;
               // A thread listed under another moves with it, so only the top of a tree is dragged.
               const movable = onArrange !== undefined && depth === 0;
               const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
@@ -473,6 +473,15 @@ function Rail({
                         <span className={cn('shrink-0', whose.tone)} title={whose.says}>
                           <span aria-hidden="true">{whose.shape}</span>
                           <span className="sr-only">{whose.says}</span>
+                        </span>
+                      ) : null}
+                      {isPinned && group !== 'pinned' ? (
+                        <span
+                          className="shrink-0 text-primary"
+                          title="Pinned: it keeps its project at the top"
+                        >
+                          <span aria-hidden="true">⊤</span>
+                          <span className="sr-only">pinned</span>
                         </span>
                       ) : null}
                       <span

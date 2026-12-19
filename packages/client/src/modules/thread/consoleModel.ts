@@ -133,8 +133,15 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
   const pinned = roots
     .filter((r) => r.t.pinOrder != null)
     .sort((a, b) => (a.t.pinOrder ?? 0) - (b.t.pinOrder ?? 0) || a.t.id - b.t.id);
-  for (const root of pinned) walk(root.t, 0, 'pinned', GROUP_LABEL['pinned'] ?? 'Pinned');
-  const rest = roots.filter((r) => r.t.pinOrder == null);
+  // By project, a pinned thread stays with its project and lifts the whole
+  // project to the top (see below); otherwise the pinned threads come first
+  // under a heading of their own.
+  if (by !== 'project')
+    for (const root of pinned) walk(root.t, 0, 'pinned', GROUP_LABEL['pinned'] ?? 'Pinned');
+  const rest =
+    by === 'project'
+      ? [...pinned, ...roots.filter((r) => r.t.pinOrder == null)]
+      : roots.filter((r) => r.t.pinOrder == null);
   if (by === 'state') {
     for (const root of rest) {
       const state = THREAD_STATE[root.rank] ?? root.t.state;
@@ -153,8 +160,18 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
   for (const root of rest)
     groups.set(nameOf(root.t), [...(groups.get(nameOf(root.t)) ?? []), root]);
   const after = (name: string) => (name === MYCROFT_OWN ? 2 : name === NO_PROJECT ? 1 : 0);
+  // A project with a pinned thread comes before every project without one, in
+  // the order of the pins: pinning a thread is how a project is kept at the top.
+  const pin = (members: typeof rest) =>
+    Math.min(...members.map((r) => r.t.pinOrder ?? Number.POSITIVE_INFINITY));
   const ordered =
-    by === 'project' ? [...groups].sort(([x], [y]) => after(x) - after(y)) : [...groups];
+    by === 'project'
+      ? [...groups].sort(
+          ([x, xs], [y, ys]) =>
+            (Number.isFinite(pin(xs)) ? 0 : 1) - (Number.isFinite(pin(ys)) ? 0 : 1) ||
+            (Number.isFinite(pin(xs)) ? pin(xs) - pin(ys) : after(x) - after(y)),
+        )
+      : [...groups];
   for (const [name, members] of ordered)
     for (const root of members) walk(root.t, 0, `${by}:${name}`, name);
   return out;

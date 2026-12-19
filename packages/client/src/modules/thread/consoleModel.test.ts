@@ -204,12 +204,30 @@ describe('the list of threads, grouped another way than by state', () => {
   it('groups by the machine each runs on', () => {
     expect(shape('node')).toEqual(['Styx:2', 'Ursa:3', 'Ursa:1', 'Not started:4']);
   });
-  it('keeps pinned threads first whatever the grouping', () => {
+  it('keeps pinned threads first, under their own heading, by state or by node', () => {
     const pinned = [...list, { ...filed(5, 'idle', 'Vulcan', 'core', 'Ursa'), pinOrder: 1 }];
-    expect(listThreads(pinned as ThreadCard[], 'project')[0]).toMatchObject({
-      group: 'pinned',
-      label: 'Pinned',
-    });
+    for (const by of ['state', 'node'] as const)
+      expect(listThreads(pinned as ThreadCard[], by)[0]).toMatchObject({
+        group: 'pinned',
+        label: 'Pinned',
+      });
+  });
+  it('by project, keeps a pinned thread in its project and puts that project first', () => {
+    const pinned = [
+      ...list,
+      { ...filed(5, 'idle', 'Vulcan', 'core', 'Ursa'), pinOrder: 2 },
+      { ...filed(6, 'idle', 'Brickieverse', 'the app', 'Ursa'), pinOrder: 1 },
+    ];
+    expect(
+      listThreads(pinned as ThreadCard[], 'project').map((row) => `${row.label}:${row.thread.id}`),
+    ).toEqual([
+      'Brickieverse:6',
+      'Brickieverse:3',
+      'Brickieverse:1',
+      'Vulcan:5',
+      'mailhat:2',
+      'No project yet:4',
+    ]);
   });
   it('still groups by state unless told otherwise', () => {
     expect(listThreads(list).map((row) => row.label)).toEqual([
