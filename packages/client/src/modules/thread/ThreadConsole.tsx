@@ -8,6 +8,7 @@ import { PurposeMark } from './PurposeMark.js';
 import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
+import { useFinished } from './finished.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
@@ -237,10 +238,13 @@ const HELP: [string, string][] = [
 function Rail({
   threads,
   selection,
+  finished,
   now,
   onPick,
   onArrange,
 }: {
+  /** The threads whose work stopped while the operator was looking elsewhere. */
+  finished: ReadonlyMap<number, string>;
   /** The new pinned list after a drag or a pin button; absent when the operator may not change it. */
   onArrange?: (pinned: number[]) => void;
   threads: ListedThread[];
@@ -366,6 +370,15 @@ function Rail({
                     <span className={mark.tone} title={mark.says}>
                       <span aria-hidden="true">{mark.shape}</span>
                       <span className="sr-only">{mark.says}</span>
+                    </span>
+                  ) : null}
+                  {finished.has(thread.id) ? (
+                    <span
+                      className="text-success"
+                      title="Its work stopped while you were elsewhere"
+                    >
+                      <span aria-hidden="true">✓</span>
+                      <span className="sr-only">finished, not yet looked at</span>
                     </span>
                   ) : null}
                   <span aria-hidden="true" className={GLYPH[thread.state].tone}>
@@ -779,9 +792,12 @@ function Pane({
   threads,
   onPick,
   attend,
+  endedAt,
   background,
   onBackground,
 }: {
+  /** When this thread's work last stopped, if it has since this page was opened. */
+  endedAt?: Date | undefined;
   threadId: number | null;
   now: Date;
   threads: ThreadCard[];
@@ -957,6 +973,18 @@ function Pane({
         <div ref={end} />
       </div>
       {thread ? <WorkingBlock thread={thread} /> : null}
+      {thread && endedAt && thread.state !== 'running' ? (
+        <p role="status" className="border-t border-success/40 bg-card px-4 py-1.5 text-xs">
+          <span className="text-success">
+            <span aria-hidden="true">✓</span> Finished
+          </span>{' '}
+          <span className="text-muted-foreground">
+            its work stopped at{' '}
+            {endedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {thread.state === 'needs_you' ? ', and it needs you' : ''}
+          </span>
+        </p>
+      ) : null}
       {thread ? <NeedsBlock thread={thread} attend={attend} /> : null}
     </section>
   );
@@ -1517,6 +1545,7 @@ export function ThreadConsole() {
     }
   };
 
+  const finished = useFinished(threads, selection, (id) => select([id]));
   const waits = needsYou(threads);
   const waiting = threads.filter((t) => t.state === 'needs_you').length;
   const running = threads.filter((t) => t.state === 'running').length;
@@ -1588,6 +1617,16 @@ export function ThreadConsole() {
           >
             group: <span className="text-primary">{grouping}</span>
           </button>
+          {finished.canNotify ? (
+            <button
+              type="button"
+              title="Whether the desktop is told when a thread's work stops while you are looking elsewhere. Turning it on asks the browser's permission."
+              onClick={() => void finished.setNotify(!finished.notify)}
+              className="hover:text-foreground"
+            >
+              notify: <span className="text-primary">{finished.notify ? 'on' : 'off'}</span>
+            </button>
+          ) : null}
           <OwnToggle
             show={showOwn}
             onChange={(show) => void operator.save({ showMycroftThreads: show })}
@@ -1637,6 +1676,7 @@ export function ThreadConsole() {
             : {})}
           threads={listed}
           selection={selection}
+          finished={finished.unread}
           now={now}
           onPick={(id, add) => {
             select(
@@ -1669,6 +1709,7 @@ export function ThreadConsole() {
                 threads={threads}
                 onPick={(to) => select([to])}
                 attend={attend?.id === id ? attend.n : 0}
+                endedAt={finished.ended.get(id)}
                 background={background}
                 onBackground={onBackground}
               />
