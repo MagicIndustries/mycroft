@@ -1,3 +1,4 @@
+import { helperPurpose } from '@app/shared/agentSession/purpose.js';
 import type { Actor } from '@hodor/core';
 import type {
   ThreadTree,
@@ -133,6 +134,7 @@ export const threadTreeService = {
         kind: 'thread',
         label: thread.title,
         state: thread.state,
+        purpose: thread.purpose,
         detail: thread.blocked ?? thread.needs[0]?.reason ?? thread.project,
         owner: thread.owner,
         meta:
@@ -160,6 +162,7 @@ export const threadTreeService = {
         label: action.summary,
         state: action.failed ? 'failed' : 'done',
         detail: action.kind,
+        purpose: null,
         meta: null,
         startedAt: at,
         endedAt: new Date(at.getTime() + (action.durationMs ?? 0)),
@@ -189,6 +192,7 @@ export const threadTreeService = {
         // Asleep: stopped by Mycroft with nothing waiting on it, and woken by the next thing sent.
         state: ended && session.asleep ? 'asleep' : session.state,
         detail: session.note ?? session.task,
+        purpose: session.purpose,
         startedAt: session.createdAt,
         endedAt: ended ? session.stateSince : null,
         commands: commands(session.id, ''),
@@ -204,6 +208,8 @@ export const threadTreeService = {
           // A sub-agent cannot outlive the session that started it.
           state: agent.endedAt || ended ? 'finished' : 'running',
           detail: agent.task ? agent.type : null,
+          // A helper is not told its purpose; some kinds of helper say it by name.
+          purpose: helperPurpose(agent.type),
           startedAt: agent.startedAt,
           endedAt: agent.endedAt ?? (ended ? session.stateSince : null),
           commands: commands(session.id, agent.id),
@@ -224,6 +230,7 @@ export const threadTreeService = {
         label: `${command.name} ${command.summary}`.trim(),
         state: command.failed ? 'failed' : 'done',
         detail: null,
+        purpose: null,
         meta: null,
         startedAt: command.at,
         endedAt: command.at,

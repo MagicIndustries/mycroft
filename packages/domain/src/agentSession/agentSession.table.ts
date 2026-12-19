@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   pgTable,
   bigint,
   boolean,
@@ -18,6 +19,8 @@ import type {
   AgentSessionLaunch,
   AgentSessionNeeds,
   AgentSessionState,
+  AgentPurpose,
+  AgentStartedBy,
 } from '@app/shared/agentSession/agentSession.constants.js';
 
 export const agentSession = pgTable('agent_session', {
@@ -74,6 +77,14 @@ export const agentSession = pgTable('agent_session', {
   tokensCacheRead: integer('tokens_cache_read').notNull().default(0),
   tokensOutput: integer('tokens_output').notNull().default(0),
   modelCalls: integer('model_calls').notNull().default(0),
+  // What it is for, as whatever started it said; null when nobody has.
+  purpose: varchar('purpose', { length: 255 }).$type<AgentPurpose>(),
+  // What started it, and the session it sits under when another agent asked
+  // for it. Both null for a session from before this was recorded.
+  startedBy: varchar('started_by', { length: 255 }).$type<AgentStartedBy>(),
+  parent_session_id: integer('parent_session_id').references((): AnyPgColumn => agentSession.id, {
+    onDelete: 'restrict',
+  }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

@@ -17,6 +17,11 @@ import type {
   ThreadTranscript,
   TranscriptItem,
 } from '@app/shared/thread/threadConsole.js';
+import {
+  AGENT_PURPOSE,
+  type AgentPurpose,
+} from '@app/shared/agentSession/agentSession.constants.js';
+import { PURPOSE_MEANS, readPurpose } from '@app/shared/agentSession/purpose.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/threadEntry.schemas.js';
 import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/threadNudge.schemas.js';
@@ -156,6 +161,17 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     ).map((e) => [e.session_id, readCommand(e)]),
   );
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
+  // The sessions that others sit under, or that split a thread out: usually
+  // of another thread, so not among the ones read above.
+  const titleOf = new Map(sessions.map((s) => [s.id, s.title]));
+  for (const id of new Set([
+    ...sessions.flatMap((s) => (s.parent_session_id === null ? [] : [s.parent_session_id])),
+    ...rows.flatMap((r) => (r.origin_session_id === null ? [] : [r.origin_session_id])),
+  ]))
+    if (!titleOf.has(id)) {
+      const other = await agentSessionService.findById(id);
+      if (other) titleOf.set(id, other.title);
+    }
   const now = new Date();
   return rows.map((row) => {
     const mine = sessions.filter((s) => s.thread_id === row.id && !s.archived);
@@ -178,6 +194,9 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       model: s.modelSeen ?? s.model,
       effort: s.effort,
       permissionMode: s.permissionMode,
+      purpose: s.purpose,
+      startedBy: s.startedBy,
+      parent: s.parent_session_id === null ? null : (titleOf.get(s.parent_session_id) ?? null),
       node: (s.machine_id !== null ? machineName.get(s.machine_id) : null) ?? HERE,
       // What it is running right now: only while it works, and only from a
       // model or harness that reports its tool calls.
@@ -217,6 +236,8 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       conflicts: conflicts.filter((c) => c.thread_id === row.id || c.otherThread_id === row.id),
       links,
       headline: headlineOf(links),
+      originSession:
+        row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'
@@ -344,6 +365,13 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
     // Work in more than one repo is parcelled out: this thread holds the ask
     // and the whole of it, and each repo's part is a thread of its own.
     const across = thread.parent_id === null ? await projectLinksService.reposOf(thread.id) : [];
+    // A thread that only hands its parts out is coordinating, where nobody
+    // has said what it is for.
+    let purpose = thread.purpose;
+    if (across.length > 1 && purpose === null) {
+      purpose = 'coordinate';
+      await threadService.update(thread.id, { purpose }, actor);
+    }
     const body = [
       place.brief,
       ...(across.length > 1
@@ -376,10 +404,16 @@ async function launch(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): P
         model: thread.model ?? SESSION_MODEL_AUTO,
         body,
         thread_id: thread.id,
+        purpose,
       },
       actor,
       place.cwd,
       entry.body,
+      // Mycroft starts it: for the operator's thought, or on the ask of the
+      // session that split this thread out.
+      thread.origin === 'agent'
+        ? { startedBy: 'session', parent_session_id: thread.origin_session_id }
+        : { startedBy: 'mycroft', parent_session_id: null },
     );
     if (!started) await settle('Its project no longer exists. Say /project and a name.', false);
     else if ('error' in started)
@@ -423,7 +457,7 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
       (a) =>
         a.ok
           ? {
-              summary: `Named a new thread "${a.title}"${a.project ? ` and filed it under ${a.project}` : ''}`,
+              summary: `Named a new thread "${a.title}"${a.project ? ` and filed it under ${a.project}` : ''}${a.purpose ? `, as ${a.purpose}` : ''}`,
             }
           : { summary: `Could not name a new thread: ${a.out.slice(0, 300)}`, failed: true },
     );
@@ -442,6 +476,15 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
         )) ?? thread;
       if (now?.project_id === null && project)
         await projectLinksService.add(thread.id, project.id, 'model', actor);
+      // What it is for, where nobody has said: handing parts out when the work
+      // spans repos, else what the titling model read in the prompt.
+      if (current.purpose === null) {
+        const spans =
+          current.parent_id === null && (await projectLinksService.reposOf(thread.id)).length > 1;
+        const purpose = spans ? 'coordinate' : answer.purpose;
+        if (purpose)
+          current = (await threadService.update(thread.id, { purpose }, actor)) ?? current;
+      }
       await threadService.announce(thread.id);
     }
   } finally {
@@ -479,6 +522,10 @@ export interface SplitInput {
   carried: ThreadEntryRow[];
   /** The model the new thread runs on; absent or null for its parent's. */
   model?: string | null;
+  /** The session that asked for the split, when one did. */
+  session_id?: number | null;
+  /** What the new thread's work is for, when whoever split it said. */
+  purpose?: AgentPurpose | null;
 }
 
 /**
@@ -508,6 +555,11 @@ export async function splitOff(
       owner: 'operator',
       // A split thread runs on the model asked for it, else its parent's.
       model: input.model ?? parent.model,
+      // The operator's own split, or a suggestion they took, is still their
+      // thought; a session's split is execution of a larger piece of work.
+      origin: input.by === 'session' ? 'agent' : 'typed',
+      origin_session_id: input.by === 'session' ? (input.session_id ?? null) : null,
+      purpose: input.purpose ?? null,
     },
     actor,
   );
@@ -673,6 +725,9 @@ async function startThread(
       splitBy: null,
       owner: 'operator',
       model: model ?? null,
+      origin: 'typed',
+      origin_session_id: null,
+      purpose: null,
     },
     actor,
   );
@@ -1132,6 +1187,30 @@ export const threadsService = {
 
     // What is left changes the thread itself, so it needs one.
     if (!target) return said('error', null, `/${line.do} needs a thread: focus one, or use @name.`);
+
+    if (line.do === 'purpose') {
+      const none = line.text.trim().toLowerCase() === 'none';
+      const purpose = readPurpose(line.text);
+      if (!purpose && !none)
+        return said(
+          'error',
+          target.id,
+          `"${line.text}" is not a purpose. Use one of: ${AGENT_PURPOSE.join(', ')}, or none.`,
+        );
+      await threadService.update(target.id, { purpose }, actor);
+      // Its sessions carry the thread's purpose, unless one was given its own.
+      for (const session of await agentSessionService.findForThreads([target.id]))
+        if (!session.archived && session.purpose === target.purpose && session.purpose !== purpose)
+          await agentSessionService.update(session.id, { purpose }, actor);
+      await touch(target.id, actor);
+      return said(
+        'changed',
+        target.id,
+        purpose
+          ? `"${target.title}" is ${purpose}: ${PURPOSE_MEANS[purpose]}.`
+          : `"${target.title}" no longer says what it is for.`,
+      );
+    }
 
     if (line.do === 'model') {
       const wanted = line.text.toLowerCase();

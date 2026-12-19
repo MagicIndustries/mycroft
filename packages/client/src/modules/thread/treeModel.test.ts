@@ -9,6 +9,7 @@ const node = (id: string, kind: 'thread' | 'session' | 'agent', day: number) => 
   label: id,
   state: 'idle',
   detail: null,
+  purpose: null,
   meta: null,
   startedAt: new Date(`2026-12-${day}`),
   endedAt: null,

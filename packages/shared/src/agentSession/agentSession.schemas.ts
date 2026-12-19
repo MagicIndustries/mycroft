@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BRIDGE_DELIVERY } from '../bridge/bridge.constants.js';
-import { SESSION_PERMISSIONS } from './agentSession.constants.js';
+import { AGENT_PURPOSE, SESSION_PERMISSIONS } from './agentSession.constants.js';
 import { PARKED_ITEM_STATUS, PARKED_ITEM_TRIGGER } from '../parkedItem/parkedItem.constants.js';
 import {
   AgentSessionSchemaBase,
@@ -92,6 +92,8 @@ export const SessionStartSchema = z.object({
   permissions: z.enum(SESSION_PERMISSIONS).optional(),
   /** The thread this session is started for, when it is started for one. */
   thread_id: z.number().int().optional(),
+  /** What it is for, when whoever starts it says. */
+  purpose: z.enum(AGENT_PURPOSE).nullable().optional(),
   body: z.string().min(1),
 });
 export type SessionStart = z.infer<typeof SessionStartSchema>;

@@ -2,6 +2,27 @@
 // schema imports, so both the thread table and the schema layer can depend
 // on it. Add a value here and both sides pick it up.
 
+// Where a thread came from. `typed`: a thought of the operator's, typed or
+// split out by them. `agent`: split out by a session, as execution of a larger
+// piece of work. `mycroft`: one of Mycroft's own standing threads.
+export const THREAD_ORIGIN = ['typed', 'agent', 'mycroft'] as const;
+export type ThreadOrigin = (typeof THREAD_ORIGIN)[number];
+
+// What a thread's work is for: the same words an agent carries. Written out
+// here because one model's vocabulary may not import another's; a test holds
+// the lists equal.
+export const THREAD_PURPOSE = [
+  'research',
+  'plan',
+  'build',
+  'test',
+  'review',
+  'attack',
+  'judge',
+  'coordinate',
+] as const;
+export type ThreadPurpose = (typeof THREAD_PURPOSE)[number];
+
 // How a thread that split out of another stands to it: `blocking` has to be
 // finished before its parent can be; an `aside` is work the parent only gave
 // rise to, and the parent does not wait for it.

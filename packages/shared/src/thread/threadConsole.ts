@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
+  AGENT_PURPOSE,
   AGENT_SESSION_NEEDS,
   AGENT_SESSION_STATE,
+  AGENT_STARTED_BY,
 } from '../agentSession/agentSession.constants.js';
 import { NeedItemSchema } from '../agentSession/agentSession.schemas.js';
 import { ConflictViewSchema } from '../mergeConflict/conflictView.js';
@@ -35,6 +37,12 @@ export const ThreadWorkerSchema = z.object({
   /** Its effort or reasoning setting, when its model has one and reports it. */
   effort: z.string().nullable(),
   permissionMode: z.string().nullable(),
+  /** What it is for; null when nobody has said. */
+  purpose: z.enum(AGENT_PURPOSE).nullable(),
+  /** What started it; null for a session from before that was recorded. */
+  startedBy: z.enum(AGENT_STARTED_BY).nullable(),
+  /** The title of the session it sits under, when another agent asked for it. */
+  parent: z.string().nullable(),
   /** The machine it runs on. */
   node: z.string(),
   /** The tool call it is making right now, when it is working and reports them. */
@@ -95,6 +103,8 @@ export const ThreadCardSchema = ThreadSchema.extend({
   ),
   /** The initiative, or failing that the area, it is filed under; null when it has neither. */
   headline: z.string().nullable(),
+  /** The title of the session that split it out, when one did. */
+  originSession: z.string().nullable(),
   /** Merge conflicts it is or was on either side of, newest first. */
   conflicts: z.array(ConflictViewSchema),
 });
@@ -215,6 +225,8 @@ export const TreeNodeSchema = z.object({
   state: z.string(),
   /** What it is on, in a line; null when it has not said. */
   detail: z.string().nullable(),
+  /** What it is for; null when nobody has said, and for a thing Mycroft did or a tool call. */
+  purpose: z.enum(AGENT_PURPOSE).nullable(),
   /** What it runs on and where, in a line: model, effort, node, project, as far as each is known. */
   meta: z.string().nullable(),
   startedAt: z.coerce.date(),

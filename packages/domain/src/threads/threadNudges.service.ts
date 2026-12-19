@@ -171,6 +171,7 @@ export const threadNudgesService = {
           child_id: null,
           session_id: null,
           model: null,
+          purpose: null,
         },
         actor,
       );
@@ -217,6 +218,8 @@ export const threadNudgesService = {
         prompt: bySession ? nudge.draft : null,
         carried,
         model: nudge.model,
+        session_id: nudge.session_id,
+        purpose: nudge.purpose,
       },
       actor,
     );
@@ -270,6 +273,7 @@ export const threadNudgesService = {
         child_id: null,
         session_id: session.id,
         model: input.model ?? null,
+        purpose: input.purpose ?? null,
       },
       actor,
     );

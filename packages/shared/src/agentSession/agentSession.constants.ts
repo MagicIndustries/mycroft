@@ -19,6 +19,27 @@ export type AgentSessionNeeds = (typeof AGENT_SESSION_NEEDS)[number];
 export const AGENT_SESSION_STATE = ['working', 'idle', 'held', 'ended'] as const;
 export type AgentSessionState = (typeof AGENT_SESSION_STATE)[number];
 
+// What an agent is for. Said when it is started, by whatever started it, and
+// shown wherever the agent is; null on a record means nobody has said.
+export const AGENT_PURPOSE = [
+  'research',
+  'plan',
+  'build',
+  'test',
+  'review',
+  'attack',
+  'judge',
+  'coordinate',
+] as const;
+export type AgentPurpose = (typeof AGENT_PURPOSE)[number];
+
+// What started a session. `operator`: by hand, in a terminal or from the
+// console's start form. `mycroft`: for a thread the operator typed. `session`:
+// because another agent asked, by splitting work out or asking another project
+// for it; `parent_session_id` then says which.
+export const AGENT_STARTED_BY = ['operator', 'mycroft', 'session'] as const;
+export type AgentStartedBy = (typeof AGENT_STARTED_BY)[number];
+
 // Two choices for a new session's model that are not catalogue entries: 'auto'
 // has Mycroft's router choose, 'default' leaves it to Claude Code's own
 // setting. Anything else is the name of a ModelOption.

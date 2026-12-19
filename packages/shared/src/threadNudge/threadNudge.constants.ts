@@ -8,6 +8,21 @@ export type ThreadNudgeKind = (typeof THREAD_NUDGE_KIND)[number];
 export const THREAD_NUDGE_SOURCE = ['typing', 'session'] as const;
 export type ThreadNudgeSource = (typeof THREAD_NUDGE_SOURCE)[number];
 
+// What the new thread's work is for: the same words an agent carries. Written
+// out here because one model's vocabulary may not import another's; a test
+// holds the lists equal.
+export const THREAD_NUDGE_PURPOSE = [
+  'research',
+  'plan',
+  'build',
+  'test',
+  'review',
+  'attack',
+  'judge',
+  'coordinate',
+] as const;
+export type ThreadNudgePurpose = (typeof THREAD_NUDGE_PURPOSE)[number];
+
 export const THREAD_NUDGE_RELATION = ['blocking', 'aside'] as const;
 export type ThreadNudgeRelation = (typeof THREAD_NUDGE_RELATION)[number];
 

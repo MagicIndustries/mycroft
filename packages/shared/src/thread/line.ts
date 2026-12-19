@@ -14,6 +14,9 @@
 //                     "/pin 2" puts it second among the pinned ones
 //   /project name     say which project the thread works in
 //   /model name       say which model the thread's next session starts on
+//   /purpose word     say what the thread's work is for: research, plan,
+//                     build, test, review, attack, judge, coordinate; "none"
+//                     takes it back
 //   /split text       a new thread split out of the one in focus, which waits
 //                     for it; alone, on a split thread, it makes it one the
 //                     parent waits for
@@ -31,7 +34,7 @@ import type { ThreadRelation } from './thread.constants.js';
 
 export type ParsedLine =
   | { do: 'prompt' | 'note' | 'later'; text: string; to: string | null; fresh: boolean }
-  | { do: 'title' | 'project' | 'model'; text: string; to: string | null }
+  | { do: 'title' | 'project' | 'model' | 'purpose'; text: string; to: string | null }
   | { do: 'split'; text: string; to: string | null; relation: ThreadRelation }
   | { do: 'relate'; to: string | null; relation: ThreadRelation }
   | { do: 'done'; to: string | null; anyway: boolean }
@@ -40,7 +43,7 @@ export type ParsedLine =
   | { do: 'pin'; to: string | null; at: number | null }
   | { do: 'error'; message: string };
 
-const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project', 'model']);
+const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project', 'model', 'purpose']);
 const ALONE = new Set(['reopen', 'go', 'unpin']);
 
 export function parseLine(raw: string): ParsedLine {
@@ -77,7 +80,8 @@ export function parseLine(raw: string): ParsedLine {
   if (word && WITH_TEXT.has(word)) {
     const text = rest.slice(command[0].length).trim();
     if (text === '') return { do: 'error', message: `/${word} needs some text after it.` };
-    if (word === 'title' || word === 'project' || word === 'model') return { do: word, text, to };
+    if (word === 'title' || word === 'project' || word === 'model' || word === 'purpose')
+      return { do: word, text, to };
     if (word === 'note' || word === 'later') return { do: word, text, to, fresh: false };
     return { do: 'prompt', text, to, fresh: word === 'new' };
   }

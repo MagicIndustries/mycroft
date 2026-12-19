@@ -9,6 +9,7 @@ import type {
 import { cn } from '../../lib/utils.js';
 import { elapsed } from '../agentSession/sessionDisplay.js';
 import { STATE_LABEL } from './consoleModel.js';
+import { PurposeMark } from './PurposeMark.js';
 import { threadApi } from './thread.api.js';
 import { hasOpenThreads, isOver, leaving, ofKind, tally, type Branch } from './treeModel.js';
 
@@ -167,6 +168,7 @@ function AgentChip({ branch, depth }: { branch: Branch; depth: ThreadDepth }) {
         <span className="min-w-0 truncate" title={node.label}>
           {node.label}
         </span>
+        <PurposeMark purpose={node.purpose} />
         <span className={cn('shrink-0', tone.text)}>{tone.label}</span>
       </p>
       {tone.live && now ? (
@@ -231,6 +233,7 @@ export function SessionCard({
             {node.label}
           </Link>
         )}
+        <PurposeMark purpose={node.purpose} className="text-[11px]" />
         <span className={cn('shrink-0 text-[11px]', tone.text)}>{tone.label}</span>
       </p>
       {tone.live && doing ? (
@@ -412,6 +415,7 @@ export function ThreadCardView({
           >
             {node.label}
           </Link>
+          <PurposeMark purpose={node.purpose} className="text-[11px]" />
           <span className={cn('shrink-0 text-[11px]', own ? 'text-primary' : tone.text)}>
             {own ? "Mycroft's own" : tone.label}
           </span>

@@ -12,7 +12,9 @@ import { auditColumns } from '@hodor/core/schema/postgres';
 import { project } from '../project/project.table.js';
 import { user } from '../user/user.table.js';
 import type {
+  ThreadOrigin,
   ThreadOwner,
+  ThreadPurpose,
   ThreadRelation,
   ThreadSplitBy,
 } from '@app/shared/thread/thread.constants.js';
@@ -42,6 +44,13 @@ export const thread = pgTable('thread', {
   // Where it sits among the threads the operator pinned to the top of the
   // list, lowest first; null for a thread that is not pinned.
   pinOrder: integer('pin_order'),
+  // Where it came from, and the session that split it out when one did. Null
+  // for a thread from before this was recorded.
+  origin: varchar('origin', { length: 255 }).$type<ThreadOrigin>(),
+  // No foreign key: the session table refers to this one.
+  origin_session_id: integer('origin_session_id'),
+  // What its work is for; the sessions started for it carry the same.
+  purpose: varchar('purpose', { length: 255 }).$type<ThreadPurpose>(),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

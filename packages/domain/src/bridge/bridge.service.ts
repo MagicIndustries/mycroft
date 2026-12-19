@@ -26,6 +26,10 @@ import type {
   SessionTimeline,
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
+import type {
+  AgentPurpose,
+  AgentStartedBy,
+} from '@app/shared/agentSession/agentSession.constants.js';
 import { approvalService, summarise } from '../approval/approval.service.js';
 import { riskService } from '../risk/risk.service.js';
 import { authService } from '../auth/auth.service.js';
@@ -294,6 +298,9 @@ const pendingStarts = new Map<
     model: string;
     permissionMode: string | null;
     thread_id: number | null;
+    purpose: AgentPurpose | null;
+    startedBy: AgentStartedBy;
+    parent_session_id: number | null;
   }
 >();
 
@@ -380,6 +387,10 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       model: asked?.model ?? null,
       permissionMode: asked?.permissionMode ?? null,
       thread_id: asked?.thread_id ?? null,
+      purpose: asked?.purpose ?? null,
+      // One Mycroft did not ask for was started by hand, in a terminal.
+      startedBy: asked?.startedBy ?? 'operator',
+      parent_session_id: asked?.parent_session_id ?? null,
     },
     actor,
   );
@@ -721,6 +732,12 @@ export const bridgeService = {
     // What the router reads to choose a model, when that is not the whole of
     // what the session is told: a thread's ask, without the brief around it.
     ask?: string,
+    // What started it, when that was not the operator filling in the start
+    // form: Mycroft for a thread, or another session's ask.
+    by: { startedBy: AgentStartedBy; parent_session_id: number | null } = {
+      startedBy: 'operator',
+      parent_session_id: null,
+    },
   ): Promise<SessionStartResult | { error: string } | null> {
     const project =
       input.project_id === null ? null : await projectService.findById(input.project_id);
@@ -780,6 +797,8 @@ export const bridgeService = {
           task,
           model: ran,
           thread_id: input.thread_id ?? null,
+          purpose: input.purpose ?? null,
+          ...by,
         },
         actor,
       );
@@ -793,6 +812,8 @@ export const bridgeService = {
         model: ran,
         permissionMode,
         thread_id: input.thread_id ?? null,
+        purpose: input.purpose ?? null,
+        ...by,
       });
       const rulesFile = project ? await rulesFileFor(project.id, cwd, title) : null;
       started = await claudeCode.start({

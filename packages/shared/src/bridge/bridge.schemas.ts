@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DECISION_SCOPE } from '../decision/decision.constants.js';
 import { THREAD_RELATION } from '../thread/thread.constants.js';
+import { AGENT_PURPOSE } from '../agentSession/agentSession.constants.js';
 import { BRIDGE_DELIVERY } from './bridge.constants.js';
 import {
   AGENT_SESSION_LAUNCH,
@@ -118,6 +119,8 @@ export const BridgeSplitProposeSchema = z.object({
   ask: z.string().trim().min(1),
   /** The model the new thread should run on, by its name in the catalogue; left out for the parent's. */
   model: z.string().trim().min(1).max(100).optional(),
+  /** What the new thread's work is for, when the session says. */
+  purpose: z.enum(AGENT_PURPOSE).optional(),
 });
 export type BridgeSplitPropose = z.infer<typeof BridgeSplitProposeSchema>;
 
