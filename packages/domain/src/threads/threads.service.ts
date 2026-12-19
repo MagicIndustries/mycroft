@@ -23,6 +23,8 @@ import {
 } from '@app/shared/agentSession/agentSession.constants.js';
 import { PURPOSE_MEANS, readPurpose, repoRule } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
+import { loadService } from '../node/load.service.js';
+import { capacityLines } from '@app/shared/thread/capacityLines.js';
 import { limitsService } from '../limits/limits.service.js';
 import { webUrlOf } from '@app/shared/gitLinks.js';
 import { repoService } from '../repo/repo.service.js';
@@ -955,6 +957,14 @@ async function answerGeneral(
         said: e.body,
         came: e.outcome ?? (e.thread_id === null ? null : `It went to thread ${e.thread_id}.`),
       }));
+    const capacity = capacityLines(
+      {
+        ...(await limitsService.capacity()),
+        quotas: await quotaService.standing(),
+        nodes: await loadService.standing(),
+      },
+      new Date(),
+    );
     const read = await own(
       {
         kind: 'answer_line',
@@ -965,6 +975,7 @@ async function answerGeneral(
         readGeneralLine({
           text,
           earlier,
+          capacity,
           threads: listed.map((t) => ({
             id: t.id,
             title: t.title,
@@ -1052,6 +1063,7 @@ export const threadsService = {
       ),
       capacity: await limitsService.capacity(),
       quotas: await quotaService.standing(),
+      nodes: await loadService.standing(),
     };
   },
 

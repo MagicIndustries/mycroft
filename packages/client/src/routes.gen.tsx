@@ -13,6 +13,7 @@ import { mergeConflictRoutes } from './modules/mergeConflict/mergeConflict.route
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
 import { modelPreferenceRoutes } from './modules/modelPreference/modelPreference.routes.js';
 import { modelTrialRoutes } from './modules/modelTrial/modelTrial.routes.js';
+import { nodeLoadRoutes } from './modules/nodeLoad/nodeLoad.routes.js';
 import { orchestratorActionRoutes } from './modules/orchestratorAction/orchestratorAction.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
 import { ownCallRoutes } from './modules/ownCall/ownCall.routes.js';
@@ -57,6 +58,7 @@ export const moduleRoutes = [
   ...modelOptionRoutes,
   ...modelPreferenceRoutes,
   ...modelTrialRoutes,
+  ...nodeLoadRoutes,
   ...orchestratorActionRoutes,
   ...organisationRoutes,
   ...ownCallRoutes,

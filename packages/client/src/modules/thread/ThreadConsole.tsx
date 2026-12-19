@@ -1,4 +1,5 @@
 import { addTokens, NO_TOKENS, tokenLine } from '@app/shared/agentSession/tokenUse.js';
+import { nodeLoadLine } from '@app/shared/nodeLoad/nodeLoadView.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -1889,6 +1890,7 @@ export function ThreadConsole() {
   const queuedForRoom = threads.filter((t) => t.state === 'waiting').length;
   const capacity = overview.data?.status === 200 ? overview.data.body.capacity : null;
   const quotas = overview.data?.status === 200 ? overview.data.body.quotas : [];
+  const nodes = overview.data?.status === 200 ? overview.data.body.nodes : [];
   const aim =
     target !== null
       ? (focused?.title ?? `thread ${target}`)
@@ -1938,6 +1940,16 @@ export function ThreadConsole() {
             </Link>
           ) : null;
         })}
+        {nodes.map((node) => (
+          <Link
+            key={node.machine_id}
+            to="/nodeLoads"
+            className="text-muted-foreground hover:underline"
+            title={`${node.name}: its load as a percent of its ${node.cores} cores, and its memory, read ${new Date(node.readAt).toLocaleTimeString()}. Open the readings.`}
+          >
+            {node.name}: {nodeLoadLine(node)}
+          </Link>
+        ))}
         <span className="ml-auto flex gap-4 text-muted-foreground">
           <button
             type="button"

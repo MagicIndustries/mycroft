@@ -13,6 +13,7 @@ import { THREAD_OWNER, THREAD_RELATION } from './thread.constants.js';
 import { TRANSCRIPT_VOICE } from './transcriptVoice.js';
 import { ThreadSchema } from './thread.schemas.js';
 import { AccountQuotaSchema } from '../quotaReading/accountQuota.js';
+import { NodeLoadViewSchema } from '../nodeLoad/nodeLoadView.js';
 
 // ---- the console's view of threads ----
 //
@@ -134,6 +135,8 @@ export const ThreadsOverviewSchema = z.object({
   answered: z.array(z.object({ entry_id: z.number().int(), outcome: z.string() })),
   /** Each account and how much of its limits is used, as last read. */
   quotas: z.array(AccountQuotaSchema),
+  /** Each node and how busy it was when last read. */
+  nodes: z.array(NodeLoadViewSchema),
 });
 export type ThreadsOverview = z.infer<typeof ThreadsOverviewSchema>;
 

@@ -228,6 +228,12 @@
       "client": "client",
       "audit": "full",
       "readonly": true
+    },
+    "NodeLoad": {
+      "api": "control",
+      "client": "client",
+      "audit": "full",
+      "readonly": true
     }
   },
   "apis": {
