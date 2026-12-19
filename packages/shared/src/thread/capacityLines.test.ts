@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capacityLines } from './capacityLines.js';
+import { backlogLine, capacityLines, placesFree } from './capacityLines.js';
 
 const now = new Date('2026-12-20T00:00:00Z');
 
@@ -52,5 +52,35 @@ describe('capacityLines', () => {
     expect(capacityLines({ working: 1, limit: null, quotas: [], nodes: [] }, now)).toEqual([
       '1 sessions working; no limit on how many may',
     ]);
+  });
+});
+
+describe('room and backlog', () => {
+  it('says what holds a new session and what is waiting to be fed in', () => {
+    expect(
+      capacityLines(
+        {
+          working: 6,
+          limit: 6,
+          quotas: [],
+          nodes: [],
+          held: 'Waiting for room: 6 sessions are working and the limit "Sessions" is 6.',
+          backlog: { notes: 3, queued: 1 },
+        },
+        now,
+      ).slice(1),
+    ).toEqual([
+      'a new session would not start now: Waiting for room: 6 sessions are working and the limit "Sessions" is 6.',
+      'kept and not yet acted on: 3 notes and 1 queued line',
+    ]);
+  });
+  it('counts the places free', () => {
+    expect(placesFree({ working: 2, limit: 6, held: null })).toBe(4);
+    expect(placesFree({ working: 2, limit: null, held: null })).toBeNull();
+    expect(placesFree({ working: 2, limit: 6, held: 'the node is busy' })).toBe(0);
+  });
+  it('has no backlog line when nothing is kept', () => {
+    expect(backlogLine({ notes: 0, queued: 0 })).toBeNull();
+    expect(backlogLine({ notes: 1, queued: 0 })).toBe('1 note');
   });
 });

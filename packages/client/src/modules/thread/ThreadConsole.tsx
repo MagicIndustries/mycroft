@@ -1,5 +1,6 @@
 import { addTokens, NO_TOKENS, tokenLine } from '@app/shared/agentSession/tokenUse.js';
 import { nodeLoadLine } from '@app/shared/nodeLoad/nodeLoadView.js';
+import { backlogLine, placesFree } from '@app/shared/thread/capacityLines.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -1941,6 +1942,9 @@ export function ThreadConsole() {
   const capacity = overview.data?.status === 200 ? overview.data.body.capacity : null;
   const quotas = overview.data?.status === 200 ? overview.data.body.quotas : [];
   const nodes = overview.data?.status === 200 ? overview.data.body.nodes : [];
+  const backlog = overview.data?.status === 200 ? overview.data.body.backlog : null;
+  const room = capacity ? placesFree(capacity) : 0;
+  const kept = backlog ? backlogLine(backlog) : null;
   const aim =
     target !== null
       ? (focused?.title ?? `thread ${target}`)
@@ -1972,6 +1976,18 @@ export function ThreadConsole() {
             {capacity.limit === null && capacity.working === 1 ? '' : 's'} working
             {queuedForRoom > 0 ? ` · ${queuedForRoom} waiting for room` : ''}
           </Link>
+        ) : null}
+        {capacity && room !== 0 && kept ? (
+          <span
+            className="text-success"
+            title="There is room to start more work, and these are kept with nothing yet done with them. /go on the general line sends the oldest queued line on; a note is started by typing it as a line."
+          >
+            {room === null ? 'room for more' : `room for ${room} more`} · {kept} kept
+          </span>
+        ) : capacity?.held ? (
+          <span className="text-muted-foreground" title={capacity.held}>
+            no room now
+          </span>
         ) : null}
         {quotas.map((quota) => {
           const line = quotaLine(quota, now);

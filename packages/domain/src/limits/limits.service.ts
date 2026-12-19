@@ -129,10 +129,27 @@ export const limitsService = {
     return splitHeld(limits, { depth: tree.depth, live });
   },
 
-  /** How many sessions are working, and how many may; null for no limit. */
-  async capacity(): Promise<{ working: number; limit: number | null }> {
+  /**
+   * How many sessions are working and how many may (null for no limit), and
+   * why a new one would not start now, when it would not: the sessions limit
+   * or a limit on the node, against the node's last scheduled reading. Null
+   * when one would start.
+   */
+  async capacity(): Promise<{ working: number; limit: number | null; held: string | null }> {
     const limits = await this.inForce();
     const working = await workingNow();
-    return { working, limit: limits.sessions_working?.amount ?? null };
+    const here = await nodeService.here(await systemActor());
+    const read = (await loadService.standing()).find((n) => n.machine_id === here.id);
+    const held = startHeld(limits, {
+      working,
+      // A thread's own token limit is about that thread, not about room.
+      treeTokens: 0,
+      ...(read ? { node: read } : {}),
+    });
+    return {
+      working,
+      limit: limits.sessions_working?.amount ?? null,
+      held: held && 'wait' in held ? held.wait.replace(/ It starts when .*$/, '') : null,
+    };
   },
 };
