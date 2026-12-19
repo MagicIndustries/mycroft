@@ -45,6 +45,7 @@ import { consoleService } from '../console/console.service.js';
 import { machineService } from '../machine/machine.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { readCommand } from './commands.js';
+import { helpersService } from './helpers.service.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { projectService } from '../project/project.service.js';
 import { namedProject } from './namedProject.js';
@@ -1162,13 +1163,30 @@ export const threadsService = {
           who: null,
         });
       }
+      // What it said itself, between its tool calls, in the order it happened.
+      const words =
+        row.origin_session_id === null || row.helperKey === null
+          ? []
+          : await helpersService.wordsOf(row.origin_session_id, row.helperKey);
+      for (const word of words)
+        items.push({
+          key: word.key,
+          at: word.at,
+          kind: 'reply',
+          voice: 'speaks',
+          text: word.text,
+          who: row.summary ? `${row.summary} helper` : 'helper',
+        });
+      const started = items.shift();
+      items.sort((a, b) => a.at.getTime() - b.at.getTime());
+      if (started) items.unshift(started);
       if (row.closedAt)
         items.push({
           key: 'helper-end',
           at: row.closedAt,
           kind: 'lifecycle',
           voice: 'record',
-          text: `Finished after ${calls.length} tool ${calls.length === 1 ? 'call' : 'calls'}. What it found went back to ${session?.title ?? 'its session'}, which is where to read it.`,
+          text: `Finished after ${calls.length} tool ${calls.length === 1 ? 'call' : 'calls'}. What it found went back to ${session?.title ?? 'its session'}.`,
           who: null,
         });
       return { thread: card, items, history: [] };
