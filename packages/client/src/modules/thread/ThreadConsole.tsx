@@ -8,7 +8,7 @@ import {
   readingPlace,
   scrollToEnd,
   scrollWithin,
-} from './scrollFollow.js';
+} from '../../ui/scrollFollow.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';

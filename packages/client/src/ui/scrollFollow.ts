@@ -58,3 +58,15 @@ export function holdPlace(box: HTMLElement, place: ReadingPlace): void {
 export function scrollToEnd(box: HTMLElement): void {
   box.scrollTop = box.scrollHeight;
 }
+
+/**
+ * The box that scrolls `element`: the nearest one above it that scrolls up
+ * and down, or the page itself when none does.
+ */
+export function scrollParent(element: Element): HTMLElement {
+  for (let at = element.parentElement; at; at = at.parentElement) {
+    const flow = getComputedStyle(at).overflowY;
+    if ((flow === 'auto' || flow === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+  }
+  return (document.scrollingElement ?? document.documentElement) as HTMLElement;
+}
