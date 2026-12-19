@@ -835,6 +835,8 @@ agentSessionService.onStoppedWorking((threadId) => {
 });
 // A limit that was raised or taken away makes room as well.
 workLimitService.onChanged(handOnWaiting);
+// So does a node that has quietened: each reading of its load is a chance.
+loadService.onRead(handOnWaiting);
 
 bridgeService.onSleep(async () => {
   void mergeRelayService.check().catch(() => undefined);

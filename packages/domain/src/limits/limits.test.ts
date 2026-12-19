@@ -59,11 +59,46 @@ describe('work limits', () => {
     expect(splitHeld(limits, { depth: 0, live: 3 })).toBeNull();
     expect(splitHeld(limits, { depth: 0, live: 4 })).toMatch(/4 sessions are already/);
   });
-  it('starts with one limit of each kind, each saying what its figure rests on', () => {
-    expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual([...WORK_LIMIT_KIND].sort());
+  it('starts with one limit of each kind but the node ones, each saying what its figure rests on', () => {
+    // The limits on a node's load and memory have no starting figure: there
+    // were a few hours of readings when they were added, not enough to rest one on.
+    const unseeded = ['node_load_percent', 'node_memory_free_gb'];
+    expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual(
+      WORK_LIMIT_KIND.filter((kind) => !unseeded.includes(kind)).sort(),
+    );
     for (const limit of STARTING_LIMITS) {
       expect(limit.amount).toBeGreaterThan(0);
       expect(limit.reason).toMatch(/starting figure/i);
     }
+  });
+});
+
+describe('limits on the node', () => {
+  const node = { name: 'ursa', loadPercent: 80, memoryAvailableMb: 8 * 1024 };
+  const facts = { working: 0, treeTokens: 0, node };
+  it('holds a start while the node is at or above its load limit', () => {
+    const held = startHeld({ node_load_percent: { name: 'Load', amount: 80 } }, facts);
+    expect(held && 'wait' in held && held.wait).toContain('ursa is at 80% load');
+    expect(startHeld({ node_load_percent: { name: 'Load', amount: 81 } }, facts)).toBeNull();
+  });
+  it('holds a start while the node has less memory free than asked', () => {
+    const held = startHeld({ node_memory_free_gb: { name: 'Memory', amount: 16 } }, facts);
+    expect(held && 'wait' in held && held.wait).toContain('8 GB of memory free');
+    expect(startHeld({ node_memory_free_gb: { name: 'Memory', amount: 8 } }, facts)).toBeNull();
+  });
+  it('does not hold on memory that could not be read, or with no node given', () => {
+    const limits = { node_memory_free_gb: { name: 'Memory', amount: 16 } };
+    expect(startHeld(limits, { ...facts, node: { ...node, memoryAvailableMb: null } })).toBeNull();
+    expect(startHeld(limits, { working: 0, treeTokens: 0 })).toBeNull();
+  });
+  it('takes the higher of two memory floors and the lower of two load ceilings', () => {
+    const rows = [
+      { name: 'a', kind: 'node_memory_free_gb' as const, amount: 8, status: 'active' },
+      { name: 'b', kind: 'node_memory_free_gb' as const, amount: 16, status: 'active' },
+      { name: 'c', kind: 'node_load_percent' as const, amount: 90, status: 'active' },
+      { name: 'd', kind: 'node_load_percent' as const, amount: 70, status: 'active' },
+    ];
+    expect(inForce(rows).node_memory_free_gb?.amount).toBe(16);
+    expect(inForce(rows).node_load_percent?.amount).toBe(70);
   });
 });
