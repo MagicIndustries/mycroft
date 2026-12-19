@@ -23,6 +23,14 @@ export const threadEntryRepository = {
       )
       .orderBy(asc(threadEntry.id));
   },
+  /** The notes and queued lines nothing has yet been done with, oldest first. */
+  findOpenKept(): Promise<ThreadEntryRow[]> {
+    return db
+      .select()
+      .from(threadEntry)
+      .where(and(inArray(threadEntry.kind, ['note', 'later']), isNull(threadEntry.doneAt)))
+      .orderBy(asc(threadEntry.id));
+  },
   /** How many notes are kept and lines queued that nothing has yet been done with. */
   async countOpen(): Promise<{ notes: number; queued: number }> {
     const rows = await db

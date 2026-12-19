@@ -229,6 +229,29 @@ export const ThreadSeenSchema = z.object({ ids: z.array(z.number().int()) });
 /** How many of them had stopped since they were last looked at. */
 export const ThreadSeenResultSchema = z.object({ seen: z.number().int() });
 
+// ---- what is kept ----
+//
+// A note, or a line queued with /later, that nothing has yet been done with.
+// These are what the operator can feed in when there is room for more work.
+export const KeptItemSchema = z.object({
+  id: z.number().int(),
+  kind: z.enum(['note', 'later']),
+  text: z.string(),
+  /** The thread it was kept on; null when it was typed to Mycroft with none in focus. */
+  thread_id: z.number().int().nullable(),
+  thread: z.string().nullable(),
+  at: z.coerce.date(),
+});
+export type KeptItem = z.infer<typeof KeptItemSchema>;
+export const KeptListSchema = z.object({ items: z.array(KeptItemSchema) });
+
+/** What to do with a kept item: start the work it describes, or set it aside as dealt with. */
+export const KeptSettleSchema = z.object({
+  id: z.number().int(),
+  do: z.enum(['start', 'aside']),
+});
+export type KeptSettle = z.infer<typeof KeptSettleSchema>;
+
 export const ThreadNudgeAnswerSchema = z.object({ id: z.number().int() });
 
 // How far down threads are opened up wherever they are listed: only the

@@ -1709,6 +1709,91 @@ function Context({
   );
 }
 
+/**
+ * What is kept with nothing yet done with it: notes, and lines queued with
+ * /later. Each can be started (a new thread, or the next prompt of the thread
+ * it was kept on) or set aside as dealt with.
+ */
+function KeptPanel({ onClose, onPick }: { onClose: () => void; onPick: (id: number) => void }) {
+  const queryClient = useQueryClient();
+  const kept = threadApi.kept.useQuery({ queryKey: [...KEY, 'kept'] });
+  const [failed, setFailed] = useState<string | null>(null);
+  const settle = threadApi.settleKept.useMutation({
+    onSuccess: (result) => {
+      const answer = result.body as ThreadSaid;
+      setFailed(answer.did === 'error' ? answer.message : null);
+      void queryClient.invalidateQueries({ queryKey: [...KEY] });
+      // Started work is where the operator goes next.
+      if (answer.did !== 'error' && answer.did !== 'changed' && answer.thread_id !== null) {
+        onPick(answer.thread_id);
+        onClose();
+      }
+    },
+    onError: () => setFailed('Mycroft did not answer. Nothing was changed.'),
+  });
+  const items = kept.data?.status === 200 ? kept.data.body.items : [];
+  return (
+    <section
+      aria-label="Kept"
+      className="absolute left-80 right-0 top-0 z-20 max-h-[60%] overflow-y-auto overscroll-contain border-b bg-card p-3 text-xs shadow-lg lg:right-72"
+    >
+      <header className="flex items-baseline justify-between">
+        <h2 className="text-[11px] uppercase tracking-wide text-muted-foreground">
+          Kept, with nothing yet done with it
+        </h2>
+        <button type="button" onClick={onClose} className="text-muted-foreground hover:underline">
+          close
+        </button>
+      </header>
+      {failed ? <p className="mt-1 text-warning">{failed}</p> : null}
+      {kept.isPending ? (
+        <p className="mt-2 text-muted-foreground">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="mt-2 text-muted-foreground">Nothing is kept.</p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-start gap-3 border-l-2 border-primary pl-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-muted-foreground">
+                  {item.kind === 'note' ? 'note' : 'queued'} ·{' '}
+                  {item.thread ? `on ${item.thread}` : 'no thread'} ·{' '}
+                  {new Date(item.at).toLocaleDateString()}
+                </p>
+                <p className="whitespace-pre-wrap break-words">{item.text}</p>
+              </div>
+              <span className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  disabled={settle.isPending}
+                  onClick={() => settle.mutate({ body: { id: item.id, do: 'start' } })}
+                  title={
+                    item.thread
+                      ? `Send this to "${item.thread}" as its next prompt`
+                      : 'Start a new thread for this'
+                  }
+                  className="rounded border border-success px-2 py-0.5 font-semibold text-success hover:bg-success/10"
+                >
+                  Start it
+                </button>
+                <button
+                  type="button"
+                  disabled={settle.isPending}
+                  onClick={() => settle.mutate({ body: { id: item.id, do: 'aside' } })}
+                  title="Mark this as dealt with. Nothing is started."
+                  className="rounded border px-2 py-0.5 font-semibold hover:bg-muted"
+                >
+                  Set aside
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function ThreadConsole() {
   const now = useNow();
   const canSay = useCan(caps.say);
@@ -2019,6 +2104,7 @@ export function ThreadConsole() {
   const backlog = overview.data?.status === 200 ? overview.data.body.backlog : null;
   const room = capacity ? placesFree(capacity) : 0;
   const kept = backlog ? backlogLine(backlog) : null;
+  const [keptOpen, setKeptOpen] = useState(false);
   // While the console is on screen the page itself neither scrolls nor
   // bounces at its edges; put back as it was when the console is left.
   useEffect(() => {
@@ -2068,13 +2154,28 @@ export function ThreadConsole() {
             {queuedForRoom > 0 ? ` · ${queuedForRoom} waiting for room` : ''}
           </Link>
         ) : null}
-        {capacity && room !== 0 && kept ? (
-          <span
-            className="text-success"
-            title="There is room to start more work, and these are kept with nothing yet done with them. /go on the general line sends the oldest queued line on; a note is started by typing it as a line."
+        {kept ? (
+          <button
+            type="button"
+            onClick={() => setKeptOpen((open) => !open)}
+            aria-expanded={keptOpen}
+            className={cn(
+              'hover:underline',
+              capacity && room !== 0 ? 'text-success' : 'text-muted-foreground',
+            )}
+            title={
+              capacity?.held
+                ? `${capacity.held} Kept with nothing yet done with them: ${kept}. Open the list.`
+                : `There is room to start more work, and these are kept with nothing yet done with them: ${kept}. Open the list to start one or set it aside.`
+            }
           >
-            {room === null ? 'room for more' : `room for ${room} more`} · {kept} kept
-          </span>
+            {capacity?.held
+              ? 'no room now'
+              : room === null
+                ? 'room for more'
+                : `room for ${room} more`}{' '}
+            · {kept} kept
+          </button>
         ) : capacity?.held ? (
           <span className="text-muted-foreground" title={capacity.held}>
             no room now
@@ -2175,7 +2276,7 @@ export function ThreadConsole() {
           </span>
         </nav>
       ) : null}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <Rail
           {...(canSay
             ? { onArrange: (pinned: number[]) => arrange.mutate({ body: { pinned } }) }
@@ -2202,6 +2303,9 @@ export function ThreadConsole() {
             focusPrompt();
           }}
         />
+        {keptOpen ? (
+          <KeptPanel onClose={() => setKeptOpen(false)} onPick={(id) => select([id])} />
+        ) : null}
         <main className="flex min-w-0 flex-1">
           {selection.length === 0 ? (
             <Pane
