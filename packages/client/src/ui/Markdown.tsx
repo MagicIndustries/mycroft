@@ -5,6 +5,7 @@ import { renderAllMath } from './markdown/math.js';
 import { renderAllDiagrams } from './markdown/mermaid.js';
 import { renderMarkdown } from './markdown/render.js';
 import './markdown/markdown.css';
+import { scrollParent, scrollWithin } from './scrollFollow.js';
 
 // Text shown as rendered markdown, in place, wherever a prompt or a reply
 // appears. It is rendered the way mdhatter renders a document: the same
@@ -72,9 +73,11 @@ export function Markdown({
     if (!href?.startsWith('#')) return;
     event.preventDefault();
     if (href.length < 2) return;
-    body.current
-      ?.querySelector(`#${CSS.escape(decodeURIComponent(href.slice(1)))}`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const heading = body.current?.querySelector<HTMLElement>(
+      `#${CSS.escape(decodeURIComponent(href.slice(1)))}`,
+    );
+    // Only the box this text sits in is scrolled, never the page around it.
+    if (heading) scrollWithin(scrollParent(heading), heading, 'start');
   };
 
   return (

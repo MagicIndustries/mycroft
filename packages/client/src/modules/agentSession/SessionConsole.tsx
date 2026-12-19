@@ -33,6 +33,7 @@ import {
   useNow,
 } from './sessionDisplay.js';
 import { Markdown } from '../../ui/Markdown.js';
+import { isAtBottom, scrollParent, scrollToEnd, scrollWithin } from '../../ui/scrollFollow.js';
 
 // One session, as a conversation: what it was asked, what it said, the bus
 // messages it sent and received, and a box to say something to it. Open on
@@ -146,16 +147,45 @@ export function SessionConsole() {
   const endSession = agentSessionApi.end.useMutation();
   const archive = agentSessionApi.archive.useMutation();
 
-  // On arrival, start at the point this person last looked; after that, keep
-  // the newest entry in view as the conversation grows.
+  // On arrival, start at the point this person last looked. After that the
+  // newest entry is followed only while they are already at the bottom: once
+  // they have scrolled up to read, the screen never moves under them.
   const end = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLLIElement>(null);
   const arrived = useRef(false);
+  const atBottom = useRef(true);
   const count = timeline.data?.status === 200 ? timeline.data.body.items.length : 0;
+  const shown = count > 0;
+  // Where they have scrolled to is noted as they scroll, so it is known
+  // before new entries change the height.
   useEffect(() => {
-    if (count === 0 || previous === undefined) return;
-    if (!arrived.current && marker.current) marker.current.scrollIntoView({ block: 'start' });
-    else end.current?.scrollIntoView({ block: 'end' });
+    if (!shown || !end.current) return;
+    const box = scrollParent(end.current);
+    const page = box === (document.scrollingElement ?? document.documentElement);
+    const note = () => {
+      atBottom.current = isAtBottom(
+        box.scrollHeight,
+        box.scrollTop,
+        page ? window.innerHeight : box.clientHeight,
+      );
+    };
+    const heard: EventTarget = page ? window : box;
+    heard.addEventListener('scroll', note, { passive: true });
+    return () => heard.removeEventListener('scroll', note);
+  }, [shown]);
+  useEffect(() => {
+    if (count === 0 || previous === undefined || !end.current) return;
+    const box = scrollParent(end.current);
+    if (!arrived.current) {
+      if (marker.current) scrollWithin(box, marker.current, 'start');
+      else scrollToEnd(box);
+      const page = box === (document.scrollingElement ?? document.documentElement);
+      atBottom.current = isAtBottom(
+        box.scrollHeight,
+        box.scrollTop,
+        page ? window.innerHeight : box.clientHeight,
+      );
+    } else if (atBottom.current) scrollToEnd(box);
     arrived.current = true;
   }, [count, previous]);
 
