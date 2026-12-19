@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, like } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, like } from 'drizzle-orm';
 import { db } from '#db';
 import { threadEntry, type ThreadEntryRow } from './threadEntry.table.js';
 import { threadEntryRepositoryBase as base } from './threadEntry.repository.base.js';
@@ -22,6 +22,16 @@ export const threadEntryRepository = {
         ),
       )
       .orderBy(asc(threadEntry.id));
+  },
+  /** How many notes are kept and lines queued that nothing has yet been done with. */
+  async countOpen(): Promise<{ notes: number; queued: number }> {
+    const rows = await db
+      .select({ kind: threadEntry.kind, n: count() })
+      .from(threadEntry)
+      .where(and(inArray(threadEntry.kind, ['note', 'later']), isNull(threadEntry.doneAt)))
+      .groupBy(threadEntry.kind);
+    const of = (kind: string) => rows.find((r) => r.kind === kind)?.n ?? 0;
+    return { notes: of('note'), queued: of('later') };
   },
   /** Everything typed into these threads, oldest first. */
   findForThreads(ids: number[]): Promise<ThreadEntryRow[]> {

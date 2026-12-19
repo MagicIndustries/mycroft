@@ -136,7 +136,14 @@ export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 export const ThreadsOverviewSchema = z.object({
   threads: z.array(ThreadCardSchema),
   /** Sessions working now, and how many may at once; null when nothing limits it. */
-  capacity: z.object({ working: z.number().int(), limit: z.number().int().nullable() }),
+  capacity: z.object({
+    working: z.number().int(),
+    limit: z.number().int().nullable(),
+    /** Why a new session would not start now; null when one would. */
+    held: z.string().nullable(),
+  }),
+  /** What is kept and not yet acted on: notes, and lines queued with /later. */
+  backlog: z.object({ notes: z.number().int(), queued: z.number().int() }),
   /** Lines typed with no thread in focus that became threads: the line's id and the thread it opened. */
   opened: z.array(z.object({ entry_id: z.number().int(), thread_id: z.number().int() })),
   /** Lines typed with no thread in focus that Mycroft has finished reading, and what came of each. */

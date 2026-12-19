@@ -969,6 +969,7 @@ async function answerGeneral(
     const capacity = capacityLines(
       {
         ...(await limitsService.capacity()),
+        backlog: await threadEntryService.countOpen(),
         quotas: await quotaService.standing(),
         nodes: await loadService.standing(),
       },
@@ -1071,6 +1072,7 @@ export const threadsService = {
         e.doneAt !== null && e.outcome ? [{ entry_id: e.id, outcome: e.outcome }] : [],
       ),
       capacity: await limitsService.capacity(),
+      backlog: await threadEntryService.countOpen(),
       quotas: await quotaService.standing(),
       nodes: await loadService.standing(),
     };
