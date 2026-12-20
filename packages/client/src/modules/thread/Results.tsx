@@ -251,10 +251,23 @@ function Reading({
  * The pictures named in something that was said, shown under it. Nothing at
  * all when it names none, or when none of them can be found.
  */
-export function MediaStrip({ text, threadId }: { text: string; threadId: number | null }) {
+/** The pictures a piece of text names. */
+export const picturesIn = (text: string): string[] =>
+  pathsIn(text).filter((path) => fileKind(path) === 'image');
+
+export function MediaStrip({
+  text,
+  threadId,
+  only,
+}: {
+  text: string;
+  threadId: number | null;
+  /** Which of the pictures named are drawn here; all of them when absent. */
+  only?: (path: string) => boolean;
+}) {
   const pictures = useMemo(
-    () => pathsIn(text).filter((path) => fileKind(path) === 'image'),
-    [text],
+    () => picturesIn(text).filter((path) => only?.(path) ?? true),
+    [text, only],
   );
   const [large, setLarge] = useState<Shown | null>(null);
   if (pictures.length === 0) return null;
@@ -336,6 +349,33 @@ const OTHERS_SHOWN = 6;
  * read from what each thread's branch added or changed, so it is there
  * whether or not a session thought to say so.
  */
+/** What a thread and those under it made, asked again when its state changes: that is when its work moves. */
+function useOutputs(thread: ThreadCard) {
+  return threadApi.outputs.useQuery({
+    queryKey: ['outputs', thread.id, thread.state],
+    queryData: { query: { thread_id: thread.id } },
+    staleTime: 15_000,
+  });
+}
+
+/**
+ * Beside the Output tab's name: a mark when there is a published page to look
+ * at, so a page is never only a link somewhere in the history.
+ */
+export function OutputMark({ thread }: { thread: ThreadCard }) {
+  const outputs = useOutputs(thread);
+  const pages = outputs.data?.status === 200 ? outputs.data.body.pages.length : 0;
+  if (pages === 0) return null;
+  return (
+    <span
+      title={`${pages} published ${pages === 1 ? 'page' : 'pages'} to look at`}
+      className="ml-1 rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground"
+    >
+      ↗ {pages}
+    </span>
+  );
+}
+
 export function ResultsPanel({
   thread,
   whenEmpty = null,
@@ -344,18 +384,14 @@ export function ResultsPanel({
   /** What to show when the thread has made no files. */
   whenEmpty?: ReactNode;
 }) {
-  // Asked again when the thread's state changes: that is when its work moves.
-  const outputs = threadApi.outputs.useQuery({
-    queryKey: ['outputs', thread.id, thread.state],
-    queryData: { query: { thread_id: thread.id } },
-    staleTime: 15_000,
-  });
+  const outputs = useOutputs(thread);
   const [large, setLarge] = useState<Shown | null>(null);
   const [all, setAll] = useState(false);
   const [reading, setReading] = useState<OutputItem | null>(null);
   const items = outputs.data?.status === 200 ? outputs.data.body.items : [];
+  const published = outputs.data?.status === 200 ? outputs.data.body.pages : [];
   const more = outputs.data?.status === 200 ? outputs.data.body.more : 0;
-  if (items.length === 0)
+  if (items.length === 0 && published.length === 0)
     return outputs.isPending ? (
       <p className="text-muted-foreground">Reading what it made…</p>
     ) : outputs.isError ? (
@@ -387,6 +423,7 @@ export function ResultsPanel({
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-primary">Results</h3>
         <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
           {items.length + more} files
+          {published.length > 0 ? ` · ${published.length} published` : ''}
           {fromBelow.size > 0 ? ` · from ${[...fromBelow].join(', ')}` : ''}
         </span>
         <button
@@ -398,6 +435,40 @@ export function ResultsPanel({
           refresh
         </button>
       </header>
+
+      {published.length > 0 ? (
+        <div>
+          <p className={heading}>Published pages · {published.length}</p>
+          <ul className="mt-1 space-y-1">
+            {published.map((page, at) => (
+              <li key={page.url}>
+                <a
+                  href={page.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  title={`${page.url}\nOpens in a new tab`}
+                  className={cn(
+                    'flex items-baseline gap-2 rounded-md border px-2 py-1 hover:border-primary',
+                    at === 0 ? 'border-primary/60 bg-primary/5' : '',
+                  )}
+                >
+                  <span className="text-primary">↗</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {at === 0 ? 'Latest page' : 'Page'}
+                    <span className="text-muted-foreground"> · {page.thread}</span>
+                  </span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {new Date(page.at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {pages.length > 0 ? (
         <div>
@@ -422,7 +493,7 @@ export function ResultsPanel({
                 shown={{
                   path: item.path,
                   name: item.name,
-                  caption: item.name.replace(/\.[a-z0-9]+$/i, ''),
+                  caption: `${item.name.replace(/\.[a-z0-9]+$/i, '')}${item.earlier > 0 ? ` · latest of ${item.earlier + 1}` : ''}`,
                 }}
                 threadId={thread.id}
                 onLarge={setLarge}

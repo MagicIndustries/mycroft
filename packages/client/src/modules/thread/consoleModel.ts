@@ -454,3 +454,23 @@ export function drawn<T extends { key: string; voice: string; at: Date }>(
   flush();
   return out;
 }
+
+/** Two files are taken for the same picture when they end in the same folder and name. */
+export const pictureKey = (path: string): string => path.split('/').slice(-2).join('/');
+
+/**
+ * Where in a history each picture is last mentioned, by picture: it is drawn
+ * there and nowhere earlier, so the newest version is what is seen and the same
+ * picture is not drawn over and over down the page. Only what is said to the
+ * operator or by them is read.
+ */
+export function latestPictures(
+  items: readonly { key: string; voice: string; text: string }[],
+  picturesIn: (text: string) => string[],
+): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const item of items)
+    if (item.voice === 'speaks' || item.voice === 'you')
+      for (const path of picturesIn(item.text)) latest.set(pictureKey(path), item.key);
+  return latest;
+}

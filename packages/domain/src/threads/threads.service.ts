@@ -395,6 +395,18 @@ async function launch(
     const held = anyway ? null : await limitsService.forStart(thread);
     if (held) {
       await settle('wait' in held ? held.wait : held.ask, false);
+      // The thread it split out of may be waiting on it: that one says so,
+      // where the operator is looking, and whether it needs them.
+      if (thread.parent_id !== null)
+        void noteOwn({
+          kind: 'hold_work',
+          thread_id: thread.parent_id,
+          summary:
+            'ask' in held
+              ? `"${thread.title}", split out of this thread, has not started and needs you: ${held.ask.replace(/ Say \/go to carry on anyway\.$/, '')} Say /go in "${thread.title}" to start it anyway.`
+              : `"${thread.title}", split out of this thread, is waiting for room and starts by itself. ${held.wait.replace(/^Waiting for room: /, '')}`,
+          detail: { child_id: thread.id, needs_you: 'ask' in held },
+        });
       return;
     }
     // A thread whose earlier session has ended carries on in a new one, which
@@ -747,7 +759,12 @@ export async function splitOff(
       actor,
     );
   }
-  if (input.relation === 'blocking' || input.carried.length > 0) {
+  // A session that proposed the split was told, in answer to its proposal,
+  // that the work is not its to do and that the result will come back to it.
+  // Telling it again woke it only to say it had nothing to do, re-reading its
+  // whole conversation each time (thread 168, 2026-12-20: ten such notices, at
+  // up to 300,000 tokens a call). It is told only of a split someone else made.
+  if (input.by !== 'session' && (input.relation === 'blocking' || input.carried.length > 0)) {
     const moved =
       input.carried.length === 0
         ? []
@@ -1252,6 +1269,7 @@ export const threadsService = {
       'update_checkout',
       'conflict',
       'risk_check',
+      'hold_work',
     ]))
       items.push({
         key: `a${action.id}`,
@@ -1319,6 +1337,15 @@ export const threadsService = {
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());
     const echoes = (text: string) => typed.some((body) => text.includes(body));
+    // Who said it, as the thread list names a thread: what it is for and its title.
+    const own = { thread_id: row.id, title: row.title, purpose: row.purpose };
+    const children = await threadService.findChildren(threadId);
+    const childNamed = (title: string) => {
+      const child = children.find((c) => c.title === title);
+      return child
+        ? { thread_id: child.id, title: child.title, purpose: child.purpose }
+        : undefined;
+    };
     for (const session of await agentSessionService.findForThreads([threadId])) {
       // What the session itself did, call by call, as background: it is how
       // work is seen to be going on between the things it says. A helper's
@@ -1335,15 +1362,31 @@ export const threadsService = {
         });
       }
       const timeline = await bridgeService.timeline(session.id, RECENT);
-      for (const item of timeline?.items ?? []) {
+      const said = timeline?.items ?? [];
+      // The reply it is waiting on an answer to, if any: never drawn short.
+      const lastReply =
+        session.needs === 'nothing' ? null : said.findLast((i) => i.kind === 'reply')?.key;
+      // What each reply answers. The operator's words come first: a reply
+      // after them answers them. One of Mycroft's own notices that came in the
+      // meantime is answered by the reply after that (a notice sent mid-turn
+      // is handed over at the turn's end, and answered in a reply of its own).
+      let operatorWaits = false;
+      let notices = 0;
+      for (const item of said) {
         const fromOperator =
           item.kind === 'prompt' || (item.kind === 'received' && item.peer === 'mycroft');
-        if (fromOperator && echoes(item.text)) continue;
+        if ((fromOperator && echoes(item.text)) || item.kind === 'prompt') {
+          operatorWaits = true;
+          notices = 0;
+          continue;
+        }
+        if (item.kind === 'received' && item.peer === 'mycroft') notices += 1;
         // A thread this one waited on has finished: what it reported is the
         // result coming back, said to the operator, not background traffic.
         const back =
           item.kind === 'received' && item.peer === 'mycroft' ? reportBack(item.text) : null;
         if (back) {
+          const from = childNamed(back.thread);
           items.push({
             key: `s${session.id}-${item.key}`,
             at: item.at,
@@ -1351,9 +1394,14 @@ export const threadsService = {
             voice: 'speaks',
             text: back.report,
             who: back.thread,
+            ...(from ? { from } : {}),
           });
           continue;
         }
+        const reply = item.kind === 'reply';
+        const onNotice = reply && !operatorWaits && notices > 0;
+        if (reply && operatorWaits) operatorWaits = false;
+        else if (onNotice) notices -= 1;
         items.push({
           key: `s${session.id}-${item.key}`,
           at: item.at,
@@ -1361,6 +1409,8 @@ export const threadsService = {
           voice: voiceOf(item.kind),
           text: item.text,
           who: item.kind === 'received' || item.kind === 'sent' ? item.peer : session.title,
+          ...(reply || item.kind === 'report' ? { from: own } : {}),
+          ...(onNotice && item.key !== lastReply ? { brief: true } : {}),
         });
       }
     }

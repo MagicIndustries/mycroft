@@ -18,6 +18,8 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'conflict',
   'risk_check',
   'route_model',
+  // A thread split out of another could not start: said in the thread it came from.
+  'hold_work',
   'other',
 ] as const;
 export type OrchestratorActionKind = (typeof ORCHESTRATOR_ACTION_KIND)[number];

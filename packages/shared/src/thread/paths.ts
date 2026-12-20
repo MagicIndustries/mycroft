@@ -90,3 +90,12 @@ export function pathsIn(text: string): string[] {
   for (const part of splitPaths(text)) if (part.path) seen.add(part.path);
   return [...seen];
 }
+
+// A page published to claude.ai: the address a session hands back after it
+// publishes an artifact. Both forms Claude uses are taken.
+const PAGE = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+/g;
+
+/** Every published page's address in the text, each once, in the order they appear. */
+export function pagesIn(text: string): string[] {
+  return [...new Set(text.match(PAGE) ?? [])];
+}
