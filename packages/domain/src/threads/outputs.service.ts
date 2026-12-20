@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { fileKind, imageType } from '@app/shared/thread/paths.js';
+import { fileKind, imageType, isReadable } from '@app/shared/thread/paths.js';
 import type { FileOpened, FileView, ThreadOutputs } from '@app/shared/thread/threadConsole.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
@@ -24,6 +24,8 @@ const run = promisify(execFile);
 // thread's results list stops at this many files.
 const PREVIEW_BYTES = 8 * 1024 * 1024;
 const LISTED = 300;
+// A document longer than this is not sent to be read in place; it is opened in its own app.
+const READ_BYTES = 512 * 1024;
 
 const expand = (path: string) => (path.startsWith('~') ? join(homedir(), path.slice(1)) : path);
 
@@ -143,6 +145,7 @@ export const outputsService = {
       within(root, found),
     );
     const shown = info.isFile() && type !== null && allowed && info.size <= PREVIEW_BYTES;
+    const read = info.isFile() && isReadable(found) && allowed && info.size <= READ_BYTES;
     return {
       path: found,
       name: basename(found),
@@ -151,6 +154,7 @@ export const outputsService = {
       size: info.size,
       type: shown ? type : null,
       data: shown ? (await readFile(found)).toString('base64') : null,
+      text: read ? await readFile(found, 'utf8') : null,
     };
   },
 
