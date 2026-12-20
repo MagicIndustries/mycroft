@@ -13,6 +13,7 @@ describe('assessmentLines', () => {
   it('says what the machine is, what is recommended and what is missing', () => {
     const lines = assessmentLines({
       name: 'styx',
+      use: 'dedicated',
       platform: 'linux-x64',
       reading: { cores: 8, loadPercent: 20, memoryTotalMb: 32768, memoryAvailableMb: null },
       keepAwake: { tool: 'systemd-inhibit', comes: 'part of systemd', present: false },
@@ -21,7 +22,7 @@ describe('assessmentLines', () => {
       ],
       toDo: ['Install systemd-inhibit.'],
     }).join('\n');
-    expect(lines).toContain('styx (linux-x64)');
+    expect(lines).toContain('styx (linux-x64), a dedicated node');
     expect(lines).toContain('8 cores, at 20% load now');
     expect(lines).toContain('32 GB memory, free not known');
     expect(lines).toContain('systemd-inhibit (part of systemd), MISSING');

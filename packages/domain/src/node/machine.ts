@@ -8,7 +8,7 @@ import {
   loadPercent,
   type LoadReading,
 } from './load.js';
-import { type LimitRecommendation, recommendNodeLimits } from './recommend.js';
+import { type LimitRecommendation, type NodeUse, recommendNodeLimits } from './recommend.js';
 
 // Reading the machine this process runs on, and assessing it. Nothing here
 // touches the database or a model: it is the same code whether the server
@@ -59,6 +59,8 @@ async function has(tool: string): Promise<boolean> {
 
 export interface NodeAssessment {
   name: string;
+  /** Whether a person also works on it; it changes what is recommended. */
+  use: NodeUse;
   platform: string;
   reading: LoadReading;
   /** What keeps it awake while work runs, and whether it is there; null when no tool is known for this kind of machine. */
@@ -69,7 +71,7 @@ export interface NodeAssessment {
 }
 
 /** Assess this machine as a node: what it is, how busy, what limits it should start with, and what is missing. */
-export async function assessMachine(): Promise<NodeAssessment> {
+export async function assessMachine(use: NodeUse = 'shared'): Promise<NodeAssessment> {
   const name = hostname().replace(/\.local$/, '');
   const reading = await readMachine();
   const known = keepAwakeTool(platform());
@@ -89,6 +91,7 @@ export async function assessMachine(): Promise<NodeAssessment> {
     );
   return {
     name,
+    use,
     platform: `${platform()}-${arch()}`,
     reading,
     keepAwake,
@@ -96,6 +99,7 @@ export async function assessMachine(): Promise<NodeAssessment> {
       name,
       cores: reading.cores,
       memoryTotalMb: reading.memoryTotalMb,
+      use,
     }),
     toDo,
   };
@@ -105,7 +109,7 @@ export async function assessMachine(): Promise<NodeAssessment> {
 export function assessmentLines(a: NodeAssessment): string[] {
   const gb = (mb: number) => Math.round(mb / 1024);
   return [
-    `${a.name} (${a.platform})`,
+    `${a.name} (${a.platform}), ${a.use === 'dedicated' ? 'a dedicated node: nobody works on it' : "shared with a person's own work"}`,
     `  ${a.reading.cores} cores, at ${a.reading.loadPercent}% load now`,
     `  ${gb(a.reading.memoryTotalMb)} GB memory${a.reading.memoryAvailableMb === null ? ', free not known' : `, ${gb(a.reading.memoryAvailableMb)} GB free now`}`,
     `  keep awake: ${a.keepAwake === null ? 'no tool known for this kind of machine' : `${a.keepAwake.tool} (${a.keepAwake.comes}), ${a.keepAwake.present ? 'present' : 'MISSING'}`}`,

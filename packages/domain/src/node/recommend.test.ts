@@ -17,4 +17,15 @@ describe('recommendNodeLimits', () => {
     for (const rec of recommendNodeLimits({ name: 'n', cores: 8, memoryTotalMb: 32768 }))
       expect(rec.reason).toContain('A starting figure');
   });
+  it('holds a dedicated machine back only by the memory that keeps it from swapping', () => {
+    const recs = recommendNodeLimits({
+      name: 'styx',
+      cores: 16,
+      memoryTotalMb: 65536,
+      use: 'dedicated',
+    });
+    expect(recs.map((r) => r.kind)).toEqual(['node_memory_free_gb']);
+    expect(recs[0]?.amount).toBe(4);
+    expect(recs[0]?.reason).toContain('dedicated node');
+  });
 });
