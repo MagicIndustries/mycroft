@@ -2519,7 +2519,10 @@ export function ThreadConsole() {
     // three columns inside it scroll, each within itself.
     <div className="fixed inset-0 flex flex-col overflow-clip bg-background font-mono text-sm text-foreground">
       <header className="flex items-center gap-4 border-b bg-card px-4 py-1.5 text-xs">
-        <span className="font-semibold">mycroft</span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold">
+          <img src="/favicon.svg" alt="" className="h-5 w-5" />
+          mycroft
+        </span>
         <span className={waiting > 0 ? 'text-warning' : 'text-muted-foreground'}>
           {waiting} need{waiting === 1 ? 's' : ''} you
         </span>
