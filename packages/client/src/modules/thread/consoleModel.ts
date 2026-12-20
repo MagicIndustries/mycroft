@@ -208,6 +208,10 @@ export type RailItem =
       label: string;
       count: number;
       open: boolean;
+      /** What is folded: a thread's finished helpers, or the threads under a primary thread that are not shown. */
+      of?: 'helpers' | 'threads';
+      /** Of the folded threads, how many are at work. */
+      running?: number;
     };
 
 /**
@@ -266,6 +270,63 @@ export function foldFinished(
     if (open.has(parent) || tree.some((r) => keep.includes(r.thread.id)))
       for (const r of tree) out.push({ kind: 'row', row: r });
     i = end;
+  }
+  return out;
+}
+
+/**
+ * The list as steps: under each heading its primary threads (the ones that
+ * stand on their own), and under each primary thread only what matters now.
+ * That is the thread under it that was most recently active, any thread under
+ * it that needs the operator, and any that is selected (`keep`), so what they
+ * are looking at never disappears. The rest are folded into one row saying how
+ * many there are and how many are at work.
+ *
+ * A primary thread in `open`, or one whose heading is in `openGroups`, is
+ * listed in full, every thread under it at its depth, with the row there to
+ * fold it again.
+ */
+export function stepRail(
+  rows: ListedThread[],
+  open: ReadonlySet<number>,
+  keep: readonly number[] = [],
+  openGroups: ReadonlySet<string> = new Set(),
+): RailItem[] {
+  const out: RailItem[] = [];
+  const at = (row: ListedThread) => new Date(row.thread.activeAt).getTime();
+  for (let i = 0; i < rows.length; ) {
+    const primary = rows[i] as ListedThread;
+    let end = i + 1;
+    while (end < rows.length && (rows[end]?.depth ?? 0) > primary.depth) end += 1;
+    const under = rows.slice(i + 1, end);
+    out.push({ kind: 'row', row: primary });
+    i = end;
+    if (under.length === 0) continue;
+    const fold = (count: number, isOpen: boolean, hidden: ListedThread[]): RailItem => ({
+      kind: 'fold',
+      parent: primary.thread.id,
+      depth: primary.depth + 1,
+      group: primary.group,
+      label: primary.label,
+      count,
+      open: isOpen,
+      of: 'threads',
+      running: hidden.filter((r) => r.thread.state === 'running').length,
+    });
+    if (open.has(primary.thread.id) || openGroups.has(primary.group)) {
+      for (const row of under) out.push({ kind: 'row', row });
+      // One thread under it is listed either way, so there is nothing to fold.
+      if (under.length > 1) out.push(fold(under.length - 1, true, []));
+      continue;
+    }
+    const children = under.filter((row) => row.depth === primary.depth + 1);
+    const latest = [...children].sort((a, b) => at(b) - at(a))[0];
+    const shown = under.filter(
+      (row) => row === latest || row.thread.state === 'needs_you' || keep.includes(row.thread.id),
+    );
+    for (const row of shown) out.push({ kind: 'row', row });
+    const hidden = under.filter((row) => !shown.includes(row));
+    if (hidden.length > 0) out.push(fold(hidden.length, false, hidden));
   }
   return out;
 }
