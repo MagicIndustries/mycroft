@@ -255,7 +255,16 @@ export function ResultsPanel({
   const [all, setAll] = useState(false);
   const items = outputs.data?.status === 200 ? outputs.data.body.items : [];
   const more = outputs.data?.status === 200 ? outputs.data.body.more : 0;
-  if (items.length === 0) return outputs.isPending ? null : whenEmpty;
+  if (items.length === 0)
+    return outputs.isPending ? (
+      <p className="text-muted-foreground">Reading what it made…</p>
+    ) : outputs.isError ? (
+      <p className="text-warning">
+        What it made could not be read. Try refresh, or reload the page.
+      </p>
+    ) : (
+      whenEmpty
+    );
 
   const of = (kind: OutputItem['kind']) => items.filter((item) => item.kind === kind);
   const pictures = of('image');

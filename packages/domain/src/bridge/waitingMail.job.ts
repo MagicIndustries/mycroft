@@ -1,10 +1,12 @@
-import { defineJob } from '@hodor/core';
+import { createSystemActor, defineJob } from '@hodor/core';
+import { authService } from '../auth/auth.service.js';
 import { bridgeService } from './bridge.service.js';
 
 // Mail for a session is handed over when it is sent, or at the end of the
 // session's turn. This goes over what is still waiting, for the cases those
 // two miss: a session that was starting when the message came, and one whose
-// process had gone without the server hearing of it.
+// process had gone without the server hearing of it. It also puts right the
+// records of sessions whose process has gone.
 
 // PLACEHOLDER, not measured: how often waiting mail is tried again. It only
 // has to catch what was missed at the time.
@@ -15,6 +17,11 @@ export const waitingMailJob = defineJob<Record<string, never>>({
   attempts: 1,
   schedule: { every: EVERY_MS, payload: {} },
   async handler(_payload, ctx) {
-    ctx.run.note(`${await bridgeService.deliverWaiting()} session(s) given mail that was waiting`);
+    // First the records are put right, so that mail for a session whose
+    // process has gone is known to need a restart.
+    const actor = createSystemActor((await authService.seedSystem()).user_id);
+    const gone = await bridgeService.settleGone(actor);
+    const given = await bridgeService.deliverWaiting();
+    ctx.run.note(`${gone} session(s) found gone; ${given} given mail that was waiting`);
   },
 });
