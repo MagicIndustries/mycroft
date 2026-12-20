@@ -342,7 +342,12 @@ function Shell() {
   return (
     <AdminShell
       items={NAV}
-      brand={<span className="text-sm font-semibold tracking-tight">Mycroft</span>}
+      brand={
+        <span className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <img src="/favicon.svg" alt="" className="h-8 w-8" />
+          Mycroft
+        </span>
+      }
       palette
       can={(cap) => actor !== null && (actor.all || actor.capabilities.includes(cap))}
       // Signed in, actor not back yet: render the rail unfiltered rather than
