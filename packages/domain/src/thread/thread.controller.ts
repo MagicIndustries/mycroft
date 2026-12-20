@@ -1,9 +1,15 @@
 import type { Actor } from '@hodor/core';
-import type { KeptSettle, ThreadSay, ThreadSuggest } from '@app/shared/thread/threadConsole.js';
+import type {
+  KeptSettle,
+  ThreadSay,
+  ThreadSuggest,
+  FileOpen,
+} from '@app/shared/thread/threadConsole.js';
 import { threadNudgesService } from '../threads/threadNudges.service.js';
 import { threadTreeService } from '../threads/threadTree.service.js';
 import { threadsService } from '../threads/threads.service.js';
 import { threadControllerBase as base } from './thread.controller.base.js';
+import { outputsService } from '../threads/outputs.service.js';
 
 // The orchestration tier (owned forever): workflows composing services live
 // here — routers, consumers, jobs and CLIs all call the controller. Override
@@ -22,6 +28,10 @@ export const threadController = {
   arrange: (pinned: number[], actor: Actor) => threadsService.arrange(pinned, actor),
   seen: (ids: number[], actor: Actor) => threadsService.seen(ids, actor),
   kept: () => threadsService.kept(),
+  outputs: (threadId: number) => outputsService.forThread(threadId),
+  file: (path: string, threadId: number | null) => outputsService.file(path, threadId),
+  openFile: (input: FileOpen) =>
+    outputsService.open(input.path, input.thread_id ?? null, input.reveal ?? false),
   settleKept: (input: KeptSettle, actor: Actor) => threadsService.settleKept(input, actor),
   tree: (actor: Actor) => threadTreeService.tree(actor),
   treeCommands: (node: string) => threadTreeService.commands(node),

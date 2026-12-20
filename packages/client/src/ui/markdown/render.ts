@@ -11,6 +11,7 @@ import sup from 'markdown-it-sup';
 import taskLists from 'markdown-it-task-lists';
 import { linkText } from '@app/shared/gitLinks.js';
 import { highlight } from './highlight.js';
+import { isPath, splitPaths } from '@app/shared/thread/paths.js';
 
 // Markdown to HTML, with the options mdhatter renders with (its
 // src/lib/markdown.ts): raw HTML, bare links, smart quotes and dashes,
@@ -132,6 +133,8 @@ function slugify(text: string): string {
 // out on purpose.
 const BARE_LINK_ENDINGS = ['com', 'org', 'net', 'edu', 'gov', 'info', 'dev', 'app', 'au', 'uk'];
 
+const PATH_HINT = 'Hold ⌘ and click to open it; ⇧⌘ and click to show it in the Finder';
+
 function build(web: string | null, breaks: boolean): MarkdownIt {
   const md = new MarkdownIt({
     html: true,
@@ -203,6 +206,51 @@ function build(web: string | null, breaks: boolean): MarkdownIt {
         token.attrJoin('class', 'md-pull');
     }
     return open ? open(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options);
+  };
+
+  // A file path in plain text is a link the console can act on: held with the
+  // command key and clicked, it is opened on the machine (see Markdown.tsx).
+  // It carries the path as written; where it leads is worked out when clicked.
+  md.core.ruler.after('linkify', 'path_links', (state) => {
+    for (const block of state.tokens) {
+      if (block.type !== 'inline' || !block.children) continue;
+      const out: typeof block.children = [];
+      let inLink = 0;
+      for (const child of block.children) {
+        if (child.type === 'link_open') inLink += 1;
+        if (child.type === 'link_close') inLink -= 1;
+        if (child.type !== 'text' || inLink > 0) {
+          out.push(child);
+          continue;
+        }
+        for (const part of splitPaths(child.content)) {
+          const text = new state.Token('text', '', 0);
+          text.content = part.text;
+          if (!part.path) {
+            out.push(text);
+            continue;
+          }
+          const a = new state.Token('link_open', 'a', 1);
+          a.attrSet('href', '#');
+          a.attrSet('class', 'md-path');
+          a.attrSet('data-path', part.path);
+          a.attrSet('title', PATH_HINT);
+          out.push(a, text, new state.Token('link_close', 'a', -1));
+        }
+      }
+      block.children = out;
+    }
+  });
+  // The same for a path written as code, which is how sessions mostly write one.
+  const code = md.renderer.rules.code_inline;
+  md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
+    const token = tokens[idx];
+    const drawn = code
+      ? code(tokens, idx, options, env, self)
+      : self.renderToken(tokens, idx, options);
+    if (!token || !isPath(token.content)) return drawn;
+    const path = md.utils.escapeHtml(token.content.trim());
+    return `<a href="#" class="md-path" data-path="${path}" title="${PATH_HINT}">${drawn}</a>`;
   };
 
   // Mycroft's own: a named commit ("commit 1a2b3c4") or a numbered pull request

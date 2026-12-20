@@ -7,6 +7,7 @@ import {
   sessionName,
   threadState,
   brief,
+  reportBack,
 } from './state.js';
 
 const now = new Date('2026-12-14T10:00:00Z');
@@ -109,5 +110,23 @@ describe('brief', () => {
     const cut = brief('x'.repeat(500));
     expect(cut).toHaveLength(300);
     expect(cut.endsWith('…')).toBe(true);
+  });
+});
+
+describe('reportBack', () => {
+  it('reads the thread and its report out of the message sent to its parent', () => {
+    expect(
+      reportBack(
+        'Mycroft: the thread "Icon candidates", which split out of this one and which this one waited on, has been closed by Mycroft, because its session reported its result and finished.\nIts last report:\nDone. See design/icon/index.html',
+      ),
+    ).toEqual({ thread: 'Icon candidates', report: 'Done. See design/icon/index.html' });
+  });
+  it('is null for other messages, and for a thread that left no report', () => {
+    expect(reportBack('Mycroft: a line of work has been split out of this thread.')).toBeNull();
+    expect(
+      reportBack(
+        'Mycroft: the thread "X", which split out of this one and which this one waited on, has been closed by you.\nIt left no report.',
+      ),
+    ).toBeNull();
   });
 });

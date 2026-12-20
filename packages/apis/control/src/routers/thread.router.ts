@@ -101,6 +101,24 @@ export const threadRouter = defineRouter(threadContract, {
     if (!actor.can(caps.say)) throw new Forbidden();
     return { status: 200, body: await controller.settleKept(body, actor) };
   },
+  outputs: async ({ query, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.read)) throw new Forbidden();
+    return { status: 200, body: await controller.outputs(query.thread_id) };
+  },
+  file: async ({ query, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.read)) throw new Forbidden();
+    const file = await controller.file(query.path, query.thread_id ?? null);
+    if (!file) throw new NotFound('file', query.path);
+    return { status: 200, body: file };
+  },
+  // Opening a file acts on the machine, so it asks for what typing does.
+  openFile: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    return { status: 200, body: await controller.openFile(body) };
+  },
   tree: async ({ request }) => {
     const actor = actorOf(request);
     if (!actor.can(caps.read)) throw new Forbidden();

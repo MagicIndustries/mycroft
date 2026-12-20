@@ -313,7 +313,7 @@ async function take(session: Session, actor: Actor): Promise<string | null> {
 
 // Sessions Mycroft has started that have not yet taken their first prompt, by
 // title, with when they were started (see firstPrompt.ts).
-const unprompted = new Map<string, number>();
+const unprompted = new Map<string, { at: number }>();
 
 // Sessions Mycroft is restarting right now, by row id. Stopping the old process
 // fires its SessionEnd, which must not end the session: the conversation
@@ -458,6 +458,7 @@ const HOW: Record<BridgeSendResult['how'], string> = {
   held: 'it was waiting and has it now',
   working: 'it arrives when its current turn ends',
   woken: 'it was idle and was restarted to receive it',
+  starting: 'it is starting, and gets it as soon as that has finished',
   queued: 'it waits for its next prompt in a terminal',
 };
 
@@ -606,6 +607,8 @@ export const bridgeService = {
       void helpersService.sessionEnded(session.id).catch(() => undefined);
       // Mycroft stopped this process to restart it: the session is not over.
       if (waking.has(session.id)) return {};
+      // Ended without ever taking a prompt: nothing is waiting on that any more.
+      unprompted.delete(session.title);
       connected.delete(session.externalId);
       // A session that ends by itself is not asleep; one Mycroft is putting to
       // sleep is marked so after this, by the code that stopped it.
@@ -916,6 +919,10 @@ export const bridgeService = {
         ...by,
       });
       const rulesFile = project ? await rulesFileFor(project.id, cwd, title) : null;
+      // Marked before the start is asked for: Claude Code can have the session
+      // running, and its prompt taken, before the start call comes back, and a
+      // mark set after that would never be cleared.
+      unprompted.set(title, { at: Date.now() });
       started = await claudeCode.start({
         cwd,
         title,
@@ -924,8 +931,10 @@ export const bridgeService = {
         ...(permissionMode ? { permissionMode } : {}),
         ...(option ? { model: option.modelRef } : {}),
       });
-      if (started.ok) unprompted.set(title, Date.now());
-      else pendingStarts.delete(title);
+      if (!started.ok) {
+        unprompted.delete(title);
+        pendingStarts.delete(title);
+      }
       void noteOwn({
         kind: 'start_session',
         thread_id: input.thread_id ?? null,
@@ -1107,6 +1116,24 @@ export const bridgeService = {
     }
   },
 
+  /**
+   * Hand on mail that was left waiting: a message for a session that was
+   * starting, or that could not be delivered when it was sent. Each idle
+   * session with queued mail is tried again, so nothing waits for ever on a
+   * moment that has passed. Returns how many sessions were given their mail.
+   */
+  async deliverWaiting(): Promise<number> {
+    const actor = await systemActor();
+    let given = 0;
+    for (const session of await agentSessionService.findLive()) {
+      if (session.state === 'working') continue;
+      if ((await busMessageService.findQueuedFor(session.id)).length === 0) continue;
+      const how = await deliver(session, actor).catch(() => 'queued' as const);
+      if (how === 'woken' || how === 'held') given += 1;
+    }
+    return given;
+  },
+
   async sessions(): Promise<BridgeSession[]> {
     const live = await agentSessionService.findLive();
     return live.map((s) => ({
@@ -1142,7 +1169,7 @@ async function deliver(
   if (target.state === 'working') return 'working';
   // Just started and still to take its first prompt: the mail waits and is
   // handed over with that prompt. Restarting it now would lose the prompt.
-  if (awaitsFirstPrompt(unprompted.get(target.title), Date.now())) return 'queued';
+  if (awaitsFirstPrompt(unprompted.get(target.title)?.at, Date.now())) return 'starting';
 
   // Idle. Only a background session can be restarted from outside; one a person
   // started in a terminal keeps its mail until that person's next prompt.
@@ -1158,11 +1185,27 @@ async function deliver(
   // wait as a first prompt, so the session is not left unable to be woken.
   const since = wakingSince.get(target.id);
   if (waking.has(target.id) && since !== undefined && Date.now() - since < FIRST_PROMPT_WAIT_MS)
-    return 'queued';
+    return 'starting';
   waking.add(target.id);
   wakingSince.set(target.id, Date.now());
   const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
-  if (agent?.kind !== 'background' && !revive) {
+  // A session Mycroft started whose process Claude Code no longer lists has
+  // gone away by itself (it idled out, or it ended while the server was down
+  // and its ending was never heard). It is started again from its own
+  // conversation, as one Mycroft put to sleep is. Before this, mail for such a
+  // session was parked for a terminal that does not exist and never arrived
+  // (seen 2026-12-20: a finished thread's report never reached its parent).
+  // What Claude Code itself says is the last word on whether it is at work:
+  // the record can be a moment behind (a prompt taken a tenth of a second ago),
+  // and restarting a session in that moment throws its turn away (seen
+  // 2026-12-20). So can the record read a moment ago, so it is read again.
+  const now = await agentSessionService.findById(target.id);
+  if (agent?.status === 'busy' || now?.state === 'working') {
+    waking.delete(target.id);
+    return 'working';
+  }
+  const ours = agent ? agent.kind === 'background' : target.launch === 'background';
+  if (!ours && !revive) {
     waking.delete(target.id);
     return 'queued';
   }
@@ -1170,6 +1213,9 @@ async function deliver(
   const rulesFile = target.project_id
     ? await rulesFileFor(target.project_id, target.cwd, target.title)
     : null;
+  // Until the new process has taken this prompt it is not restarted again.
+  // Marked before the restart is asked for, for the same reason as at a start.
+  unprompted.set(target.title, { at: Date.now() });
   const woke = await claudeCode.resume({
     externalId: target.externalId,
     cwd: target.cwd,
@@ -1184,10 +1230,9 @@ async function deliver(
   );
   if (!woke.ok) {
     waking.delete(target.id);
+    unprompted.delete(target.title);
     return 'queued';
   }
-  // Until the new process has taken this prompt it is not restarted again.
-  unprompted.set(target.title, Date.now());
   await busMessageService.markDelivered(
     messages.map((m) => m.id),
     actor,

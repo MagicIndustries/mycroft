@@ -86,6 +86,20 @@ export function brief(text: string): string {
   return line.length > BRIEF ? `${line.slice(0, BRIEF - 1)}…` : line;
 }
 
+/**
+ * What a thread that was waited on reported when it finished, read back out of
+ * the message its parent's session was sent ("Mycroft: the thread "X", which
+ * split out of this one ... Its last report: ..."). Null for any other message,
+ * and for one that left no report.
+ */
+export function reportBack(message: string): { thread: string; report: string } | null {
+  const found =
+    /^Mycroft: the thread "([^"]+)", which split out of this one[^\n]*\nIts last report:\n([\s\S]+)$/.exec(
+      message.trim(),
+    );
+  return found ? { thread: found[1] ?? '', report: (found[2] ?? '').trim() } : null;
+}
+
 const slug = (text: string) =>
   text
     .toLowerCase()

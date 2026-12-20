@@ -9,7 +9,16 @@ import {
   scrollToEnd,
   scrollWithin,
 } from '../../ui/scrollFollow.js';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
@@ -19,6 +28,8 @@ import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
 import { useFinished } from './finished.js';
+import { MediaStrip, ResultsPanel, useOpenFile } from './Results.js';
+import { PathOpenerProvider } from '../../ui/pathOpener.js';
 import { ThreadMap } from './ThreadMap.js';
 import { noteTyped, readTyped } from './typed.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
@@ -849,6 +860,9 @@ const clock = (at: Date) =>
  * lines and what is said to them are full size, each with a bar down its left
  * edge; what was put on record is marked; everything else is small and dim.
  */
+// The thread whose history is being drawn: where a file path said in it is looked for.
+const ThreadIdContext = createContext<number | null>(null);
+
 function Line({
   item,
   general,
@@ -861,6 +875,7 @@ function Line({
   /** Whether prompts and replies are drawn as rendered markdown or as typed. */
   mode?: TextMode;
 }) {
+  const threadId = useContext(ThreadIdContext);
   const time = clock(item.at);
   if (item.voice === 'you') {
     const mark = item.kind === 'note' ? '#' : item.kind === 'later' ? '~' : '›';
@@ -876,6 +891,7 @@ function Line({
             <span className="mr-2 text-[11px] uppercase text-muted-foreground">{label}</span>
           ) : null}
           <Markdown text={item.text} web={web} mode={mode} breaks />
+          <MediaStrip text={item.text} threadId={threadId} />
           {general && item.who ? (
             <span className="text-[11px] text-muted-foreground">→ {item.who}</span>
           ) : null}
@@ -897,6 +913,8 @@ function Line({
           <span className="font-semibold text-foreground">{who}</span> to you · {time}
         </p>
         <Markdown text={item.text} web={web} mode={mode} />
+        {/* Pictures it names are shown, not only named. */}
+        <MediaStrip text={item.text} threadId={threadId} />
       </li>
     );
   }
@@ -1339,6 +1357,8 @@ function Pane({
     if (attend > 0 && scroller.current) scrollToEnd(scroller.current);
   }, [attend]);
 
+  // A file path in what was said, clicked with the command key held: opened on this machine.
+  const openPath = useOpenFile(threadId);
   const thread = body?.thread ?? null;
   // The general line can show the map of all the work in place of what was said.
   const [view, setView] = useState<GeneralView>(readGeneralView);
@@ -1351,183 +1371,201 @@ function Pane({
   }, [body, background, seenAt]);
   const quiet = (body?.items ?? []).filter((item) => item.voice === 'background').length;
   return (
-    <section className="flex min-w-0 flex-1 flex-col border-r last:border-r-0">
-      <header className="border-b px-4 py-2">
-        <div className="flex items-baseline gap-3">
-          <h2 className="min-w-0 flex-1 truncate font-semibold">
-            {threadId === null ? 'Mycroft' : (thread?.title ?? '…')}
-          </h2>
-          {quiet > 0 ? (
-            <button
-              type="button"
-              onClick={() => onBackground(BACKGROUND_NEXT[background])}
-              title="How background lines are drawn: folded into rows, all shown, or hidden"
-              className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
-            >
-              background: <span className="text-foreground">{background}</span>
-              {background === 'hidden' ? ` (${quiet})` : ''}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              const next = mode === 'markdown' ? 'plain' : 'markdown';
-              setMode(next);
-              writeTextMode(next);
-            }}
-            title="How prompts and replies are drawn: as rendered markdown, or as plain text. One block can be switched alone from its own corner."
-            className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
-          >
-            text: <span className="text-foreground">{mode}</span>
-          </button>
-          {thread ? (
-            <span
-              className={cn(
-                'shrink-0 rounded border px-1.5 py-px text-xs font-semibold',
-                GLYPH[thread.state].tone,
-                thread.state === 'needs_you' ? 'border-warning bg-warning/10' : 'border-current/40',
-              )}
-            >
-              <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
-              {STATE_LABEL[thread.state]}
-            </span>
-          ) : null}
-        </div>
-        {threadId === null ? (
-          <p className="flex items-baseline gap-3 text-xs text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate">
-              {view === 'map'
-                ? 'every thread, its sessions and their sub-agents'
-                : 'the general line'}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const next = view === 'map' ? 'line' : 'map';
-                setView(next);
-                writeGeneralView(next);
-              }}
-              title="What is shown here when no thread is selected: what you and Mycroft have said, or a map of all the work as cards"
-              className="shrink-0 hover:text-foreground"
-            >
-              view: <span className="text-foreground">{view}</span>
-            </button>
-          </p>
-        ) : thread ? (
-          <HeaderFacts thread={thread} now={now} />
-        ) : (
-          <p className="text-xs"> </p>
-        )}
-        {thread?.parent_id != null && thread.relation ? (
-          <p className="truncate text-xs">
-            <span className={SPLIT_MARK[thread.relation].tone} aria-hidden="true">
-              {SPLIT_MARK[thread.relation].shape}
-            </span>{' '}
-            <span className="text-muted-foreground">
-              {thread.relation === 'blocking' ? 'split out of, and waited on by,' : 'an aside from'}
-            </span>{' '}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => thread.parent_id != null && onPick(thread.parent_id)}
-            >
-              {threads.find((t) => t.id === thread.parent_id)?.title ??
-                `thread ${thread.parent_id}`}
-            </button>
-          </p>
-        ) : null}
-      </header>
-      <div
-        ref={scroller}
-        onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3"
-      >
-        {threadId === null && view === 'map' ? (
-          <div className="pt-3">
-            <ThreadMap />
-          </div>
-        ) : transcript.isPending ? (
-          <p className="pt-3 text-xs text-muted-foreground">Loading…</p>
-        ) : body === null ? (
-          <p className="pt-3 text-xs text-muted-foreground">
-            This could not be loaded. The thread may no longer exist.
-          </p>
-        ) : count === 0 ? (
-          <p className="pt-3 text-xs text-muted-foreground">
-            {threadId === null
-              ? 'Nothing typed here yet. A plain line starts a new thread; /note files a thought.'
-              : 'Nothing has been said in this thread yet.'}
-          </p>
-        ) : (
-          <ol ref={list}>
-            {lines.map((line) =>
-              line.kind === 'new' ? (
-                <li
-                  key={line.key}
-                  ref={marker}
-                  className="mt-3 flex items-center gap-2 text-[11px] text-primary"
+    <ThreadIdContext.Provider value={threadId}>
+      <PathOpenerProvider value={openPath}>
+        <section className="flex min-w-0 flex-1 flex-col border-r last:border-r-0">
+          <header className="border-b px-4 py-2">
+            <div className="flex items-baseline gap-3">
+              <h2 className="min-w-0 flex-1 truncate font-semibold">
+                {threadId === null ? 'Mycroft' : (thread?.title ?? '…')}
+              </h2>
+              {quiet > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onBackground(BACKGROUND_NEXT[background])}
+                  title="How background lines are drawn: folded into rows, all shown, or hidden"
+                  className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
                 >
-                  <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
-                  new since you were last here
-                  <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
-                </li>
-              ) : line.kind === 'fold' && background === 'folded' ? (
-                <Fold
-                  key={line.key}
-                  items={line.items}
-                  general={threadId === null}
-                  web={web}
-                  mode={mode}
-                />
-              ) : line.kind === 'fold' ? (
-                line.items.map((item) => (
-                  <Line
-                    key={item.key}
-                    item={item}
-                    general={threadId === null}
-                    web={web}
-                    mode={mode}
-                  />
-                ))
-              ) : (
-                <Line
-                  key={line.item.key}
-                  item={line.item}
-                  general={threadId === null}
-                  web={web}
-                  mode={mode}
-                />
-              ),
+                  background: <span className="text-foreground">{background}</span>
+                  {background === 'hidden' ? ` (${quiet})` : ''}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = mode === 'markdown' ? 'plain' : 'markdown';
+                  setMode(next);
+                  writeTextMode(next);
+                }}
+                title="How prompts and replies are drawn: as rendered markdown, or as plain text. One block can be switched alone from its own corner."
+                className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+              >
+                text: <span className="text-foreground">{mode}</span>
+              </button>
+              {thread ? (
+                <span
+                  className={cn(
+                    'shrink-0 rounded border px-1.5 py-px text-xs font-semibold',
+                    GLYPH[thread.state].tone,
+                    thread.state === 'needs_you'
+                      ? 'border-warning bg-warning/10'
+                      : 'border-current/40',
+                  )}
+                >
+                  <span aria-hidden="true">{GLYPH[thread.state].shape}</span>{' '}
+                  {STATE_LABEL[thread.state]}
+                </span>
+              ) : null}
+            </div>
+            {threadId === null ? (
+              <p className="flex items-baseline gap-3 text-xs text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate">
+                  {view === 'map'
+                    ? 'every thread, its sessions and their sub-agents'
+                    : 'the general line'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = view === 'map' ? 'line' : 'map';
+                    setView(next);
+                    writeGeneralView(next);
+                  }}
+                  title="What is shown here when no thread is selected: what you and Mycroft have said, or a map of all the work as cards"
+                  className="shrink-0 hover:text-foreground"
+                >
+                  view: <span className="text-foreground">{view}</span>
+                </button>
+              </p>
+            ) : thread ? (
+              <HeaderFacts thread={thread} now={now} />
+            ) : (
+              <p className="text-xs"> </p>
             )}
-          </ol>
-        )}
-      </div>
-      {below > 0 ? (
-        <button
-          type="button"
-          onClick={toEnd}
-          className="border-t bg-card px-4 py-1 text-left text-xs text-primary hover:underline"
-          title="You are reading further up, so the window has stayed where it is. This goes to the newest line."
-        >
-          ↓ {below} new {below === 1 ? 'line' : 'lines'} below
-        </button>
-      ) : null}
-      {thread ? <WorkingBlock thread={thread} /> : null}
-      {thread && endedAt && thread.state !== 'running' ? (
-        <p role="status" className="border-t border-success/40 bg-card px-4 py-1.5 text-xs">
-          <span className="text-success">
-            <span aria-hidden="true">✓</span> Finished
-          </span>{' '}
-          <span className="text-muted-foreground">
-            its work stopped at{' '}
-            {endedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            {thread.state === 'needs_you' ? ', and it needs you' : ''}
-          </span>
-        </p>
-      ) : null}
-      {thread ? <NeedsBlock thread={thread} attend={attend} /> : null}
-    </section>
+            {thread?.parent_id != null && thread.relation ? (
+              <p className="truncate text-xs">
+                <span className={SPLIT_MARK[thread.relation].tone} aria-hidden="true">
+                  {SPLIT_MARK[thread.relation].shape}
+                </span>{' '}
+                <span className="text-muted-foreground">
+                  {thread.relation === 'blocking'
+                    ? 'split out of, and waited on by,'
+                    : 'an aside from'}
+                </span>{' '}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => thread.parent_id != null && onPick(thread.parent_id)}
+                >
+                  {threads.find((t) => t.id === thread.parent_id)?.title ??
+                    `thread ${thread.parent_id}`}
+                </button>
+              </p>
+            ) : null}
+          </header>
+          <div
+            ref={scroller}
+            onScroll={onScroll}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3"
+          >
+            {threadId === null && view === 'map' ? (
+              <div className="pt-3">
+                <ThreadMap />
+              </div>
+            ) : transcript.isPending ? (
+              <p className="pt-3 text-xs text-muted-foreground">Loading…</p>
+            ) : body === null ? (
+              <p className="pt-3 text-xs text-muted-foreground">
+                This could not be loaded. The thread may no longer exist.
+              </p>
+            ) : count === 0 ? (
+              <p className="pt-3 text-xs text-muted-foreground">
+                {threadId === null
+                  ? 'Nothing typed here yet. A plain line starts a new thread; /note files a thought.'
+                  : 'Nothing has been said in this thread yet.'}
+              </p>
+            ) : (
+              <ol ref={list}>
+                {lines.map((line) =>
+                  line.kind === 'new' ? (
+                    <li
+                      key={line.key}
+                      ref={marker}
+                      className="mt-3 flex items-center gap-2 text-[11px] text-primary"
+                    >
+                      <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
+                      new since you were last here
+                      <span aria-hidden="true" className="h-px flex-1 bg-primary/50" />
+                    </li>
+                  ) : line.kind === 'fold' && background === 'folded' ? (
+                    <Fold
+                      key={line.key}
+                      items={line.items}
+                      general={threadId === null}
+                      web={web}
+                      mode={mode}
+                    />
+                  ) : line.kind === 'fold' ? (
+                    line.items.map((item) => (
+                      <Line
+                        key={item.key}
+                        item={item}
+                        general={threadId === null}
+                        web={web}
+                        mode={mode}
+                      />
+                    ))
+                  ) : (
+                    <Line
+                      key={line.item.key}
+                      item={line.item}
+                      general={threadId === null}
+                      web={web}
+                      mode={mode}
+                    />
+                  ),
+                )}
+              </ol>
+            )}
+          </div>
+          {below > 0 ? (
+            <button
+              type="button"
+              onClick={toEnd}
+              className="border-t bg-card px-4 py-1 text-left text-xs text-primary hover:underline"
+              title="You are reading further up, so the window has stayed where it is. This goes to the newest line."
+            >
+              ↓ {below} new {below === 1 ? 'line' : 'lines'} below
+            </button>
+          ) : null}
+          {thread ? <WorkingBlock thread={thread} /> : null}
+          {thread && endedAt && thread.state !== 'running' ? (
+            <p role="status" className="border-t border-success/40 bg-card px-4 py-1.5 text-xs">
+              <span className="text-success">
+                <span aria-hidden="true">✓</span> Finished
+              </span>{' '}
+              <span className="text-muted-foreground">
+                its work stopped at{' '}
+                {endedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {thread.state === 'needs_you' ? ', and it needs you' : ''}
+              </span>
+            </p>
+          ) : null}
+          {thread ? <NeedsBlock thread={thread} attend={attend} /> : null}
+        </section>
+      </PathOpenerProvider>
+    </ThreadIdContext.Provider>
   );
+}
+
+type PanelTab = 'thread' | 'output';
+const PANEL_TAB_KEY = 'mycroft.console.panelTab';
+function readPanelTab(): PanelTab {
+  try {
+    return localStorage.getItem(PANEL_TAB_KEY) === 'output' ? 'output' : 'thread';
+  } catch {
+    return 'thread';
+  }
 }
 
 function Context({
@@ -1549,6 +1587,16 @@ function Context({
     queryData: { query: thread ? { thread_id: thread.id } : {} },
     enabled: thread !== null,
   });
+  // Which of the panel's two tabs is showing; kept in this browser.
+  const [tab, setTab] = useState<PanelTab>(readPanelTab);
+  const showTab = (next: PanelTab) => {
+    setTab(next);
+    try {
+      localStorage.setItem(PANEL_TAB_KEY, next);
+    } catch {
+      // It still holds for this visit.
+    }
+  };
   const produced =
     thread && transcript.data?.status === 200
       ? pullRequestsIn(
@@ -1600,6 +1648,66 @@ function Context({
   return (
     <aside className="hidden w-72 shrink-0 overflow-y-auto overscroll-contain border-l bg-card p-3 text-xs lg:block">
       {thread ? (
+        // Two tabs: what the thread is and what is at work for it, and what it has made.
+        <div role="tablist" aria-label="Beside the thread" className="mb-3 flex gap-1 border-b">
+          {(['thread', 'output'] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={tab === name}
+              onClick={() => showTab(name)}
+              className={cn(
+                '-mb-px border-b-2 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide',
+                tab === name
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {name === 'thread' ? 'Thread' : 'Output'}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {thread && tab === 'output' ? (
+        <div className="mb-4 space-y-3">
+          {produced.length > 0 ? (
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                Pull requests
+              </p>
+              <ul className="space-y-0.5">
+                {produced.map((pull) => (
+                  <li key={pull.href}>
+                    <a
+                      href={pull.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline"
+                      title="Pull request on the web"
+                    >
+                      ⇄ {pull.label}
+                    </a>{' '}
+                    <span className="text-muted-foreground">pull request</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <ResultsPanel
+            thread={thread}
+            whenEmpty={
+              produced.length === 0 ? (
+                <p className="text-muted-foreground">
+                  Nothing made yet. Files this thread and the threads under it add or change, and
+                  the pull requests they open, are listed here.
+                </p>
+              ) : null
+            }
+          />
+        </div>
+      ) : null}
+      {thread && tab === 'thread' ? (
         <div className="mb-4 space-y-3">
           {thread.blocked ? (
             <div>
@@ -1753,27 +1861,6 @@ function Context({
                     {conflict.unexplained ? (
                       <span className="block text-warning">No reason given yet.</span>
                     ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {produced.length > 0 ? (
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Produced</p>
-              <ul className="space-y-0.5">
-                {produced.map((pull) => (
-                  <li key={pull.href}>
-                    <a
-                      href={pull.href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary underline"
-                      title="Pull request on the web"
-                    >
-                      ⇄ {pull.label}
-                    </a>{' '}
-                    <span className="text-muted-foreground">pull request</span>
                   </li>
                 ))}
               </ul>
