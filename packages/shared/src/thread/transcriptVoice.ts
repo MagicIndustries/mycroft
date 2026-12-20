@@ -15,6 +15,8 @@ export type TranscriptVoice = (typeof TRANSCRIPT_VOICE)[number];
 
 /** Kinds of thing Mycroft did whose line in a thread is a record, not background. */
 export const RECORD_ACTIONS = ['conflict', 'risk_check'] as const;
+/** Kinds of thing Mycroft did whose line in a thread is said to the operator. */
+export const SPOKEN_ACTIONS = ['hold_work'] as const;
 
 export function voiceOf(
   kind: string,
@@ -31,6 +33,8 @@ export function voiceOf(
   if (kind === 'mycroft') {
     if (where.action && (RECORD_ACTIONS as readonly string[]).includes(where.action))
       return 'record';
+    if (where.action && (SPOKEN_ACTIONS as readonly string[]).includes(where.action))
+      return 'speaks';
     return where.general ? 'speaks' : 'background';
   }
   return 'background';

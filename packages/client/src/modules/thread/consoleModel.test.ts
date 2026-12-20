@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadCard } from '@app/shared/thread/threadConsole.js';
 import {
   arrangePins,
+  latestPictures,
+  pictureKey,
   caretAtEdge,
   completeName,
   listThreads,
@@ -327,5 +329,24 @@ describe('the list as steps', () => {
     // Thread 3 was active last and is shown; 2 (at work), 4 and 5 are folded.
     const fold = stepRail(listThreads(working), new Set()).find((item) => item.kind === 'fold');
     expect(fold && fold.kind === 'fold' ? [fold.count, fold.running] : null).toEqual([3, 1]);
+  });
+});
+
+describe('latestPictures', () => {
+  const pics = (text: string) => text.split(' ').filter((w) => w.endsWith('.svg'));
+  it('keeps each picture at its last mention, whatever folder it was named from', () => {
+    const items = [
+      { key: 'a', voice: 'speaks', text: 'design/icon/final/icon.svg' },
+      { key: 'b', voice: 'background', text: 'x/final/icon.svg' },
+      {
+        key: 'c',
+        voice: 'speaks',
+        text: '/Users/t/w/t185/design/icon/final/icon.svg other/one.svg',
+      },
+    ];
+    const latest = latestPictures(items, pics);
+    expect(latest.get(pictureKey('final/icon.svg'))).toBe('c');
+    expect(latest.get('other/one.svg')).toBe('c');
+    expect([...latest.values()]).not.toContain('b');
   });
 });

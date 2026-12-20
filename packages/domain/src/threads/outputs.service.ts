@@ -4,8 +4,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { fileKind, imageType, isReadable } from '@app/shared/thread/paths.js';
+import { fileKind, imageType, isReadable, pagesIn } from '@app/shared/thread/paths.js';
 import type { FileOpened, FileView, ThreadOutputs } from '@app/shared/thread/threadConsole.js';
+import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { busMessageService } from '../busMessage/busMessage.service.js';
+import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
 
@@ -60,16 +63,25 @@ async function treesOf(threadId: number) {
  * itself; a relative one is looked for in the folders of the thread it was
  * said in and of the threads under it, since a thread mostly names files the
  * way its session saw them. Null when nothing is there.
+ *
+ * Where several of those folders have a file at that path, the newest is the
+ * one meant: threads that carry a design forward each have their own copy, and
+ * the earliest is the oldest version. Taking the first folder found showed an
+ * icon two versions out of date as the final one (thread 168, 2026-12-20).
  */
 async function find(path: string, threadId: number | null): Promise<string | null> {
   const given = expand(path.trim());
   if (isAbsolute(given)) return existsSync(given) ? resolve(given) : null;
   if (threadId === null) return null;
+  let newest: { path: string; at: number } | null = null;
   for (const { tree } of await treesOf(threadId)) {
     const candidate = resolve(tree, given);
-    if (within(tree, candidate) && existsSync(candidate)) return candidate;
+    if (!within(tree, candidate)) continue;
+    const info = await stat(candidate).catch(() => null);
+    if (info && (newest === null || info.mtimeMs > newest.at))
+      newest = { path: candidate, at: info.mtimeMs };
   }
-  return null;
+  return newest?.path ?? null;
 }
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
@@ -79,6 +91,44 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   } catch {
     return '';
   }
+}
+
+// DISPLAY LIMIT, not a measured figure: how many of each session's latest
+// messages are read for the addresses of pages it published.
+const MESSAGES_READ = 200;
+
+/**
+ * The pages the threads published, read from what their sessions said: their
+ * closing words at the end of each turn, and the results they reported. Most
+ * recently named first.
+ */
+async function pagesOf(threadId: number, titles: Map<number, string>) {
+  const found = new Map<string, ThreadOutputs['pages'][number]>();
+  const ids = await family(threadId);
+  for (const session of await agentSessionService.findForThreads(ids)) {
+    if (session.thread_id === null) continue;
+    const thread_id = session.thread_id;
+    if (!titles.has(thread_id))
+      titles.set(
+        thread_id,
+        (await threadService.findById(thread_id))?.title ?? `thread ${thread_id}`,
+      );
+    const said: { text: string; at: Date }[] = [];
+    for (const event of await sessionEventService.findOfTypeForSession(session.id, 'hook.Stop')) {
+      const text = (event.payload as Record<string, unknown> | null)?.['last_assistant_message'];
+      if (typeof text === 'string') said.push({ text, at: event.createdAt });
+    }
+    for (const message of await busMessageService.findLatestForSession(session.id, MESSAGES_READ))
+      if (message.fromSession_id === session.id)
+        said.push({ text: message.body, at: message.createdAt });
+    for (const { text, at } of said)
+      for (const url of pagesIn(text)) {
+        const was = found.get(url);
+        if (!was || was.at < at)
+          found.set(url, { url, thread_id, thread: titles.get(thread_id) ?? '', at });
+      }
+  }
+  return [...found.values()].sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
 export const outputsService = {
@@ -122,11 +172,26 @@ export const outputsService = {
           thread_id,
           thread: titles.get(thread_id) ?? '',
           own: thread_id === threadId,
+          earlier: 0,
         });
       }
     }
     items.sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime());
-    return { items: items.slice(0, LISTED), more: Math.max(0, items.length - LISTED) };
+    // One file carried forward through several threads is one result: the
+    // newest copy is listed, and how many older ones there are.
+    const newest = new Map<string, ThreadOutputs['items'][number]>();
+    for (const item of items) {
+      const key = `${item.folder}/${item.name}`;
+      const kept = newest.get(key);
+      if (kept) kept.earlier += 1;
+      else newest.set(key, item);
+    }
+    const listed = [...newest.values()];
+    return {
+      pages: await pagesOf(threadId, titles),
+      items: listed.slice(0, LISTED),
+      more: Math.max(0, listed.length - LISTED),
+    };
   },
 
   /**

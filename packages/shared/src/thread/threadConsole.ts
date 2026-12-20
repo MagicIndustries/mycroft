@@ -178,6 +178,19 @@ export const TranscriptItemSchema = z.object({
   text: z.string(),
   /** The session it came from or the thread it went to; null for the operator's own lines. */
   who: z.string().nullable(),
+  /** For something a thread's session said or reported: that thread, as the list names it. */
+  from: z
+    .object({
+      thread_id: z.number().int(),
+      title: z.string(),
+      purpose: z.enum(AGENT_PURPOSE).nullable(),
+    })
+    .optional(),
+  /**
+   * Said only in answer to one of Mycroft's own notices, wanting nothing of
+   * the operator: drawn as one short line that opens to the whole.
+   */
+  brief: z.boolean().optional(),
   /** For a line that is a recorded decision: what the operator can do with it in place. */
   decision: z
     .object({
@@ -262,9 +275,22 @@ export const OutputItemSchema = z.object({
   thread: z.string(),
   /** Whether the thread asked about made it itself, or a thread under it did. */
   own: z.boolean(),
+  /** How many older copies of the same file other threads in the family hold; only the newest is listed. */
+  earlier: z.number().int(),
 });
 export type OutputItem = z.infer<typeof OutputItemSchema>;
+/** A page a session published and handed back the address of. */
+export const OutputPageSchema = z.object({
+  url: z.string(),
+  thread_id: z.number().int(),
+  thread: z.string(),
+  /** When it was last named: a page published again keeps its address. */
+  at: z.coerce.date(),
+});
+export type OutputPage = z.infer<typeof OutputPageSchema>;
 export const ThreadOutputsSchema = z.object({
+  /** Published pages, most recently named first. */
+  pages: z.array(OutputPageSchema),
   items: z.array(OutputItemSchema),
   /** How many more there are than are listed. */
   more: z.number().int(),
