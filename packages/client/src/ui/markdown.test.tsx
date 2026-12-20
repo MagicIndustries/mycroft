@@ -165,3 +165,18 @@ describe('bare links', () => {
     expect(html).toContain('href="https://x.io/y"');
   });
 });
+
+describe('file paths', () => {
+  it('makes a path in text, or written as code, a link that carries the path', () => {
+    const { html } = renderMarkdown(
+      'Wrote /Users/toby/work/out/cloche.svg and `design/icon/index.html`, then ran `pnpm test`.',
+    );
+    expect(html).toContain('data-path="/Users/toby/work/out/cloche.svg"');
+    expect(html).toContain('data-path="design/icon/index.html"');
+    expect(html).not.toContain('data-path="pnpm test"');
+  });
+  it('leaves a web address a web link', () => {
+    const { html } = renderMarkdown('See https://github.com/a/b/blob/main/docs/x.md for it.');
+    expect(html).not.toContain('data-path');
+  });
+});

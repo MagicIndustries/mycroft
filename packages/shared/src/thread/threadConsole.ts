@@ -14,6 +14,7 @@ import { TRANSCRIPT_VOICE } from './transcriptVoice.js';
 import { ThreadSchema } from './thread.schemas.js';
 import { AccountQuotaSchema } from '../quotaReading/accountQuota.js';
 import { NodeLoadViewSchema } from '../nodeLoad/nodeLoadView.js';
+import { FILE_KIND } from './paths.js';
 
 // ---- the console's view of threads ----
 //
@@ -244,6 +245,58 @@ export const KeptItemSchema = z.object({
 });
 export type KeptItem = z.infer<typeof KeptItemSchema>;
 export const KeptListSchema = z.object({ items: z.array(KeptItemSchema) });
+
+// ---- what a thread produced, and the files it names ----
+
+/** A file a thread, or a thread under it, added or changed. */
+export const OutputItemSchema = z.object({
+  /** Where it is on the machine. */
+  path: z.string(),
+  name: z.string(),
+  /** The folder it sits in, inside its repo. */
+  folder: z.string(),
+  kind: z.enum(FILE_KIND),
+  size: z.number().int(),
+  changedAt: z.coerce.date(),
+  thread_id: z.number().int(),
+  thread: z.string(),
+  /** Whether the thread asked about made it itself, or a thread under it did. */
+  own: z.boolean(),
+});
+export type OutputItem = z.infer<typeof OutputItemSchema>;
+export const ThreadOutputsSchema = z.object({
+  items: z.array(OutputItemSchema),
+  /** How many more there are than are listed. */
+  more: z.number().int(),
+});
+export type ThreadOutputs = z.infer<typeof ThreadOutputsSchema>;
+export const ThreadOutputsQuerySchema = z.object({ thread_id: z.coerce.number().int() });
+
+/** A file as the console may show it: `data` (base64) only for a picture small enough to preview. */
+export const FileViewSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  kind: z.enum(FILE_KIND),
+  folder: z.boolean(),
+  size: z.number().int(),
+  type: z.string().nullable(),
+  data: z.string().nullable(),
+});
+export type FileView = z.infer<typeof FileViewSchema>;
+/** The path as it was written, and the thread it was said in, which is where a relative one is looked for. */
+export const FileQuerySchema = z.object({
+  path: z.string().min(1),
+  thread_id: z.coerce.number().int().optional(),
+});
+export const FileOpenSchema = z.object({
+  path: z.string().min(1),
+  thread_id: z.number().int().nullable().optional(),
+  /** Show it in the Finder and do not open it. */
+  reveal: z.boolean().optional(),
+});
+export type FileOpen = z.infer<typeof FileOpenSchema>;
+export const FileOpenedSchema = z.object({ ok: z.boolean(), message: z.string() });
+export type FileOpened = z.infer<typeof FileOpenedSchema>;
 
 /** What to do with a kept item: start the work it describes, or set it aside as dealt with. */
 export const KeptSettleSchema = z.object({

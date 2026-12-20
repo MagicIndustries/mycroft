@@ -751,3 +751,15 @@
 .md .hljs-strong {
   font-weight: 600;
 }
+
+/* A file path: a link the console acts on with the command key held. It is
+   marked quietly, since most paths are read and not opened. */
+.md a.md-path {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: default;
+}
+.md a.md-path:hover {
+  text-decoration-style: solid;
+}

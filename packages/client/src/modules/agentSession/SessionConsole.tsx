@@ -57,6 +57,7 @@ const DELIVERY: Record<BridgeDelivery, string> = {
   held: 'Delivered: the session was waiting and has it now.',
   working: 'Sent: it arrives when the session finishes its current turn.',
   woken: 'Sent: the session was idle and has been restarted with it.',
+  starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
   queued:
     'Queued: this session was started in a terminal, so it arrives with its next prompt there.',
 };

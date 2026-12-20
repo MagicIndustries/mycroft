@@ -5,6 +5,12 @@ import {
   ThreadArrangeSchema,
   ThreadSeenSchema,
   KeptListSchema,
+  FileOpenSchema,
+  FileOpenedSchema,
+  FileQuerySchema,
+  FileViewSchema,
+  ThreadOutputsQuerySchema,
+  ThreadOutputsSchema,
   KeptSettleSchema,
   ThreadSeenResultSchema,
   ThreadNudgeAnswerSchema,
@@ -91,6 +97,27 @@ export const threadContract = c.router({
     path: '/console/kept',
     body: KeptSettleSchema,
     responses: { 200: ThreadSaidSchema },
+  },
+  // What a thread and the threads under it produced, as files.
+  outputs: {
+    method: 'GET',
+    path: '/console/outputs',
+    query: ThreadOutputsQuerySchema,
+    responses: { 200: ThreadOutputsSchema },
+  },
+  // A file named in what was said, for the console to show: a picture's own bytes, or what it is.
+  file: {
+    method: 'GET',
+    path: '/console/file',
+    query: FileQuerySchema,
+    responses: { 200: FileViewSchema, 404: errorBody },
+  },
+  // Open a file or folder on the machine the server runs on, or show it in the Finder.
+  openFile: {
+    method: 'POST',
+    path: '/console/open',
+    body: FileOpenSchema,
+    responses: { 200: FileOpenedSchema },
   },
   tree: {
     method: 'GET',

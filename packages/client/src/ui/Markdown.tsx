@@ -6,6 +6,7 @@ import { renderAllDiagrams } from './markdown/mermaid.js';
 import { renderMarkdown } from './markdown/render.js';
 import './markdown/markdown.css';
 import { scrollParent, scrollWithin } from './scrollFollow.js';
+import { usePathOpener } from './pathOpener.js';
 
 // Text shown as rendered markdown, in place, wherever a prompt or a reply
 // appears. It is rendered the way mdhatter renders a document: the same
@@ -45,6 +46,7 @@ export function Markdown({
     [showing, text, web, breaks],
   );
   const body = useRef<HTMLDivElement>(null);
+  const openPath = usePathOpener();
 
   // Maths, then diagrams, drawn into the placeholders the renderer left.
   useEffect(() => {
@@ -69,6 +71,14 @@ export function Markdown({
   // it within this block: another block may have a heading of the same name.
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const link = (event.target as HTMLElement).closest('a');
+    // A file path: it never moves the page. With the command key held it is
+    // opened on the machine, or shown in the Finder with shift as well.
+    const path = link?.getAttribute('data-path');
+    if (path) {
+      event.preventDefault();
+      if (event.metaKey || event.ctrlKey) openPath?.(path, { reveal: event.shiftKey });
+      return;
+    }
     const href = link?.getAttribute('href');
     if (!href?.startsWith('#')) return;
     event.preventDefault();

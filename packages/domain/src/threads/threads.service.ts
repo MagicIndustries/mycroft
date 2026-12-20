@@ -64,6 +64,7 @@ import {
   sessionName,
   threadState,
   brief,
+  reportBack,
 } from './state.js';
 import { headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
@@ -122,6 +123,7 @@ const DELIVERY: Record<BridgeDelivery, string> = {
   held: 'Delivered: the session was waiting and has it now.',
   working: 'Sent: it arrives when the session finishes its current turn.',
   woken: 'Sent: the session was idle and has been restarted with it.',
+  starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
   queued:
     'Queued: the session was started in a terminal, so it arrives with its next prompt there.',
 };
@@ -203,7 +205,9 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     }
   const now = new Date();
   return rows.map((row) => {
-    const mine = sessions.filter((s) => s.thread_id === row.id && !s.archived);
+    // Every session it has had, ended and archived ones too: a finished
+    // thread still says what model and node did its work.
+    const mine = sessions.filter((s) => s.thread_id === row.id);
     const workers = mine.map((s) => ({
       session_id: s.id,
       title: s.title,
@@ -1335,6 +1339,21 @@ export const threadsService = {
         const fromOperator =
           item.kind === 'prompt' || (item.kind === 'received' && item.peer === 'mycroft');
         if (fromOperator && echoes(item.text)) continue;
+        // A thread this one waited on has finished: what it reported is the
+        // result coming back, said to the operator, not background traffic.
+        const back =
+          item.kind === 'received' && item.peer === 'mycroft' ? reportBack(item.text) : null;
+        if (back) {
+          items.push({
+            key: `s${session.id}-${item.key}`,
+            at: item.at,
+            kind: 'report',
+            voice: 'speaks',
+            text: back.report,
+            who: back.thread,
+          });
+          continue;
+        }
         items.push({
           key: `s${session.id}-${item.key}`,
           at: item.at,
