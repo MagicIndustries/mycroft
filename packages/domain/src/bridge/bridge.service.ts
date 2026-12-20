@@ -1,3 +1,4 @@
+import { readTurnEnd } from '../agentSession/transcriptEnd.js';
 import { readUsage } from '../agentSession/transcriptUsage.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
@@ -48,6 +49,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
+import { listed } from './listed.js';
 import { harnessNotice, promptKind } from './promptKind.js';
 import { awaitsFirstPrompt, FIRST_PROMPT_WAIT_MS } from './firstPrompt.js';
 import { forThread } from '../ownCall/context.js';
@@ -196,31 +198,42 @@ async function countTokens(id: number, cwd: string, externalId: string, actor: A
   }
 }
 
-async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
-  const session = await agentSessionService.findById(sessionId);
+/**
+ * The thread of a finished session that nothing holds for more work, or null
+ * when something does: it asked a question, it needs something, a thread it
+ * waits on is still open, or its thread is the operator's own to close.
+ */
+async function nothingHolds(session: Session) {
   if (
-    session?.state !== 'idle' ||
     session.launch !== 'background' ||
     session.thread_id === null ||
     session.awaitingReply ||
-    session.needs !== 'nothing' ||
-    Date.now() - (session.stateSince?.getTime() ?? 0) < idleFor
+    session.needs !== 'nothing'
   )
-    return;
+    return null;
   const thread = await threadService.findById(session.thread_id);
-  if (thread?.owner !== 'operator') return;
+  if (thread?.owner !== 'operator') return null;
   // A closed thread has nothing left to hold a session for, whoever started
   // it. An open one is left alone unless another session proposed it.
   if (thread.closedAt === null) {
-    if (thread.splitBy !== 'session') return;
+    if (thread.splitBy !== 'session') return null;
     // Held for more work: a thread it waits on is still open, or something it
     // proposed is still waiting on the operator.
     const waitsOn = (await threadService.findChildren(thread.id)).some(
       (c) => c.relation === 'blocking' && c.closedAt === null,
     );
     const proposed = (await threadNudgeService.findPending([thread.id])).length > 0;
-    if (waitsOn || proposed) return;
+    if (waitsOn || proposed) return null;
   }
+  return thread;
+}
+
+async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
+  const session = await agentSessionService.findById(sessionId);
+  if (session?.state !== 'idle' || Date.now() - (session.stateSince?.getTime() ?? 0) < idleFor)
+    return;
+  const thread = await nothingHolds(session);
+  if (!thread) return;
   if (!(await claudeCode.stop(session.externalId))) return;
   await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
   await agentSessionService.announce(sessionId);
@@ -508,6 +521,58 @@ async function sendMessage(
     detail: { message_id: message.id, how },
   });
   return { to: target.title, how };
+}
+
+// When this server process started. What it holds in memory (parked turns,
+// watches on finished sessions) is only for turns that ended since.
+const BOOTED = Date.now();
+
+const CUT_SHORT =
+  'Its process went away part way through a turn, so the work stopped unfinished. Send it on again to pick it up from its conversation.';
+
+/** A Claude Code session Mycroft started in the background on this machine. */
+const ourBackground = (session: Session) =>
+  session.kind === 'claude_code' && session.launch === 'background' && session.machine_id === null;
+
+/**
+ * Whether a session's record may be put right from Claude Code's listing: not
+ * one whose state this process still has in hand (a restart under way, a first
+ * prompt not yet taken, a turn parked here), not one heard from in the last
+ * minute, whose record may be a moment behind, and not one held on a
+ * permission prompt.
+ */
+function settled(session: Session, now: number): boolean {
+  if (waking.has(session.id) || unprompted.has(session.title) || held.has(session.id)) return false;
+  if (session.state === 'held' && session.needs === 'permission') return false;
+  return !session.lastSeenAt || now - session.lastSeenAt.getTime() >= FIRST_PROMPT_WAIT_MS;
+}
+
+/**
+ * How a turn the server did not hear the end of stands, from the session's
+ * own record. Closing words found there are kept as the turn's reply, in the
+ * same place a Stop hook's are, marked as read back, so the thread's history
+ * shows them.
+ */
+async function missedEnd(
+  session: Session,
+  actor: Actor,
+): Promise<{ ended: boolean; reply: string | null }> {
+  const end = await readTurnEnd(session.cwd, session.externalId);
+  if (!end?.ended) return { ended: false, reply: session.lastMessage };
+  if (end.said && end.said !== session.lastMessage)
+    await sessionEventService.create(
+      {
+        session_id: session.id,
+        type: 'hook.Stop',
+        payload: {
+          session_id: session.externalId,
+          last_assistant_message: end.said,
+          recovered: "read from the session's own record: its Stop hook was not heard",
+        },
+      },
+      actor,
+    );
+  return { ended: true, reply: end.said ?? session.lastMessage };
 }
 
 export const bridgeService = {
@@ -1090,17 +1155,16 @@ export const bridgeService = {
   /**
    * Put right the records of sessions marked as working that Claude Code says
    * are not: one it reports blocked is held, waiting on something only its own
-   * window can answer; one it reports idle is idle. A session Claude Code does
-   * not list is left alone: a resumed one is listed under a new id.
+   * window can answer; one it reports idle is idle. One with no process is left
+   * to settleGone, which knows a restart in hand from a process that has gone.
    */
   async settleWorking(actor: Actor): Promise<void> {
     const agents = await claudeCode.agents();
     for (const session of await agentSessionService.findLive()) {
       if (session.state !== 'working' || session.kind !== 'claude_code') continue;
       if (session.machine_id !== null) continue;
-      const agent = agents.find((a) => a.sessionId === session.externalId);
-      if (!agent) continue;
-      if (agent.status === 'waiting' || agent.state === 'blocked')
+      const at = listed(agents.find((a) => a.sessionId === session.externalId));
+      if (at === 'waiting')
         await agentSessionService.update(
           session.id,
           {
@@ -1111,47 +1175,134 @@ export const bridgeService = {
           },
           actor,
         );
-      else if (agent.status === 'idle')
+      else if (at === 'idle')
         await agentSessionService.update(session.id, { state: 'idle' }, actor);
     }
   },
 
   /**
    * Put right the records of sessions whose process has gone without the
-   * server hearing: one Mycroft started that Claude Code no longer lists. Its
-   * ending was missed (the server was restarting, most often) or it idled out.
-   * It is marked asleep, which is what it is: its conversation is kept, and it
-   * is started again from it the next time something is sent to it. Returns
-   * how many were put right.
+   * server hearing: one Mycroft started that Claude Code no longer lists, or
+   * lists with no process. Its ending was missed (the server was restarting,
+   * most often) or it idled out. It is marked asleep, which is what it is: its
+   * conversation is kept, and it is started again from it the next time
+   * something is sent to it. Returns how many were put right.
+   *
+   * One recorded as working had a turn open. Its own record says whether that
+   * turn ran to its end. If it did, its closing words are taken from there and
+   * the turn is ended as its Stop hook would have ended it. If it did not, the
+   * turn was cut short, and the session says so as something that needs the
+   * operator: work that stopped part way must not look finished or still going.
+   *
+   * A finished session that nothing holds is one Mycroft would have put to
+   * sleep itself, so whatever is told of a sleep is told of this: a thread a
+   * session proposed is closed and its result sent to the thread waiting on it.
    *
    * Left alone: a session being restarted or just started (its new process is
    * not listed under the old id yet), one heard from in the last minute, one
-   * held on a permission prompt, one on another machine, and every session
-   * when Claude Code lists none at all, since that is also what a failed
-   * listing looks like.
+   * parked by this process at the end of its turn, one held on a permission
+   * prompt, one on another machine, and every session when Claude Code lists
+   * none at all, since that is also what a failed listing looks like.
    */
   async settleGone(actor: Actor, now = Date.now()): Promise<number> {
     const agents = await claudeCode.agents();
     if (agents.length === 0) return 0;
     let gone = 0;
     for (const session of await agentSessionService.findLive()) {
-      if (session.kind !== 'claude_code' || session.launch !== 'background') continue;
-      if (session.machine_id !== null || session.state === 'held') continue;
-      if (waking.has(session.id) || unprompted.has(session.title)) continue;
-      if (session.lastSeenAt && now - session.lastSeenAt.getTime() < FIRST_PROMPT_WAIT_MS) continue;
-      if (agents.some((a) => a.sessionId === session.externalId)) continue;
-      const wasWorking = session.state === 'working';
-      await agentSessionService.update(session.id, { state: 'ended', asleep: true }, actor);
+      if (!ourBackground(session) || !settled(session, now)) continue;
+      if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'gone') continue;
+      const turnOpen = session.state === 'working';
+      const end = turnOpen ? await missedEnd(session, actor) : null;
+      const cutShort = end !== null && !end.ended;
+      await agentSessionService.update(
+        session.id,
+        {
+          state: 'ended',
+          asleep: true,
+          ...(end?.ended ? { lastMessage: end.reply } : {}),
+          ...(cutShort ? { needs: 'failure' as const, needsNote: CUT_SHORT } : {}),
+        },
+        actor,
+      );
       connected.delete(session.externalId);
+      if (turnOpen) void countTokens(session.id, session.cwd, session.externalId, actor);
+      if (end?.ended || session.state === 'held')
+        await handoverService.turnEnded(
+          session.id,
+          { reply: end?.reply ?? session.lastMessage, failed: false },
+          actor,
+        );
       void noteOwn({
         kind: 'close_session',
         thread_id: session.thread_id,
         session_id: session.id,
-        summary: `Marked the session ${session.title} as asleep: Claude Code no longer lists it, so its process has gone${wasWorking ? ' (it was recorded as working, so a turn may have been cut short)' : ''}. It starts again from its conversation when something is sent to it.`,
+        summary: `Marked the session ${session.title} as asleep: Claude Code no longer has a process for it${
+          cutShort
+            ? ', and it was part way through a turn, which was cut short'
+            : end?.ended
+              ? '. Its last turn had run to its end without the server hearing; how it ended was read from its own record'
+              : ''
+        }. It starts again from its conversation when something is sent to it.`,
       });
+      if (!cutShort) {
+        const after = await agentSessionService.findById(session.id);
+        if (after && (await nothingHolds(after)))
+          for (const told of sleepHandlers) await told(after).catch(() => undefined);
+      }
+      await agentSessionService.announce(session.id);
       gone += 1;
     }
     return gone;
+  },
+
+  /**
+   * End the turns whose ending the server did not hear, for sessions whose
+   * process is still there: recorded as working, or parked at the end of a
+   * turn by a server process that has since gone, while Claude Code says they
+   * are idle. A Stop hook sent while the server was down is the usual cause.
+   * The turn is ended as the hook would have ended it, with the closing words
+   * read from the session's own record. Until this existed such a session read
+   * as working for good: its mail waited on a turn that was over, its thread
+   * never finished, and a thread waiting on it was never told. Returns how many
+   * were put right.
+   */
+  async settleStopped(actor: Actor, now = Date.now()): Promise<number> {
+    const agents = await claudeCode.agents();
+    let stopped = 0;
+    for (const session of await agentSessionService.findLive()) {
+      if (!ourBackground(session) || !settled(session, now)) continue;
+      if (session.state !== 'working' && session.state !== 'held') continue;
+      if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'idle') continue;
+      // A parked turn's ending was heard, and its words kept, when it was parked.
+      const reply =
+        session.state === 'held' ? session.lastMessage : (await missedEnd(session, actor)).reply;
+      await agentSessionService.update(session.id, { state: 'idle', lastMessage: reply }, actor);
+      void countTokens(session.id, session.cwd, session.externalId, actor);
+      await handoverService.turnEnded(session.id, { reply, failed: false }, actor);
+      watchIdle(session.id, actor);
+      await agentSessionService.announce(session.id);
+      void noteOwn({
+        kind: 'close_session',
+        thread_id: session.thread_id,
+        session_id: session.id,
+        summary: `Ended the turn of the session ${session.title}: Claude Code says it is idle, and the server had not heard its turn end. How it ended was read from its own record.`,
+      });
+      stopped += 1;
+    }
+    return stopped;
+  },
+
+  /**
+   * Put to sleep the finished sessions this server process never set a watch
+   * on: ones that finished before it started. The watch is a timer in the
+   * process that heard the turn end, so a restart loses it, and without this a
+   * thread whose session finished just before a restart would never be closed.
+   */
+  async restIdle(actor: Actor): Promise<void> {
+    for (const session of await agentSessionService.findLive()) {
+      if (session.state !== 'idle' || (session.stateSince?.getTime() ?? 0) >= BOOTED) continue;
+      await sleepIfDone(session.id, actor, IDLE_CLOSE_AFTER_MS).catch(() => undefined);
+    }
   },
 
   /**

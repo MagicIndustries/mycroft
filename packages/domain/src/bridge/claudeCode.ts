@@ -44,6 +44,8 @@ export interface ClaudeAgent {
   sessionId: string;
   name?: string;
   kind?: string;
+  /** Its process. A background session listed without one has none (see listed.ts). */
+  pid?: number;
   // What Claude Code says the session is doing, as seen in its own listing on
   // 2026-12-19 (the words are not documented): status busy / waiting / idle,
   // and for a background session state blocked / done.

@@ -6,7 +6,8 @@ import { bridgeService } from './bridge.service.js';
 // session's turn. This goes over what is still waiting, for the cases those
 // two miss: a session that was starting when the message came, and one whose
 // process had gone without the server hearing of it. It also puts right the
-// records of sessions whose process has gone.
+// records of sessions whose process has gone or whose turn ended unheard, and
+// puts to sleep the finished ones a restarted server no longer watches.
 
 // PLACEHOLDER, not measured: how often waiting mail is tried again. It only
 // has to catch what was missed at the time.
@@ -21,7 +22,11 @@ export const waitingMailJob = defineJob<Record<string, never>>({
     // process has gone is known to need a restart.
     const actor = createSystemActor((await authService.seedSystem()).user_id);
     const gone = await bridgeService.settleGone(actor);
+    const stopped = await bridgeService.settleStopped(actor);
+    await bridgeService.restIdle(actor);
     const given = await bridgeService.deliverWaiting();
-    ctx.run.note(`${gone} session(s) found gone; ${given} given mail that was waiting`);
+    ctx.run.note(
+      `${gone} session(s) found gone; ${stopped} turn(s) ended unheard; ${given} given mail that was waiting`,
+    );
   },
 });
