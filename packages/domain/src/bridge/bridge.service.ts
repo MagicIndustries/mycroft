@@ -1117,6 +1117,44 @@ export const bridgeService = {
   },
 
   /**
+   * Put right the records of sessions whose process has gone without the
+   * server hearing: one Mycroft started that Claude Code no longer lists. Its
+   * ending was missed (the server was restarting, most often) or it idled out.
+   * It is marked asleep, which is what it is: its conversation is kept, and it
+   * is started again from it the next time something is sent to it. Returns
+   * how many were put right.
+   *
+   * Left alone: a session being restarted or just started (its new process is
+   * not listed under the old id yet), one heard from in the last minute, one
+   * held on a permission prompt, one on another machine, and every session
+   * when Claude Code lists none at all, since that is also what a failed
+   * listing looks like.
+   */
+  async settleGone(actor: Actor, now = Date.now()): Promise<number> {
+    const agents = await claudeCode.agents();
+    if (agents.length === 0) return 0;
+    let gone = 0;
+    for (const session of await agentSessionService.findLive()) {
+      if (session.kind !== 'claude_code' || session.launch !== 'background') continue;
+      if (session.machine_id !== null || session.state === 'held') continue;
+      if (waking.has(session.id) || unprompted.has(session.title)) continue;
+      if (session.lastSeenAt && now - session.lastSeenAt.getTime() < FIRST_PROMPT_WAIT_MS) continue;
+      if (agents.some((a) => a.sessionId === session.externalId)) continue;
+      const wasWorking = session.state === 'working';
+      await agentSessionService.update(session.id, { state: 'ended', asleep: true }, actor);
+      connected.delete(session.externalId);
+      void noteOwn({
+        kind: 'close_session',
+        thread_id: session.thread_id,
+        session_id: session.id,
+        summary: `Marked the session ${session.title} as asleep: Claude Code no longer lists it, so its process has gone${wasWorking ? ' (it was recorded as working, so a turn may have been cut short)' : ''}. It starts again from its conversation when something is sent to it.`,
+      });
+      gone += 1;
+    }
+    return gone;
+  },
+
+  /**
    * Hand on mail that was left waiting: a message for a session that was
    * starting, or that could not be delivered when it was sent. Each idle
    * session with queued mail is tried again, so nothing waits for ever on a
