@@ -12,6 +12,7 @@ import {
   worthChecking,
   drawn,
   foldFinished,
+  stepRail,
 } from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
@@ -279,5 +280,52 @@ describe('finished helpers', () => {
     for (const n of [11, 12, 13, 14, 15, 3, 4, 5]) expect(ids).toContain(n);
     // Its thread is not listed, so nor is it.
     expect(ids).not.toContain(30);
+  });
+});
+
+describe('the list as steps', () => {
+  const child = (id: number, state: ThreadCard['state'], parent: number, activeAt: string) =>
+    ({ ...card(id, `thread ${id}`, state, activeAt), parent_id: parent }) as ThreadCard;
+  const list = [
+    card(1, 'Brick room', 'idle', '2026-12-14'),
+    child(2, 'done', 1, '2026-12-10'),
+    child(3, 'idle', 1, '2026-12-13'),
+    child(4, 'done', 1, '2026-12-11'),
+    child(5, 'done', 3, '2026-12-12'),
+    card(6, 'On its own', 'idle', '2026-12-09'),
+  ];
+  const shape = (items: ReturnType<typeof stepRail>) =>
+    items.map((item) =>
+      item.kind === 'row'
+        ? item.row.thread.id
+        : `${item.open ? 'less' : `${item.count} more`} of ${item.parent}`,
+    );
+  const rows = listThreads(list);
+
+  it('shows a primary thread, the thread under it last active, and folds the rest', () => {
+    expect(shape(stepRail(rows, new Set()))).toEqual([1, 3, '3 more of 1', 6]);
+  });
+  it('always shows a thread under it that needs the operator, and one that is selected', () => {
+    const needing = list.map((t) =>
+      t.id === 4 ? ({ ...t, state: 'needs_you' } as ThreadCard) : t,
+    );
+    const shown = shape(stepRail(listThreads(needing), new Set()));
+    expect(shown).toContain(4);
+    expect(shape(stepRail(rows, new Set(), [5]))).toContain(5);
+  });
+  it('shows everything under a primary thread that is opened, or whose heading is', () => {
+    const opened = shape(stepRail(rows, new Set([1])));
+    expect(opened.filter((x) => typeof x === 'number').sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(opened).toContain('less of 1');
+    const group = rows[0]?.group ?? '';
+    expect(
+      shape(stepRail(rows, new Set(), [], new Set([group]))).filter((x) => typeof x === 'number'),
+    ).toHaveLength(6);
+  });
+  it('says how many of the folded threads are at work', () => {
+    const working = list.map((t) => (t.id === 2 ? ({ ...t, state: 'running' } as ThreadCard) : t));
+    // Thread 3 was active last and is shown; 2 (at work), 4 and 5 are folded.
+    const fold = stepRail(listThreads(working), new Set()).find((item) => item.kind === 'fold');
+    expect(fold && fold.kind === 'fold' ? [fold.count, fold.running] : null).toEqual([3, 1]);
   });
 });
