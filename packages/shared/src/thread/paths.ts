@@ -31,6 +31,10 @@ const extension = (path: string) => /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCa
 /** What kind of thing a file is, by its name. */
 export const fileKind = (path: string): FileKind => KINDS[extension(path)] ?? 'other';
 
+/** Whether a file is words that can be read in place: markdown, plain text, JSON, CSV. */
+export const isReadable = (path: string): boolean =>
+  ['md', 'txt', 'json', 'csv'].includes(extension(path));
+
 /** The type a browser is told an image is; null for a file that is not shown as a picture. */
 export function imageType(path: string): string | null {
   const ext = extension(path);

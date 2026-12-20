@@ -272,7 +272,7 @@ export const ThreadOutputsSchema = z.object({
 export type ThreadOutputs = z.infer<typeof ThreadOutputsSchema>;
 export const ThreadOutputsQuerySchema = z.object({ thread_id: z.coerce.number().int() });
 
-/** A file as the console may show it: `data` (base64) only for a picture small enough to preview. */
+/** A file as the console may show it: `data` (base64) for a picture small enough to preview, `text` for a document small enough to read. */
 export const FileViewSchema = z.object({
   path: z.string(),
   name: z.string(),
@@ -281,6 +281,8 @@ export const FileViewSchema = z.object({
   size: z.number().int(),
   type: z.string().nullable(),
   data: z.string().nullable(),
+  /** The words of a document small enough to read in place; null for anything else. */
+  text: z.string().nullable(),
 });
 export type FileView = z.infer<typeof FileViewSchema>;
 /** The path as it was written, and the thread it was said in, which is where a relative one is looked for. */

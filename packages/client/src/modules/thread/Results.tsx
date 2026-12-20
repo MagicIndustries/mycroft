@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { fileKind, pathsIn } from '@app/shared/thread/paths.js';
+import { fileKind, isReadable, pathsIn } from '@app/shared/thread/paths.js';
 import type { FileOpened, OutputItem, ThreadCard } from '@app/shared/thread/threadConsole.js';
 import { cn } from '../../lib/utils.js';
+import { Markdown } from '../../ui/Markdown.js';
 import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { threadApi } from './thread.api.js';
 
@@ -166,6 +167,86 @@ function Large({
   );
 }
 
+/** A document's words, over the console: markdown drawn as such, anything else as written. */
+function Reading({
+  item,
+  threadId,
+  onClose,
+}: {
+  item: OutputItem;
+  threadId: number;
+  onClose: () => void;
+}) {
+  const file = threadApi.file.useQuery({
+    queryKey: [...FILES, threadId, item.path],
+    queryData: { query: { path: item.path, thread_id: threadId } },
+    staleTime: 15_000,
+    retry: false,
+  });
+  const openFile = useOpenFile(threadId);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const text = file.data?.status === 200 ? file.data.body.text : null;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={item.name}
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-background/90 p-6"
+    >
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        className="absolute inset-0 cursor-default"
+      />
+      <div className="relative max-h-[78vh] w-full max-w-3xl overflow-y-auto overscroll-contain rounded-lg border bg-card p-5 text-sm shadow-lg">
+        {file.isPending ? (
+          <p className="text-muted-foreground">Reading…</p>
+        ) : text === null ? (
+          <p className="text-muted-foreground">
+            It is too long to read here, or cannot be read as text. Open it in its own app.
+          </p>
+        ) : /\.md$/i.test(item.name) ? (
+          <Markdown text={text} mode="markdown" />
+        ) : (
+          <pre className="whitespace-pre-wrap break-words font-mono text-xs">{text}</pre>
+        )}
+      </div>
+      <div className="relative flex max-w-[80vw] flex-wrap items-center justify-center gap-3 text-xs">
+        <span className="truncate font-medium">{item.name}</span>
+        <span className="truncate text-muted-foreground">{item.path}</span>
+        <button
+          type="button"
+          onClick={() => openFile(item.path)}
+          className="rounded border px-2 py-0.5 hover:bg-muted"
+        >
+          Open
+        </button>
+        <button
+          type="button"
+          onClick={() => openFile(item.path, { reveal: true })}
+          className="rounded border px-2 py-0.5 hover:bg-muted"
+        >
+          Show in Finder
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded border px-2 py-0.5 hover:bg-muted"
+        >
+          Close (Esc)
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The pictures named in something that was said, shown under it. Nothing at
  * all when it names none, or when none of them can be found.
@@ -201,14 +282,32 @@ const size = (bytes: number) =>
       : `${bytes} B`;
 
 /** A file that is not shown as a picture: its name, where it is, and the two things to do with it. */
-function FileRow({ item, threadId }: { item: OutputItem; threadId: number }) {
+function FileRow({
+  item,
+  threadId,
+  onRead,
+}: {
+  item: OutputItem;
+  threadId: number;
+  /** Given for a document that can be read in place: a plain click reads it here. */
+  onRead?: (item: OutputItem) => void;
+}) {
   const openFile = useOpenFile(threadId);
+  const readable = onRead !== undefined && isReadable(item.path);
   return (
     <li className="group/file flex items-baseline gap-2">
       <button
         type="button"
-        title={`${item.path}\nClick to open it; ⇧-click to show it in the Finder`}
-        onClick={(event) => openFile(item.path, { reveal: event.shiftKey })}
+        title={
+          readable
+            ? `${item.path}\nClick to read it here; ⌘-click to open it; ⇧⌘-click to show it in the Finder`
+            : `${item.path}\nClick to open it; ⇧-click to show it in the Finder`
+        }
+        onClick={(event) =>
+          readable && !(event.metaKey || event.ctrlKey)
+            ? onRead(item)
+            : openFile(item.path, { reveal: event.shiftKey })
+        }
         className="min-w-0 flex-1 truncate text-left hover:text-primary hover:underline"
       >
         {item.name}
@@ -253,6 +352,7 @@ export function ResultsPanel({
   });
   const [large, setLarge] = useState<Shown | null>(null);
   const [all, setAll] = useState(false);
+  const [reading, setReading] = useState<OutputItem | null>(null);
   const items = outputs.data?.status === 200 ? outputs.data.body.items : [];
   const more = outputs.data?.status === 200 ? outputs.data.body.more : 0;
   if (items.length === 0)
@@ -348,7 +448,7 @@ export function ResultsPanel({
           <p className={heading}>Documents · {documents.length}</p>
           <ul className="mt-1 space-y-0.5">
             {documents.map((item) => (
-              <FileRow key={item.path} item={item} threadId={thread.id} />
+              <FileRow key={item.path} item={item} threadId={thread.id} onRead={setReading} />
             ))}
           </ul>
         </div>
@@ -377,6 +477,9 @@ export function ResultsPanel({
         <p className="text-[11px] text-muted-foreground">And {more} more not listed.</p>
       ) : null}
       {large ? <Large shown={large} threadId={thread.id} onClose={() => setLarge(null)} /> : null}
+      {reading ? (
+        <Reading item={reading} threadId={thread.id} onClose={() => setReading(null)} />
+      ) : null}
     </section>
   );
 }
