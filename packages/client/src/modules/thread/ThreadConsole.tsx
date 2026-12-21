@@ -113,6 +113,44 @@ function writeDraft(target: number | null, text: string): void {
     // An unsent line that cannot be kept is still in the box.
   }
 }
+// Where the caret sat in that line, so a reload (or the dev server replacing
+// the page) puts it back where it was rather than at the end. Per tab.
+const caretKey = (target: number | null) => `mycroft.console.caret.${target ?? 'general'}`;
+function readCaret(target: number | null): [number, number] | null {
+  try {
+    const kept = sessionStorage.getItem(caretKey(target))?.split(',').map(Number);
+    return kept?.length === 2 && kept.every(Number.isInteger) ? [kept[0]!, kept[1]!] : null;
+  } catch {
+    return null;
+  }
+}
+function writeCaret(target: number | null, start: number, end: number): void {
+  try {
+    sessionStorage.setItem(caretKey(target), `${start},${end}`);
+  } catch {
+    // The caret is still where it is for this visit.
+  }
+}
+// The prompt grows with what is typed, wrapped lines included, up to this
+// many lines; past it the box scrolls.
+const PROMPT_MAX_LINES = 4;
+function fitPrompt(area: HTMLTextAreaElement): void {
+  const style = getComputedStyle(area);
+  const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
+  const edges =
+    Number.parseFloat(style.paddingTop) +
+    Number.parseFloat(style.paddingBottom) +
+    Number.parseFloat(style.borderTopWidth) +
+    Number.parseFloat(style.borderBottomWidth);
+  area.style.height = 'auto';
+  const wanted =
+    area.scrollHeight +
+    Number.parseFloat(style.borderTopWidth) +
+    Number.parseFloat(style.borderBottomWidth);
+  const most = line * PROMPT_MAX_LINES + edges;
+  area.style.height = `${Math.min(wanted, most)}px`;
+  area.style.overflowY = wanted > most + 1 ? 'auto' : 'hidden';
+}
 
 // How a thread that split out of another is marked: one its parent waits on,
 // and one its parent only gave rise to.
@@ -2290,11 +2328,45 @@ export function ThreadConsole() {
   };
   // A change of aim brings that thread's unsent line with it.
   useEffect(() => {
-    setText(readDraft(target));
+    const draft = readDraft(target);
+    setText(draft);
     setTyped(readTyped(target));
     setBack(0);
     focusPrompt();
+    // Once the draft is in the box, the caret goes back where it was left.
+    const caret = readCaret(target);
+    const frame = requestAnimationFrame(() => {
+      const area = wrap.current?.querySelector('textarea');
+      if (!area || !caret || area.value !== draft) return;
+      area.setSelectionRange(Math.min(caret[0], draft.length), Math.min(caret[1], draft.length));
+    });
+    return () => cancelAnimationFrame(frame);
   }, [target, focusPrompt]);
+  // Remember the caret as it moves (typing, clicking, arrow keys).
+  useEffect(() => {
+    const onMove = () => {
+      const area = wrap.current?.querySelector('textarea');
+      if (area && document.activeElement === area && back === 0) {
+        writeCaret(target, area.selectionStart, area.selectionEnd);
+      }
+    };
+    document.addEventListener('selectionchange', onMove);
+    return () => document.removeEventListener('selectionchange', onMove);
+  }, [target, back]);
+  // The box's height follows its text, wrapped lines included. The text is
+  // read from the box itself; it is named only so the fit reruns.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reruns on each change of text
+  useLayoutEffect(() => {
+    const area = wrap.current?.querySelector('textarea');
+    if (area) fitPrompt(area);
+  }, [text]);
+  useEffect(() => {
+    const area = wrap.current?.querySelector('textarea');
+    if (!area) return;
+    const watch = new ResizeObserver(() => fitPrompt(area));
+    watch.observe(wrap.current!);
+    return () => watch.disconnect();
+  }, []);
   // Typing anywhere on the page goes to the prompt, so it never has to be
   // clicked. A key chord is left alone, or copying from the transcript breaks.
   useEffect(() => {
@@ -2795,7 +2867,7 @@ export function ThreadConsole() {
             label={`Prompt for ${aim}`}
             hideLabel
             mono
-            rows={Math.min(8, Math.max(1, text.split('\n').length))}
+            rows={1}
             value={text}
             onChange={type}
             disabled={!canSay}
