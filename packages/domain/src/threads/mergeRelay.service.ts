@@ -167,7 +167,11 @@ async function relay(thread: ThreadRow, row: WorktreeRow, text: string, actor: A
   if (thread.closedAt === null) {
     const sessions = await agentSessionService.findForThreads([thread.id]);
     const awake = sessions.some((s) => s.state !== 'ended' && !s.asleep);
-    if (awake) await tellThread(thread.id, `Mycroft: ${text}`, actor).catch(() => false);
+    if (awake)
+      await tellThread(thread.id, `Mycroft: ${text}`, actor, {
+        kind: 'notice',
+        topic: 'merge',
+      }).catch(() => false);
     else {
       const now = await threadWorktreeService.findById(row.id);
       await threadWorktreeService.update(

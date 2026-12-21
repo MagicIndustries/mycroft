@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { QuestionViewSchema } from '../operatorQuestion/question.js';
 import {
   AGENT_PURPOSE,
   AGENT_SESSION_NEEDS,
@@ -167,6 +168,8 @@ export const TRANSCRIPT_KIND = [
   'report',
   'lifecycle',
   'decision',
+  'question',
+  'progress',
 ] as const;
 
 export const TranscriptItemSchema = z.object({
@@ -191,6 +194,8 @@ export const TranscriptItemSchema = z.object({
    * the operator: drawn as one short line that opens to the whole.
    */
   brief: z.boolean().optional(),
+  /** For a question a session put to the operator: its options and where it stands. */
+  question: QuestionViewSchema.optional(),
   /** For a line that is a recorded decision: what the operator can do with it in place. */
   decision: z
     .object({

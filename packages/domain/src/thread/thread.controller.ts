@@ -1,3 +1,5 @@
+import type { QuestionAnswer } from '@app/shared/operatorQuestion/question.js';
+import { questionsService } from '../questions/questions.service.js';
 import type { Actor } from '@hodor/core';
 import type {
   KeptSettle,
@@ -34,5 +36,7 @@ export const threadController = {
     outputsService.open(input.path, input.thread_id ?? null, input.reveal ?? false),
   settleKept: (input: KeptSettle, actor: Actor) => threadsService.settleKept(input, actor),
   tree: (actor: Actor) => threadTreeService.tree(actor),
+  answerQuestion: (id: number, input: QuestionAnswer, actor: Actor) =>
+    questionsService.answer(id, input, actor),
   treeCommands: (node: string) => threadTreeService.commands(node),
 };

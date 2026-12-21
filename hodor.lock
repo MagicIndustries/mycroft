@@ -234,6 +234,16 @@
       "client": "client",
       "audit": "full",
       "readonly": true
+    },
+    "MessageRoute": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "OperatorQuestion": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

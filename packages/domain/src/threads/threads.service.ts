@@ -1,3 +1,8 @@
+import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
+import { busMessageService } from '../busMessage/busMessage.service.js';
+import { routesService } from '../messaging/routes.service.js';
+import { shownIn } from '../messaging/routes.js';
+import { questionView } from '../questions/view.js';
 import { hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
@@ -169,7 +174,7 @@ const latest = (...dates: (Date | null)[]) =>
 
 export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard[]> {
   const ids = rows.map((r) => r.id);
-  const [sessions, entries, board, projects, nudges, conflicts, linked] = await Promise.all([
+  const [sessions, entries, board, projects, nudges, conflicts, linked, asked] = await Promise.all([
     agentSessionService.findForThreads(ids),
     threadEntryService.findForThreads(ids),
     consoleService.board(actor),
@@ -177,7 +182,25 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     threadNudgeService.findPending(ids),
     conflictsService.views(ids),
     projectLinksService.forThreads(ids),
+    operatorQuestionService.findOpen(),
   ]);
+  // An open question waits on the operator in the thread that asked and in
+  // the one that thread serves (the question routing rule shows it in both).
+  const parentOf = new Map(
+    (
+      await Promise.all(
+        [...new Set(asked.flatMap((q) => (q.thread_id === null ? [] : [q.thread_id])))].map((id) =>
+          threadService.findById(id),
+        ),
+      )
+    ).flatMap((t) => (t ? [[t.id, t.parent_id] as const] : [])),
+  );
+  const questionFor = (threadId: number) =>
+    asked.find(
+      (q) =>
+        q.thread_id === threadId ||
+        (q.thread_id !== null && parentOf.get(q.thread_id) === threadId),
+    );
   const ownUse = new Map(
     (await ownCallService.useByThread(ids)).map(({ thread_id, ...use }) => [thread_id, use]),
   );
@@ -255,7 +278,10 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     const stuck = waiting.find((e) => !launching.has(e.id));
     // Held on a prompt that could not be handed on, or on something Mycroft
     // itself wants looked at here.
-    const blocked = stuck ? (stuck.outcome ?? NOT_HANDED) : row.attention;
+    const question = questionFor(row.id);
+    const blocked = stuck
+      ? (stuck.outcome ?? NOT_HANDED)
+      : (row.attention ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
     // Held only for want of room: it starts by itself, and wants nothing of the operator.
     const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
     const activeAt = latest(
@@ -790,6 +816,7 @@ export async function splitOff(
           : 'This thread does not wait on it.',
       ].join('\n'),
       actor,
+      { kind: 'notice', topic: 'split' },
     ).catch(() => undefined);
   }
   if (input.prompt !== null) {
@@ -839,7 +866,7 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
         result ? `Its last report:\n${result}` : 'It left no report.',
       ].join('\n'),
       actor,
-      { wake },
+      { kind: 'result', asked: wake },
     ).catch(() => undefined);
     await touch(target.parent_id, actor);
   }
@@ -1362,6 +1389,44 @@ export const threadsService = {
         ? { thread_id: child.id, title: child.title, purpose: child.purpose }
         : undefined;
     };
+    // Questions and progress lines, from this thread and the threads that
+    // serve it, where the routing rules show them.
+    const [progressRule, questionRule] = await Promise.all([
+      routesService.ruleFor('progress'),
+      routesService.ruleFor('question'),
+    ]);
+    const nameOf = (t: ThreadRow) => ({ thread_id: t.id, title: t.title, purpose: t.purpose });
+    const near = [{ t: row, own: true }, ...children.map((t) => ({ t, own: false }))];
+    const show = (rule: Parameters<typeof shownIn>[0], own: boolean) =>
+      own ? shownIn(rule).thread : shownIn(rule).parent;
+    for (const { t, own } of near) {
+      if (show(questionRule, own))
+        for (const q of await operatorQuestionService.findForThreads([t.id]))
+          items.push({
+            key: `q${q.id}`,
+            at: q.createdAt,
+            kind: 'question',
+            voice: 'speaks',
+            text: q.question,
+            who: t.title,
+            from: nameOf(t),
+            question: questionView(q),
+          });
+      if (show(progressRule, own)) {
+        const ids = (await agentSessionService.findForThreads([t.id])).map((s) => s.id);
+        for (const line of await busMessageService.findOfKindFrom(ids, 'progress'))
+          items.push({
+            key: `g${line.id}`,
+            at: line.createdAt,
+            kind: 'progress',
+            voice: 'speaks',
+            text: line.body,
+            who: t.title,
+            from: nameOf(t),
+            brief: true,
+          });
+      }
+    }
     for (const session of await agentSessionService.findForThreads([threadId])) {
       // What the session itself did, call by call, as background: it is how
       // work is seen to be going on between the things it says. A helper's
@@ -1602,6 +1667,19 @@ export const threadsService = {
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
+      // Saying something in the thread answers what it asked: the words go to
+      // its session as the prompt itself, so nothing is sent a second time.
+      for (const question of await operatorQuestionService.findOpenForThread(target.id))
+        await operatorQuestionService.update(
+          question.id,
+          {
+            status: 'answered',
+            answer: line.text,
+            answeredAt: new Date(),
+            outcome: 'Answered by typing in the thread.',
+          },
+          actor,
+        );
       void launch(target, entry, actor);
       return said('sent', target.id, `Sent to "${target.title}".`);
     }

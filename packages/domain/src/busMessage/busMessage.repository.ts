@@ -9,6 +9,15 @@ import { busMessage, type BusMessageRow } from './busMessage.table.js';
 export const busMessageRepository = {
   ...base,
   // -- custom queries below --
+  /** What these sessions sent to Mycroft of one kind (progress, questions), oldest first. */
+  findOfKindFrom(sessionIds: number[], kind: BusMessageRow['kind']): Promise<BusMessageRow[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(busMessage)
+      .where(and(inArray(busMessage.fromSession_id, sessionIds), eq(busMessage.kind, kind)))
+      .orderBy(asc(busMessage.id));
+  },
   /** Mail waiting for a session, in the order it was sent. */
   findQueuedFor(toSessionId: number): Promise<BusMessageRow[]> {
     return db

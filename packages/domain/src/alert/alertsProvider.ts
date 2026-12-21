@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 // down must not stop the work that raised the alert.
 
 export const ALERT_KINDS = [
+  'question',
   'access',
   'work',
   'permission',

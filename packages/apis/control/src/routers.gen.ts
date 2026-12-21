@@ -15,10 +15,12 @@ import { instructionPartRouter } from './routers/instructionPart.router.js';
 import { instructionPartVersionRouter } from './routers/instructionPartVersion.router.js';
 import { machineRouter } from './routers/machine.router.js';
 import { mergeConflictRouter } from './routers/mergeConflict.router.js';
+import { messageRouteRouter } from './routers/messageRoute.router.js';
 import { modelOptionRouter } from './routers/modelOption.router.js';
 import { modelPreferenceRouter } from './routers/modelPreference.router.js';
 import { modelTrialRouter } from './routers/modelTrial.router.js';
 import { nodeLoadRouter } from './routers/nodeLoad.router.js';
+import { operatorQuestionRouter } from './routers/operatorQuestion.router.js';
 import { orchestratorActionRouter } from './routers/orchestratorAction.router.js';
 import { organisationRouter } from './routers/organisation.router.js';
 import { ownCallRouter } from './routers/ownCall.router.js';
@@ -69,10 +71,12 @@ export const routers = [
   instructionPartVersionRouter,
   machineRouter,
   mergeConflictRouter,
+  messageRouteRouter,
   modelOptionRouter,
   modelPreferenceRouter,
   modelTrialRouter,
   nodeLoadRouter,
+  operatorQuestionRouter,
   orchestratorActionRouter,
   organisationRouter,
   ownCallRouter,

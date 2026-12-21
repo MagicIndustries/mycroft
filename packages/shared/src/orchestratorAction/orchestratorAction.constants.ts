@@ -20,6 +20,8 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'route_model',
   // A thread split out of another could not start: said in the thread it came from.
   'hold_work',
+  // The operator answered a question a session asked, and what Mycroft did about it.
+  'answer_question',
   'other',
 ] as const;
 export type OrchestratorActionKind = (typeof ORCHESTRATOR_ACTION_KIND)[number];

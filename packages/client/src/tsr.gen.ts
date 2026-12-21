@@ -10,10 +10,12 @@ import { deployTargetContract } from '@app/shared/deployTarget/deployTarget.cont
 import { environmentContract } from '@app/shared/environment/environment.contract.js';
 import { instructionPartContract } from '@app/shared/instructionPart/instructionPart.contract.js';
 import { mergeConflictContract } from '@app/shared/mergeConflict/mergeConflict.contract.js';
+import { messageRouteContract } from '@app/shared/messageRoute/messageRoute.contract.js';
 import { modelOptionContract } from '@app/shared/modelOption/modelOption.contract.js';
 import { modelPreferenceContract } from '@app/shared/modelPreference/modelPreference.contract.js';
 import { modelTrialContract } from '@app/shared/modelTrial/modelTrial.contract.js';
 import { nodeLoadContract } from '@app/shared/nodeLoad/nodeLoad.contract.js';
+import { operatorQuestionContract } from '@app/shared/operatorQuestion/operatorQuestion.contract.js';
 import { orchestratorActionContract } from '@app/shared/orchestratorAction/orchestratorAction.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
 import { ownCallContract } from '@app/shared/ownCall/ownCall.contract.js';
@@ -55,10 +57,12 @@ export const modulesContract = {
   environments: environmentContract,
   instructionParts: instructionPartContract,
   mergeConflicts: mergeConflictContract,
+  messageRoutes: messageRouteContract,
   modelOptions: modelOptionContract,
   modelPreferences: modelPreferenceContract,
   modelTrials: modelTrialContract,
   nodeLoads: nodeLoadContract,
+  operatorQuestions: operatorQuestionContract,
   orchestratorActions: orchestratorActionContract,
   organisations: organisationContract,
   ownCalls: ownCallContract,
