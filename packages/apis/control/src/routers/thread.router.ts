@@ -119,6 +119,13 @@ export const threadRouter = defineRouter(threadContract, {
     if (!actor.can(caps.say)) throw new Forbidden();
     return { status: 200, body: await controller.openFile(body) };
   },
+  answerQuestion: async ({ params, body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    const answered = await controller.answerQuestion(params.id, body, actor);
+    if (!answered) throw new NotFound('question', params.id);
+    return { status: 200, body: answered };
+  },
   tree: async ({ request }) => {
     const actor = actorOf(request);
     if (!actor.can(caps.read)) throw new Forbidden();

@@ -1,3 +1,5 @@
+import type { BridgeQuestionAsk } from '@app/shared/operatorQuestion/question.js';
+import { questionsService } from '../questions/questions.service.js';
 import { connectionsService } from '../connections/connections.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { nodeService } from '../node/node.service.js';
@@ -46,6 +48,7 @@ export const bridgeController = {
   decisionList: (from: string) => decisionsService.list(from),
   conflictReport: (input: BridgeConflictReport) => conflictsService.report(input),
   conflictAsk: (input: BridgeConflictAsk) => conflictsService.ask(input),
+  questionAsk: (input: BridgeQuestionAsk) => questionsService.ask(input),
   workProjects: (from: string) => workRequestsService.projects(from),
   workAsk: (input: BridgeWorkAsk) => workRequestsService.ask(input),
   workFinish: (input: BridgeWorkFinish) => workRequestsService.finish(input),

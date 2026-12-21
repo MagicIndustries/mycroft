@@ -14,10 +14,12 @@ import { instructionPartCapabilities } from './instructionPart/instructionPart.c
 import { instructionPartVersionCapabilities } from './instructionPartVersion/instructionPartVersion.capabilities.js';
 import { machineCapabilities } from './machine/machine.capabilities.js';
 import { mergeConflictCapabilities } from './mergeConflict/mergeConflict.capabilities.js';
+import { messageRouteCapabilities } from './messageRoute/messageRoute.capabilities.js';
 import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.js';
 import { modelPreferenceCapabilities } from './modelPreference/modelPreference.capabilities.js';
 import { modelTrialCapabilities } from './modelTrial/modelTrial.capabilities.js';
 import { nodeLoadCapabilities } from './nodeLoad/nodeLoad.capabilities.js';
+import { operatorQuestionCapabilities } from './operatorQuestion/operatorQuestion.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
 import { ownCallCapabilities } from './ownCall/ownCall.capabilities.js';
@@ -67,10 +69,12 @@ export const capabilityGroups = [
   instructionPartVersionCapabilities.$group,
   machineCapabilities.$group,
   mergeConflictCapabilities.$group,
+  messageRouteCapabilities.$group,
   modelOptionCapabilities.$group,
   modelPreferenceCapabilities.$group,
   modelTrialCapabilities.$group,
   nodeLoadCapabilities.$group,
+  operatorQuestionCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,
   ownCallCapabilities.$group,

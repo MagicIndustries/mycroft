@@ -10,10 +10,12 @@ import { deploymentRoutes } from './modules/deployment/deployment.routes.js';
 import { environmentRoutes } from './modules/environment/environment.routes.js';
 import { instructionPartRoutes } from './modules/instructionPart/instructionPart.routes.js';
 import { mergeConflictRoutes } from './modules/mergeConflict/mergeConflict.routes.js';
+import { messageRouteRoutes } from './modules/messageRoute/messageRoute.routes.js';
 import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
 import { modelPreferenceRoutes } from './modules/modelPreference/modelPreference.routes.js';
 import { modelTrialRoutes } from './modules/modelTrial/modelTrial.routes.js';
 import { nodeLoadRoutes } from './modules/nodeLoad/nodeLoad.routes.js';
+import { operatorQuestionRoutes } from './modules/operatorQuestion/operatorQuestion.routes.js';
 import { orchestratorActionRoutes } from './modules/orchestratorAction/orchestratorAction.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
 import { ownCallRoutes } from './modules/ownCall/ownCall.routes.js';
@@ -55,10 +57,12 @@ export const moduleRoutes = [
   ...environmentRoutes,
   ...instructionPartRoutes,
   ...mergeConflictRoutes,
+  ...messageRouteRoutes,
   ...modelOptionRoutes,
   ...modelPreferenceRoutes,
   ...modelTrialRoutes,
   ...nodeLoadRoutes,
+  ...operatorQuestionRoutes,
   ...orchestratorActionRoutes,
   ...organisationRoutes,
   ...ownCallRoutes,

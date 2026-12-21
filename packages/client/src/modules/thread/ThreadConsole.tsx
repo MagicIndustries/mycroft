@@ -25,6 +25,7 @@ import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { pagesIn } from '@app/shared/thread/paths.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
 import { PurposeMark } from './PurposeMark.js';
+import { QuestionCard } from './QuestionCard.js';
 import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
@@ -957,6 +958,7 @@ function Line({
   const threadId = useContext(ThreadIdContext);
   const pictures = usePicturesFor(item.key);
   const time = clock(item.at);
+  if (item.question) return <QuestionCard item={item} time={time} />;
   if (item.brief) return <BriefLine item={item} web={web} mode={mode} />;
   if (item.voice === 'you') {
     const mark = item.kind === 'note' ? '#' : item.kind === 'later' ? '~' : '›';

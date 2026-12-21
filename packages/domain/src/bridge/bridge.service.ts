@@ -50,6 +50,8 @@ import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 import { listed } from './listed.js';
+import type { Delivery } from '../messaging/routes.js';
+import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
 import { harnessNotice, promptKind } from './promptKind.js';
 import { awaitsFirstPrompt, FIRST_PROMPT_WAIT_MS } from './firstPrompt.js';
 import { forThread } from '../ownCall/context.js';
@@ -489,9 +491,13 @@ async function sendMessage(
   sender: Session | undefined,
   text: string,
   actor: Actor,
-  // False: kept for the session's next turn, and never wakes it.
-  wake = true,
+  // How it reaches the session (messaging/routes.ts): started for at once,
+  // handed over at the end of the turn running now, or kept for the next turn.
+  delivery: Delivery = 'wake',
+  kind: BusMessageKind = 'message',
 ): Promise<BridgeSendResult> {
+  // A turn running now takes it at its end; with none running it is kept.
+  const wake = delivery === 'wake' || (delivery === 'turn_end' && asked.state === 'working');
   // A session Mycroft put to sleep is woken by having something sent to it.
   const revive = wake && asked.state === 'ended' && asked.asleep;
   const target = revive
@@ -502,7 +508,7 @@ async function sendMessage(
     {
       fromSession_id: sender?.id ?? null,
       toSession_id: target.id,
-      kind: 'message',
+      kind,
       body: text,
       status: wake ? 'queued' : 'kept',
       deliveredAt: null,
@@ -851,7 +857,26 @@ export const bridgeService = {
   async note(input: BridgeNote): Promise<boolean> {
     const session = await agentSessionService.resolveLive(input.from);
     if (!session) return false;
-    await agentSessionService.update(session.id, { note: input.text }, await systemActor());
+    const actor = await systemActor();
+    await agentSessionService.update(session.id, { note: input.text }, actor);
+    // A line in its thread's history, and the one that thread serves, by the
+    // "progress" routing rule: read by the operator, no agent woken for it.
+    await busMessageService.create(
+      {
+        fromSession_id: session.id,
+        toSession_id: null,
+        kind: 'progress',
+        body: input.text,
+        status: 'delivered',
+        deliveredAt: new Date(),
+      },
+      actor,
+    );
+    if (session.thread_id !== null) {
+      await threadService.announce(session.thread_id);
+      const thread = await threadService.findById(session.thread_id);
+      if (thread?.parent_id) await threadService.announce(thread.parent_id);
+    }
     return true;
   },
 
@@ -880,18 +905,18 @@ export const bridgeService = {
 
   /**
    * Mycroft itself telling a session something. Unlike the operator's word, it
-   * answers nothing the session was waiting on. `wake: false` keeps it for the
-   * session's next turn instead of starting one.
+   * answers nothing the session was waiting on. How it is delivered comes from
+   * the routing rules (messaging/routes.ts); by default it wakes the session.
    */
   async sendFromMycroft(
     sessionId: number,
     text: string,
     actor: Actor,
-    { wake = true }: { wake?: boolean } = {},
+    { delivery = 'wake', kind = 'message' }: { delivery?: Delivery; kind?: BusMessageKind } = {},
   ): Promise<BridgeSendResult | null> {
     const target = await agentSessionService.findById(sessionId);
     if (!target || (target.state === 'ended' && !target.asleep)) return null;
-    return sendMessage(target, undefined, text, actor, wake);
+    return sendMessage(target, undefined, text, actor, delivery, kind);
   },
 
   /**
@@ -1100,9 +1125,12 @@ export const bridgeService = {
       const base = { key: `m${message.id}`, at: message.createdAt, text: message.body };
       if (message.toSession_id === sessionId)
         items.push({ ...base, kind: 'received', peer: await titleOf(message.fromSession_id) });
-      else if (message.toSession_id === null)
+      else if (message.toSession_id === null) {
+        // Questions and progress lines are drawn as themselves, by the thread's
+        // history (routing rules); only a report is a report.
+        if (message.kind === 'question' || message.kind === 'progress') continue;
         items.push({ ...base, kind: 'report', peer: 'mycroft' });
-      else items.push({ ...base, kind: 'sent', peer: await titleOf(message.toSession_id) });
+      } else items.push({ ...base, kind: 'sent', peer: await titleOf(message.toSession_id) });
     }
     items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
     const parked = (await parkedItemService.findOpen()).filter((p) => p.session_id === sessionId);

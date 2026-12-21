@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { QuestionAnswerSchema, QuestionAnsweredSchema } from '../operatorQuestion/question.js';
 import { initContract } from '@ts-rest/core';
 import { errorBody } from '@hodor/core/contract';
 import { threadContractBase } from './thread.contract.base.js';
@@ -118,6 +120,14 @@ export const threadContract = c.router({
     path: '/console/open',
     body: FileOpenSchema,
     responses: { 200: FileOpenedSchema },
+  },
+  // The operator answers a question a session asked: an option, or their own words.
+  answerQuestion: {
+    method: 'POST',
+    path: '/console/questions/:id/answer',
+    pathParams: z.object({ id: z.coerce.number().int() }),
+    body: QuestionAnswerSchema,
+    responses: { 200: QuestionAnsweredSchema, 404: errorBody },
   },
   tree: {
     method: 'GET',

@@ -1,5 +1,6 @@
 import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
+import { BridgeQuestionAskSchema } from '../operatorQuestion/question.js';
 import { errorBody } from '@hodor/core/contract';
 import {
   BridgeHelloSchema,
@@ -167,6 +168,13 @@ export const bridgeContract = c.router({
     method: 'POST',
     path: '/bridge/conflicts/report',
     body: BridgeConflictReportSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  // A session puts a question to the operator, with options Mycroft can act on.
+  questionAsk: {
+    method: 'POST',
+    path: '/bridge/questions',
+    body: BridgeQuestionAskSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
   conflictAsk: {
