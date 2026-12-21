@@ -173,6 +173,7 @@ export const threadNudgesService = {
           session_id: null,
           model: null,
           purpose: null,
+          resultWakes: false,
         },
         actor,
       );
@@ -221,6 +222,7 @@ export const threadNudgesService = {
         model: nudge.model,
         session_id: nudge.session_id,
         purpose: nudge.purpose,
+        resultWakes: nudge.resultWakes,
       },
       actor,
     );
@@ -275,6 +277,7 @@ export const threadNudgesService = {
         session_id: session.id,
         model: input.model ?? null,
         purpose: input.purpose ?? null,
+        resultWakes: input.continue_with_result === true,
       },
       actor,
     );

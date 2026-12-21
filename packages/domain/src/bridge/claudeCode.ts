@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { mycroftHome } from '../home.js';
@@ -9,6 +10,18 @@ import { mycroftHome } from '../home.js';
 // control plane decides, the machine that owns the session acts.
 
 const run = promisify(execFile);
+
+/** The operator's own user-level skills (~/.claude/skills), each switched off. */
+async function userSkillsOff(): Promise<Record<string, string>> {
+  try {
+    const names = await readdir(join(homedir(), '.claude', 'skills'), { withFileTypes: true });
+    return Object.fromEntries(
+      names.filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => [d.name, 'off']),
+    );
+  } catch {
+    return {};
+  }
+}
 
 // The settings every session Mycroft starts is given: the operator's file
 // (MYCROFT_CLAUDE_SETTINGS) when there is one, with a status line command
@@ -26,6 +39,34 @@ async function sessionSettings(pluginDir: string): Promise<string> {
     }
   }
   settings['statusLine'] = { type: 'command', command: join(pluginDir, 'bin', 'statusline.sh') };
+  // Mycroft gives each thread its own worktree. Claude Code's EnterWorktree
+  // would make another inside it, and a background session asking permission
+  // for it waits at a prompt nobody sees (seen 2026-12-20 in two workload
+  // runs). Denied, it is told so at once and carries on where it is.
+  const permissions = (settings['permissions'] as Record<string, unknown> | undefined) ?? {};
+  const deny = Array.isArray(permissions['deny']) ? (permissions['deny'] as string[]) : [];
+  settings['permissions'] = {
+    ...permissions,
+    deny: [...new Set([...deny, 'EnterWorktree'])],
+  };
+  // A lean start. A session otherwise loads everything the operator's own
+  // Claude Code has: the skills and plugins of their claude.ai account, its
+  // connectors (Claude Docs, Figma and the like) and their user-level skills,
+  // listed in every session's opening context whether or not the work wants
+  // them. A repo's own skills, and Mycroft's plugin, are not touched. What a
+  // session needs beyond its repo it asks Mycroft for. A key the operator's
+  // file sets itself is left as they set it.
+  // Keys from code.claude.com/docs (settings, skills, mcp), read 2026-12-21.
+  settings['syncClaudeAiSkills'] ??= false;
+  settings['syncClaudeAiPlugins'] ??= false;
+  settings['disableClaudeAiConnectors'] ??= true;
+  // Claude Code's own bundled skills (/loop, /schedule, /code-review and the
+  // rest): a session that needs one asks for it like anything else.
+  settings['disableBundledSkills'] ??= true;
+  settings['skillOverrides'] = {
+    ...(await userSkillsOff()),
+    ...((settings['skillOverrides'] as Record<string, string> | undefined) ?? {}),
+  };
   // A session's hooks, status line and bus tools find Mycroft through its
   // home folder, and every session is told which, always. Background sessions
   // are started by one Claude Code process shared by everything on the
@@ -135,6 +176,9 @@ export const claudeCode = {
           ...(input.model ? ['--model', input.model] : []),
           ...(input.permissionMode ? ['--permission-mode', input.permissionMode] : []),
           ...(input.rulesFile ? ['--append-system-prompt-file', input.rulesFile] : []),
+          // Claude in Chrome drives the operator's own browser, signed in as
+          // them: never part of a session unless it is asked for and granted.
+          '--no-chrome',
           '--plugin-dir',
           pluginDir,
           '--settings',
@@ -181,6 +225,7 @@ export const claudeCode = {
           input.title,
           ...(input.permissionMode ? ['--permission-mode', input.permissionMode] : []),
           ...(input.rulesFile ? ['--append-system-prompt-file', input.rulesFile] : []),
+          '--no-chrome',
           '--plugin-dir',
           pluginDir,
           // The same settings it was started with, so it keeps reporting usage.

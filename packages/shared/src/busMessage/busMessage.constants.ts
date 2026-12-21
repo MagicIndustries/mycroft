@@ -5,5 +5,6 @@
 export const BUS_MESSAGE_KIND = ['message', 'result'] as const;
 export type BusMessageKind = (typeof BUS_MESSAGE_KIND)[number];
 
-export const BUS_MESSAGE_STATUS = ['queued', 'delivered'] as const;
+// kept: waits for the session's next turn and never wakes it on its own.
+export const BUS_MESSAGE_STATUS = ['queued', 'kept', 'delivered'] as const;
 export type BusMessageStatus = (typeof BUS_MESSAGE_STATUS)[number];

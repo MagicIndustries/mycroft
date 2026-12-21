@@ -17,6 +17,19 @@ export const busMessageRepository = {
       .where(and(eq(busMessage.toSession_id, toSessionId), eq(busMessage.status, 'queued')))
       .orderBy(asc(busMessage.id));
   },
+  /** Everything waiting for a session: what should reach it, and what is kept for its next turn. Oldest first. */
+  findWaitingFor(toSessionId: number): Promise<BusMessageRow[]> {
+    return db
+      .select()
+      .from(busMessage)
+      .where(
+        and(
+          eq(busMessage.toSession_id, toSessionId),
+          inArray(busMessage.status, ['queued', 'kept']),
+        ),
+      )
+      .orderBy(asc(busMessage.id));
+  },
   /** Every message one of these sessions sent to another session, oldest first. */
   findSentBy(sessionIds: number[]): Promise<BusMessageRow[]> {
     if (sessionIds.length === 0) return Promise.resolve([]);

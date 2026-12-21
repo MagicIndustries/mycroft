@@ -60,6 +60,7 @@ const DELIVERY: Record<BridgeDelivery, string> = {
   starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
   queued:
     'Queued: this session was started in a terminal, so it arrives with its next prompt there.',
+  kept: 'Kept: the session gets it with its next turn.',
 };
 
 const WHO: Record<Item['kind'], (item: Item) => string> = {

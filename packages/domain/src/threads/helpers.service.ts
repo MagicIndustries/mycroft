@@ -116,6 +116,7 @@ export const helpersService = {
         attention: null,
         stoppedAt: null,
         seenAt: null,
+        resultWakes: false,
       },
       await systemActor(),
     );

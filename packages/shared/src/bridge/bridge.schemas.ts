@@ -121,6 +121,12 @@ export const BridgeSplitProposeSchema = z.object({
   model: z.string().trim().min(1).max(100).optional(),
   /** What the new thread's work is for, when the session says. */
   purpose: z.enum(AGENT_PURPOSE).optional(),
+  /**
+   * True when the proposing session will carry on the work itself with the
+   * result: it is then woken for it. Otherwise the result goes to the operator
+   * and reaches the session with its next turn.
+   */
+  continue_with_result: z.boolean().optional(),
 });
 export type BridgeSplitPropose = z.infer<typeof BridgeSplitProposeSchema>;
 

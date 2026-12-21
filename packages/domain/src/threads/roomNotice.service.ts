@@ -89,6 +89,7 @@ export const roomNoticeService = {
             attention: words,
             stoppedAt: null,
             seenAt: null,
+            resultWakes: false,
           },
           actor,
         );

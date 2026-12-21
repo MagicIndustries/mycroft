@@ -126,6 +126,7 @@ const DELIVERY: Record<BridgeDelivery, string> = {
   starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
   queued:
     'Queued: the session was started in a terminal, so it arrives with its next prompt there.',
+  kept: 'Kept: the session gets it with its next turn.',
 };
 
 const NOT_HANDED = 'It was not handed to a session. Say /go to send it.';
@@ -681,6 +682,8 @@ export interface SplitInput {
   session_id?: number | null;
   /** What the new thread's work is for, when whoever split it said. */
   purpose?: AgentPurpose | null;
+  /** Whether its result wakes the waiting thread's session (thread.resultWakes). */
+  resultWakes?: boolean;
 }
 
 /**
@@ -715,6 +718,7 @@ export async function splitOff(
       origin: input.by === 'session' ? 'agent' : 'typed',
       origin_session_id: input.by === 'session' ? (input.session_id ?? null) : null,
       purpose: input.purpose ?? null,
+      resultWakes: input.resultWakes ?? false,
       kind: 'work',
       helperKey: null,
       attention: null,
@@ -818,6 +822,16 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
   void bridgeService.restThread(target.id).catch(() => undefined);
   if (target.parent_id !== null && target.relation === 'blocking') {
     const result = await resultOf(target.id);
+    // The result is shown to the operator in the waiting thread whether or not
+    // its session is woken (the history draws it as a report). The session is
+    // woken for it only when it said, splitting the work out, that it would
+    // carry on with the result, or when the waiting thread is itself a
+    // session's split: nobody talks in that one, and it has to carry on to
+    // report in turn. Otherwise it gets it with its next turn: waking it
+    // re-read its whole conversation only for it to pass the report on
+    // (thread 168, 2026-12-20: nine reports, about 4.5 million tokens).
+    const waiting = await threadService.findById(target.parent_id);
+    const wake = target.resultWakes || waiting?.splitBy === 'session';
     void tellThread(
       target.parent_id,
       [
@@ -825,6 +839,7 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
         result ? `Its last report:\n${result}` : 'It left no report.',
       ].join('\n'),
       actor,
+      { wake },
     ).catch(() => undefined);
     await touch(target.parent_id, actor);
   }
@@ -941,6 +956,7 @@ async function startThread(
       attention: null,
       stoppedAt: null,
       seenAt: null,
+      resultWakes: false,
     },
     actor,
   );
