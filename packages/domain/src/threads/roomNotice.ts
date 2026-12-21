@@ -1,6 +1,7 @@
 // When Mycroft tells the operator, unasked, that there is room for more work.
-// It does so in a thread of its own that needs them (their choice, 2026-12-20:
-// "a new thread with needs you for now"). Pure: the facts are read elsewhere.
+// It does so in a notice in the needs-you list (their choice, 2026-12-22:
+// what has no thread becomes a notification; it was a thread of its own from
+// 2026-12-20). Pure: the facts are read elsewhere.
 //
 // The rule is deliberately quiet. It is said at most once in the operator's
 // day (their own start of day, from their settings), and only when both are
@@ -25,7 +26,7 @@ export function shouldSayRoom(facts: RoomFacts): boolean {
   return facts.lastSaidAt === null || facts.lastSaidAt.getTime() < facts.dayBegan.getTime();
 }
 
-/** What the thread says. */
+/** What the notice says. */
 export function roomWords(places: number | null, kept: string, lines: string[]): string {
   const room =
     places === null
@@ -36,6 +37,6 @@ export function roomWords(places: number | null, kept: string, lines: string[]):
     '',
     ...lines.map((line) => `- ${line}`),
     '',
-    'Open the kept list from the header to start one or set it aside. /done closes this, and it is not said again today.',
+    'Open the kept list from the header to start one or set it aside. Dismissing this means it is not said again today.',
   ].join('\n');
 }

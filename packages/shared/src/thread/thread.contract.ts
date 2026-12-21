@@ -14,6 +14,7 @@ import {
   ThreadOutputsQuerySchema,
   ThreadOutputsSchema,
   KeptSettleSchema,
+  NoticeSettleSchema,
   ThreadSeenResultSchema,
   ThreadNudgeAnswerSchema,
   ThreadSaidSchema,
@@ -98,6 +99,13 @@ export const threadContract = c.router({
     method: 'POST',
     path: '/console/kept',
     body: KeptSettleSchema,
+    responses: { 200: ThreadSaidSchema },
+  },
+  // Dismiss a notice, or start a thread from it.
+  settleNotice: {
+    method: 'POST',
+    path: '/console/notices',
+    body: NoticeSettleSchema,
     responses: { 200: ThreadSaidSchema },
   },
   // What a thread and the threads under it produced, as files.

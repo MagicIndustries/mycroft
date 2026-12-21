@@ -135,8 +135,48 @@ export const ThreadCardSchema = ThreadSchema.extend({
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 
+/**
+ * One thing in the needs-you list: everything that waits on the operator, in
+ * one place. Kinds: `need` (a session waits on a yes/no, a parked note fell
+ * due, a permission or failure), `question` (a session asked something, with
+ * options), `held` (the thread waits on the operator: a prompt not handed on,
+ * or Mycroft wants it looked at), `notice` (Mycroft says something that
+ * belongs to no thread).
+ */
+export const NeedsYouItemSchema = z.object({
+  key: z.string(),
+  kind: z.enum(['need', 'question', 'held', 'notice']),
+  /** The thread it is in; null for a notice. */
+  thread_id: z.number().int().nullable(),
+  /** The thread's title, or the notice's. */
+  title: z.string(),
+  /** Why it is here, in a few words. */
+  reason: z.string(),
+  /** What it says, as markdown; null when the reason says it all. */
+  detail: z.string().nullable(),
+  /** Since when it has waited. */
+  since: z.coerce.date(),
+  need: NeedItemSchema.nullable(),
+  question: QuestionViewSchema.nullable(),
+  notice_id: z.number().int().nullable(),
+});
+export type NeedsYouItem = z.infer<typeof NeedsYouItemSchema>;
+
+/** What the operator does with a notice: let it go, or start a thread from it with their words. */
+export const NoticeSettleSchema = z.discriminatedUnion('do', [
+  z.object({ id: z.number().int(), do: z.literal('dismiss') }),
+  z.object({
+    id: z.number().int(),
+    do: z.literal('start'),
+    text: z.string().trim().min(1).max(20000),
+  }),
+]);
+export type NoticeSettle = z.infer<typeof NoticeSettleSchema>;
+
 export const ThreadsOverviewSchema = z.object({
   threads: z.array(ThreadCardSchema),
+  /** Everything waiting on the operator, oldest wait first. */
+  needsYou: z.array(NeedsYouItemSchema),
   /** Sessions working now, and how many may at once; null when nothing limits it. */
   capacity: z.object({
     working: z.number().int(),

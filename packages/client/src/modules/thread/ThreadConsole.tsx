@@ -26,6 +26,8 @@ import { pagesIn } from '@app/shared/thread/paths.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
 import { PurposeMark } from './PurposeMark.js';
 import { QuestionCard } from './QuestionCard.js';
+import { NeedsList, useNeedActs } from './NeedsList.js';
+import { choicesOf, stepKey } from './needsChoices.js';
 import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
@@ -60,7 +62,6 @@ import {
   drawn,
   stepRail,
   type RailItem,
-  needsYou,
   caretAtEdge,
   completeName,
   handle,
@@ -296,7 +297,7 @@ const HELP: [string, string][] = [
   ['Tab', 'take a suggested split or rename (Esc leaves it)'],
   ['/done  /reopen', 'close the thread, or open it again'],
   ['Alt ↑ ↓', 'move through the threads'],
-  ['Alt N', 'go to the thread that has waited on you longest'],
+  ['Alt N', 'everything that needs you, in one list: ↑ ↓ choose, Alt 1-9 answer, type to reply'],
   ['Alt Shift ↑ ↓', 'open another thread beside this one'],
   ['Esc', 'back to the general line'],
   ['↑ ↓', 'earlier lines typed here'],
@@ -2242,9 +2243,21 @@ export function ThreadConsole() {
       setParams(ids.length > 0 ? { t: ids.slice(-MAX_PANES).join(',') } : {}, { replace: true }),
     [setParams],
   );
-  const target = targetOf(selection);
+  // The needs-you list fills the main window in place of a thread.
+  const needsView = params.get('view') === 'needs' && selection.length === 0;
+  const openNeeds = useCallback(() => setParams({ view: 'needs' }, { replace: true }), [setParams]);
 
   const overview = threadApi.overview.useQuery({ queryKey: [...KEY, 'overview'] });
+  const needItems = useMemo(
+    () => (overview.data?.status === 200 ? overview.data.body.needsYou : []),
+    [overview.data],
+  );
+  // The item the prompt is aimed at while the list is open; the first when none is chosen.
+  const [pick, setPick] = useState<string | null>(null);
+  const picked = needsView
+    ? (needItems.find((item) => item.key === pick) ?? needItems[0] ?? null)
+    : null;
+  const target = needsView ? (picked?.thread_id ?? null) : targetOf(selection);
   // Mycroft's own threads are listed only when asked for.
   const operator = useOperatorSettings();
   const showOwn = operator.settings.showMycroftThreads;
@@ -2312,6 +2325,7 @@ export function ThreadConsole() {
     const first = selection[0];
     return params.get('need') && first !== undefined ? { id: first, n: 1 } : null;
   });
+  // Sent from the needs-you list to a thread: its needs block draws the eye.
   const goNeed = (id: number) => {
     select([id]);
     setAttend((before) => ({ id, n: (before?.n ?? 0) + 1 }));
@@ -2420,6 +2434,8 @@ export function ThreadConsole() {
       writeDraft(target, '');
       setText('');
       setBack(0);
+      // A reply from the needs-you list takes the operator into its thread.
+      if (needsView && target !== null) select([target]);
       if (answer.did === 'focus' && answer.thread_id !== null) select([answer.thread_id]);
       // A line that started a thread takes the operator into it.
       if (answer.did === 'started' && answer.thread_id !== null) select([answer.thread_id]);
@@ -2474,13 +2490,30 @@ export function ThreadConsole() {
   const take = threadApi.takeNudge.useMutation({ onSuccess: answered });
   const drop = threadApi.dropNudge.useMutation({ onSuccess: answered });
 
+  // Starting a thread from a notice: the operator's words, with the notice under them.
+  const fromNotice = threadApi.settleNotice.useMutation({
+    onSuccess: (result) => {
+      const answer = result.body as ThreadSaid;
+      setStatus(answer);
+      void queryClient.invalidateQueries({ queryKey: [...KEY] });
+      if (answer.did === 'error') return;
+      writeDraft(target, '');
+      setText('');
+      if (answer.thread_id !== null) select([answer.thread_id]);
+    },
+  });
   const submit = () => {
-    if (text.trim() === '' || say.isPending) return;
+    if (text.trim() === '' || say.isPending || fromNotice.isPending) return;
+    if (picked?.kind === 'notice' && picked.notice_id !== null) {
+      fromNotice.mutate({ body: { id: picked.notice_id, do: 'start', text: text.trim() } });
+      return;
+    }
     setTyped(noteTyped(target, text));
     say.mutate({ body: { text, thread_id: target } });
   };
 
   const onKeys = (event: React.KeyboardEvent) => {
+    if (needsView && needsKeys(event)) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -2488,11 +2521,8 @@ export function ThreadConsole() {
     }
     // By the key's place on the keyboard: on a Mac, Alt N types a mark, not an n.
     if (event.altKey && event.code === 'KeyN') {
-      const first = needsYou(threads)[0];
-      if (first) {
-        event.preventDefault();
-        goNeed(first.thread.id);
-      }
+      event.preventDefault();
+      openNeeds();
       return;
     }
     if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
@@ -2544,6 +2574,46 @@ export function ThreadConsole() {
     }
   };
 
+  const needActs = useNeedActs(focusPrompt);
+  // Keys while the needs-you list is open; true when the key was used.
+  const needsKeys = (event: React.KeyboardEvent): boolean => {
+    const bare = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
+    // Up and down choose an item while nothing is typed.
+    if (bare && text === '' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      setPick(
+        stepKey(
+          needItems.map((item) => item.key),
+          picked?.key ?? null,
+          event.key === 'ArrowDown' ? 1 : -1,
+        ),
+      );
+      return true;
+    }
+    // Alt 1 to Alt 9 make the focused item's choices, by the key's place.
+    const digit = /^Digit([1-9])$/.exec(event.code);
+    if (event.altKey && digit && picked) {
+      const choice = choicesOf(picked)[Number(digit[1]) - 1];
+      if (choice) {
+        event.preventDefault();
+        needActs.run(picked, choice.act);
+      }
+      return true;
+    }
+    // Enter with nothing typed opens the item's thread.
+    if (bare && event.key === 'Enter' && text === '') {
+      event.preventDefault();
+      if (picked?.thread_id != null) goNeed(picked.thread_id);
+      return true;
+    }
+    if (event.key === 'Escape' && !nudge) {
+      event.preventDefault();
+      setParams({}, { replace: true });
+      return true;
+    }
+    return false;
+  };
+
   const seen = threadApi.seen.useMutation({
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...KEY, 'overview'] }),
   });
@@ -2555,8 +2625,6 @@ export function ThreadConsole() {
       if (canSay && !seen.isPending) seen.mutate({ body: { ids } });
     },
   );
-  const waits = needsYou(threads);
-  const waiting = threads.filter((t) => t.state === 'needs_you').length;
   const running = threads.filter((t) => t.state === 'running').length;
   const queuedForRoom = threads.filter((t) => t.state === 'waiting').length;
   const capacity = overview.data?.status === 200 ? overview.data.body.capacity : null;
@@ -2579,8 +2647,11 @@ export function ThreadConsole() {
       root.style.overscrollBehavior = was.bounce;
     };
   }, []);
-  const aim =
-    target !== null
+  const aim = picked
+    ? picked.kind === 'notice'
+      ? `new thread from "${picked.title}"`
+      : `reply to ${picked.title}`
+    : target !== null
       ? (focused?.title ?? `thread ${target}`)
       : selection.length > 1
         ? `mycroft (${selection.length} threads open)`
@@ -2597,9 +2668,19 @@ export function ThreadConsole() {
           <img src="/favicon.svg" alt="" className="h-5 w-5" />
           mycroft
         </span>
-        <span className={waiting > 0 ? 'text-warning' : 'text-muted-foreground'}>
-          {waiting} need{waiting === 1 ? 's' : ''} you
-        </span>
+        <button
+          type="button"
+          onClick={() => (needsView ? setParams({}, { replace: true }) : openNeeds())}
+          aria-pressed={needsView}
+          title="Everything waiting on you, in one list (Alt N)"
+          className={cn(
+            'hover:underline',
+            needItems.length > 0 ? 'text-warning' : 'text-muted-foreground',
+            needsView ? 'font-semibold underline' : '',
+          )}
+        >
+          {needItems.length} need{needItems.length === 1 ? 's' : ''} you
+        </button>
         <span className="text-muted-foreground">{running} running</span>
         {capacity ? (
           <Link
@@ -2713,33 +2794,6 @@ export function ThreadConsole() {
           </Link>
         </span>
       </header>
-      {waits.length > 0 ? (
-        <nav
-          aria-label="Needs you"
-          className="flex items-baseline gap-2 overflow-x-auto border-b bg-card px-4 py-1 text-xs"
-        >
-          <span className="shrink-0 text-warning">Needs you</span>
-          {waits.map(({ thread, reason, since }) => (
-            <button
-              key={thread.id}
-              type="button"
-              onClick={() => goNeed(thread.id)}
-              title={reason}
-              className={cn(
-                'flex max-w-md shrink-0 items-baseline gap-2 rounded border px-2 py-0.5 text-left hover:border-warning',
-                selection.includes(thread.id) ? 'border-warning' : 'border-border',
-              )}
-            >
-              <span className="shrink-0 font-semibold">{thread.title}</span>
-              <span className="min-w-0 truncate text-muted-foreground">{reason}</span>
-              <span className="shrink-0 text-muted-foreground">{elapsed(since, now)}</span>
-            </button>
-          ))}
-          <span className="ml-auto shrink-0 text-muted-foreground">
-            Alt N goes to the longest wait
-          </span>
-        </nav>
-      ) : null}
       <div className="relative flex min-h-0 flex-1">
         <Rail
           {...(canSay
@@ -2780,7 +2834,19 @@ export function ThreadConsole() {
           <KeptPanel onClose={() => setKeptOpen(false)} onPick={(id) => select([id])} />
         ) : null}
         <main className="flex min-w-0 flex-1">
-          {selection.length === 0 ? (
+          {needsView ? (
+            <NeedsList
+              items={needItems}
+              focus={picked?.key ?? null}
+              now={now}
+              onFocus={(key) => {
+                setPick(key);
+                focusPrompt();
+              }}
+              onOpen={goNeed}
+              acts={needActs}
+            />
+          ) : selection.length === 0 ? (
             <Pane
               threadId={null}
               now={now}
@@ -2873,13 +2939,17 @@ export function ThreadConsole() {
             disabled={!canSay}
             placeholder={
               canSay
-                ? target === null
-                  ? 'What do you want done? A plain line starts a new thread.'
-                  : focused?.state === 'done'
-                    ? focused.kind === 'helper'
-                      ? 'This helper has finished and handed its work back. Alt ↑ ↓ moves to another thread.'
-                      : 'This thread is closed. /reopen opens it again; Alt ↑ ↓ moves to another.'
-                    : 'Say something to this thread.'
+                ? picked?.kind === 'notice'
+                  ? 'Say what you want done, and a thread starts from this notice. Or Alt 2 dismisses it.'
+                  : picked
+                    ? `Type to reply to "${picked.title}"; it takes you into the thread.`
+                    : target === null
+                      ? 'What do you want done? A plain line starts a new thread.'
+                      : focused?.state === 'done'
+                        ? focused.kind === 'helper'
+                          ? 'This helper has finished and handed its work back. Alt ↑ ↓ moves to another thread.'
+                          : 'This thread is closed. /reopen opens it again; Alt ↑ ↓ moves to another.'
+                        : 'Say something to this thread.'
                 : 'You are not allowed to type here.'
             }
           />

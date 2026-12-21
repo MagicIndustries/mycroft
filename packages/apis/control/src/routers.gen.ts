@@ -20,6 +20,7 @@ import { modelOptionRouter } from './routers/modelOption.router.js';
 import { modelPreferenceRouter } from './routers/modelPreference.router.js';
 import { modelTrialRouter } from './routers/modelTrial.router.js';
 import { nodeLoadRouter } from './routers/nodeLoad.router.js';
+import { noticeRouter } from './routers/notice.router.js';
 import { operatorQuestionRouter } from './routers/operatorQuestion.router.js';
 import { orchestratorActionRouter } from './routers/orchestratorAction.router.js';
 import { organisationRouter } from './routers/organisation.router.js';
@@ -76,6 +77,7 @@ export const routers = [
   modelPreferenceRouter,
   modelTrialRouter,
   nodeLoadRouter,
+  noticeRouter,
   operatorQuestionRouter,
   orchestratorActionRouter,
   organisationRouter,

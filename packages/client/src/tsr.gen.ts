@@ -15,6 +15,7 @@ import { modelOptionContract } from '@app/shared/modelOption/modelOption.contrac
 import { modelPreferenceContract } from '@app/shared/modelPreference/modelPreference.contract.js';
 import { modelTrialContract } from '@app/shared/modelTrial/modelTrial.contract.js';
 import { nodeLoadContract } from '@app/shared/nodeLoad/nodeLoad.contract.js';
+import { noticeContract } from '@app/shared/notice/notice.contract.js';
 import { operatorQuestionContract } from '@app/shared/operatorQuestion/operatorQuestion.contract.js';
 import { orchestratorActionContract } from '@app/shared/orchestratorAction/orchestratorAction.contract.js';
 import { organisationContract } from '@app/shared/organisation/organisation.contract.js';
@@ -62,6 +63,7 @@ export const modulesContract = {
   modelPreferences: modelPreferenceContract,
   modelTrials: modelTrialContract,
   nodeLoads: nodeLoadContract,
+  notices: noticeContract,
   operatorQuestions: operatorQuestionContract,
   orchestratorActions: orchestratorActionContract,
   organisations: organisationContract,

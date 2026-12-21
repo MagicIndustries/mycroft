@@ -19,6 +19,7 @@ import { modelOptionCapabilities } from './modelOption/modelOption.capabilities.
 import { modelPreferenceCapabilities } from './modelPreference/modelPreference.capabilities.js';
 import { modelTrialCapabilities } from './modelTrial/modelTrial.capabilities.js';
 import { nodeLoadCapabilities } from './nodeLoad/nodeLoad.capabilities.js';
+import { noticeCapabilities } from './notice/notice.capabilities.js';
 import { operatorQuestionCapabilities } from './operatorQuestion/operatorQuestion.capabilities.js';
 import { orchestratorActionCapabilities } from './orchestratorAction/orchestratorAction.capabilities.js';
 import { organisationCapabilities } from './organisation/organisation.capabilities.js';
@@ -74,6 +75,7 @@ export const capabilityGroups = [
   modelPreferenceCapabilities.$group,
   modelTrialCapabilities.$group,
   nodeLoadCapabilities.$group,
+  noticeCapabilities.$group,
   operatorQuestionCapabilities.$group,
   orchestratorActionCapabilities.$group,
   organisationCapabilities.$group,

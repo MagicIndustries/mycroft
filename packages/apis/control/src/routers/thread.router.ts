@@ -101,6 +101,11 @@ export const threadRouter = defineRouter(threadContract, {
     if (!actor.can(caps.say)) throw new Forbidden();
     return { status: 200, body: await controller.settleKept(body, actor) };
   },
+  settleNotice: async ({ body, request }) => {
+    const actor = actorOf(request);
+    if (!actor.can(caps.say)) throw new Forbidden();
+    return { status: 200, body: await controller.settleNotice(body, actor) };
+  },
   outputs: async ({ query, request }) => {
     const actor = actorOf(request);
     if (!actor.can(caps.read)) throw new Forbidden();

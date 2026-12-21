@@ -3,6 +3,7 @@ import { questionsService } from '../questions/questions.service.js';
 import type { Actor } from '@hodor/core';
 import type {
   KeptSettle,
+  NoticeSettle,
   ThreadSay,
   ThreadSuggest,
   FileOpen,
@@ -35,6 +36,7 @@ export const threadController = {
   openFile: (input: FileOpen) =>
     outputsService.open(input.path, input.thread_id ?? null, input.reveal ?? false),
   settleKept: (input: KeptSettle, actor: Actor) => threadsService.settleKept(input, actor),
+  settleNotice: (input: NoticeSettle, actor: Actor) => threadsService.settleNotice(input, actor),
   tree: (actor: Actor) => threadTreeService.tree(actor),
   answerQuestion: (id: number, input: QuestionAnswer, actor: Actor) =>
     questionsService.answer(id, input, actor),
