@@ -2,7 +2,7 @@
 
 `mycroft-icon.svg` is the finished icon: a 1024×1024 viewBox with a rounded dark tile. On it sit an
 invisible valet's top hat, a gold monocle on its chain, and a loosely knotted
-ivory cravat, white from the neckband down to the folds. `png/` holds renders at 1024, 512, 256, 128,
+white and gray cravat, shaded like the MailHat envelope and Chapters book. `png/` holds renders at 1024, 512, 256, 128,
 64, 32 and 16 px.
 
 ## The rule: only the hat is purple
@@ -22,23 +22,12 @@ than purple.
 | hat crown | `#ac8efc` → `#9570f9` |
 | hat band | `#2e1e54` |
 | hat brim | `#8f69f9` → `#8961f8` |
-| neckband (collar) | ivory paper `#f7f3ea` → `#ece4d3` |
-| cravat front fold | ivory paper `#f7f3ea` → `#ece4d3` |
-| cravat knot | ivory `#faf7f0` → `#e4dac6`, outlined `#8a7d68` at 40% |
-| cravat back fold | warm stone `#d9cfbc` → `#b9ab92` |
-| cravat crease lines | `#8a7d68` at 45% |
-| shadow under knot and front fold | `#2a2018` at 35%, so they lift off the band and back fold |
+| neckband (collar) | paper `#f4f4f4` → `#d4d4d4` |
+| cravat front fold and knot | paper `#f4f4f4` → `#d4d4d4`; knot outlined `#adadad` |
+| cravat back fold | gray `#cacaca` → `#adadad` |
+| cravat crease lines | `#c1c1c1` |
+| shadow under knot and front fold | `#000` at 35%, so they lift off the band and back fold |
 | monocle and chain | gold `#e2b366` |
-
-## White and gray cravat
-
-`mycroft-icon-gray-cravat.svg` is an alternative with a white and gray cravat,
-shaded like the MailHat envelope and Chapters book: their paper gradients and
-solid crease strokes, each colour turned into a true gray of the same lightness.
-The back fold takes the darker pair (`#cacaca` → `#adadad`) so the gray reads.
-`web-gray-cravat/` is its web icon set, with the same file names as
-`packages/client/public/`; copy it over that folder to switch. The app still
-serves the ivory icon.
 
 ## How it was made
 
@@ -52,7 +41,11 @@ page, are on the branch `mycroft/t186-wire-final-mycroft-icon-into-a` (thread
 168 and its splits); only the final icon is kept on main. Then the operator asked for the whole cravat to be
 white, so the knot and both folds are ivory too. Warm-stone shading, darker
 creases and a soft warm shadow under the knot and front fold keep the pieces
-apart. Ids are
+apart. The operator then chose
+white and gray over ivory: the siblings' paper gradients and solid crease
+strokes, each colour turned into a true gray of the same lightness (theirs are
+lavender, and only the hat is purple). The ivory version is kept for reference
+as `mycroft-icon-ivory-cravat.svg`. Ids are
 prefixed `mycroft-icon-`. The hat is mdhatter's hat, copied exactly.
 
 ## Regenerating the PNGs
