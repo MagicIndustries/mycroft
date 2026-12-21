@@ -30,6 +30,16 @@ than purple.
 | shadow under knot and front fold | `#2a2018` at 35%, so they lift off the band and back fold |
 | monocle and chain | gold `#e2b366` |
 
+## White and gray cravat
+
+`mycroft-icon-gray-cravat.svg` is an alternative with a white and gray cravat,
+shaded like the MailHat envelope and Chapters book: their paper gradients and
+solid crease strokes, each colour turned into a true gray of the same lightness.
+The back fold takes the darker pair (`#cacaca` → `#adadad`) so the gray reads.
+`web-gray-cravat/` is its web icon set, with the same file names as
+`packages/client/public/`; copy it over that folder to switch. The app still
+serves the ivory icon.
+
 ## How it was made
 
 Opus 5.5 drew it as `design/icon/opus/valet-nocollar-own.svg`, the
