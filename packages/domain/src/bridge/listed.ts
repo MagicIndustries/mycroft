@@ -26,8 +26,13 @@ export type Listed =
 export function listed(agent: ClaudeAgent | undefined): Listed {
   if (!agent) return 'gone';
   if (agent.kind === 'background' && agent.pid === undefined) return 'gone';
+  // Its status, when it has one, is what it is doing. A finished session with
+  // a process can read status idle with state blocked (seen 2026-12-21 on four
+  // sessions, none of them at a prompt): the state alone is read only when
+  // there is no status.
   if (agent.status === 'busy') return 'busy';
-  if (agent.status === 'waiting' || agent.state === 'blocked') return 'waiting';
+  if (agent.status === 'waiting') return 'waiting';
   if (agent.status === 'idle') return 'idle';
+  if (agent.state === 'blocked') return 'waiting';
   return 'unknown';
 }

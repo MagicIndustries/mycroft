@@ -16,6 +16,8 @@ describe('listed', () => {
     expect(listed({ ...bg, pid: 1, status: 'idle', state: 'working' })).toBe('idle');
     expect(listed({ ...bg, pid: 1, status: 'waiting' })).toBe('waiting');
     expect(listed({ ...bg, pid: 1, state: 'blocked' })).toBe('waiting');
+    // As seen: finished, with a process, status idle and state blocked.
+    expect(listed({ ...bg, pid: 1, status: 'idle', state: 'blocked' })).toBe('idle');
   });
   it('does not guess at a running one it cannot read', () => {
     expect(listed({ ...bg, pid: 1 })).toBe('unknown');
