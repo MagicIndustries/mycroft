@@ -27,12 +27,15 @@ async function sessionSettings(pluginDir: string): Promise<string> {
   }
   settings['statusLine'] = { type: 'command', command: join(pluginDir, 'bin', 'statusline.sh') };
   // A session's hooks, status line and bus tools find Mycroft through its
-  // home folder. When that is not the usual one, the session is told which.
-  if (process.env['MYCROFT_HOME'])
-    settings['env'] = {
-      ...((settings['env'] as Record<string, string> | undefined) ?? {}),
-      MYCROFT_HOME: mycroftHome(),
-    };
+  // home folder, and every session is told which, always. Background sessions
+  // are started by one Claude Code process shared by everything on the
+  // machine, and a session not told takes that process's environment: whoever
+  // started it first. On 2026-12-21 a test instance's trial started it, and
+  // for an hour the main instance's sessions reported to the test instance.
+  settings['env'] = {
+    ...((settings['env'] as Record<string, string> | undefined) ?? {}),
+    MYCROFT_HOME: mycroftHome(),
+  };
   const dir = mycroftHome();
   await mkdir(dir, { recursive: true });
   const file = join(dir, 'session-settings.json');
