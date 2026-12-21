@@ -39,16 +39,14 @@ async function sessionSettings(pluginDir: string): Promise<string> {
     }
   }
   settings['statusLine'] = { type: 'command', command: join(pluginDir, 'bin', 'statusline.sh') };
-  // Mycroft gives each thread its own worktree. Claude Code's EnterWorktree
-  // would make another inside it, and a background session asking permission
-  // for it waits at a prompt nobody sees (seen 2026-12-20 in two workload
-  // runs). Denied, it is told so at once and carries on where it is.
+  // Mycroft gives each thread its own worktree and manages it. Claude Code's
+  // EnterWorktree would make another inside it, and a background session that
+  // asks permission for it waits at a prompt nobody sees (twice in workload
+  // runs, 2026-12-20 and 21). Denied, the session is told so at once and
+  // carries on in the worktree it has. The operator agreed, 2026-12-21.
   const permissions = (settings['permissions'] as Record<string, unknown> | undefined) ?? {};
   const deny = Array.isArray(permissions['deny']) ? (permissions['deny'] as string[]) : [];
-  settings['permissions'] = {
-    ...permissions,
-    deny: [...new Set([...deny, 'EnterWorktree'])],
-  };
+  settings['permissions'] = { ...permissions, deny: [...new Set([...deny, 'EnterWorktree'])] };
   // A lean start. A session otherwise loads everything the operator's own
   // Claude Code has: the skills and plugins of their claude.ai account, its
   // connectors (Claude Docs, Figma and the like) and their user-level skills,
