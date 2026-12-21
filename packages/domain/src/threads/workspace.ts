@@ -231,7 +231,7 @@ export async function addRepo(
     tree,
     made,
     told: [
-      `The repo ${name} is in ${tree}, a git worktree made for this thread, on the branch ${on}. Read its CLAUDE.md first if there is one, and follow it for work in that repo.`,
+      `The repo ${name} is in ${tree}, a git worktree made for this thread, on the branch ${on}. Work in it: Mycroft manages this thread's worktrees, so do not make another one (EnterWorktree is turned off, and do not use git worktree add). Read its CLAUDE.md first if there is one, and follow it for work in that repo.`,
       `It is a worktree of Mycroft's own clone of the repo, fetched from its remote just now. The operator's own checkout is at ${folder}: do not change anything there, and do not expect work that was never pushed to be here.`,
       'The worktree is a fresh checkout: dependencies are not installed, and files git does not track (such as .env) are not here. Set up what the work needs, and say so plainly if something you need is missing.',
       ...(from
