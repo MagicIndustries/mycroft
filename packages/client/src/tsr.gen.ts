@@ -35,6 +35,7 @@ import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.c
 import { secretContract } from '@app/shared/secret/secret.contract.js';
 import { serviceContract } from '@app/shared/service/service.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
+import { sessionReplacementContract } from '@app/shared/sessionReplacement/sessionReplacement.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { termContract } from '@app/shared/term/term.contract.js';
 import { threadContract } from '@app/shared/thread/thread.contract.js';
@@ -83,6 +84,7 @@ export const modulesContract = {
   secrets: secretContract,
   services: serviceContract,
   sessionEvents: sessionEventContract,
+  sessionReplacements: sessionReplacementContract,
   settings: settingContract,
   terms: termContract,
   threads: threadContract,

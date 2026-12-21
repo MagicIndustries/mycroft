@@ -152,4 +152,24 @@ export const STARTING_LIMITS: {
     reason:
       'A starting figure. The trial threads up to 2026-12-19 used a median of 0.6 million tokens and at most 2.3 million, re-reads included; real work will use more, and this is about ten times the most seen. Replace it from what real threads use.',
   },
+  {
+    name: 'Conversation size before a fresh session',
+    kind: 'session_context_tokens',
+    amount: 150_000,
+    reason:
+      "A starting figure, from one measurement. Over the main instance's sessions up to 2026-12-22 (190 sessions, 270 turn starts), the median turn began with 45k tokens of conversation (about 41k of that is Claude Code's own start) and 95% of sessions never passed 125k. Every turn that began at 150k or more (26 of them) was in one of two long coordinating threads (167 and 168), which grew to 320-360k. So this replaces only sessions like those. Not measured: how much a session loses by starting over from a handover. Each replacement is recorded (session replacements) with the size it replaced and the new session's first call, so the figure can be moved from evidence.",
+  },
 ];
+
+/**
+ * Whether a session should be replaced rather than restarted with its whole
+ * conversation: null when not, else the limit it is past. `context` is what
+ * its newest model call read; zero when that is not known.
+ */
+export function replaceAt(
+  limits: InForce,
+  context: number,
+): { name: string; amount: number } | null {
+  const limit = limits.session_context_tokens;
+  return limit && context > 0 && context >= limit.amount ? limit : null;
+}

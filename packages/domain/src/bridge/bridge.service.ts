@@ -1,5 +1,6 @@
 import { readTurnEnd } from '../agentSession/transcriptEnd.js';
-import { readUsage } from '../agentSession/transcriptUsage.js';
+import { readContext, readUsage } from '../agentSession/transcriptUsage.js';
+import { sessionReplacementService } from '../sessionReplacement/sessionReplacement.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { noteOwn } from '../orchestrator/own.js';
@@ -183,6 +184,7 @@ function showWork(sessionId: number): void {
 async function countTokens(id: number, cwd: string, externalId: string, actor: Actor) {
   try {
     const use = await readUsage(cwd, externalId);
+    const context = await readContext(cwd, externalId);
     if (use)
       await agentSessionService.update(
         id,
@@ -192,9 +194,13 @@ async function countTokens(id: number, cwd: string, externalId: string, actor: A
           tokensCacheRead: use.cacheRead,
           tokensOutput: use.output,
           modelCalls: use.calls,
+          ...(context ? { contextTokens: context.last } : {}),
         },
         actor,
       );
+    // A session that took over from a longer one: how big its start was, kept
+    // with the replacement as evidence for the limit.
+    if (context?.first) await sessionReplacementService.firstCallSeen(id, context.first, actor);
   } catch {
     // The count is a reading, not the work; the next turn reads it again.
   }
@@ -360,6 +366,7 @@ const pendingStarts = new Map<
     purpose: AgentPurpose | null;
     startedBy: AgentStartedBy;
     parent_session_id: number | null;
+    replaces_session_id?: number | null;
   }
 >();
 
@@ -455,7 +462,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   const asked = pendingStarts.get(title);
   pendingStarts.delete(title);
   const guessed = asked ? undefined : await projectFolderService.findContaining(cwd);
-  return agentSessionService.register(
+  const registered = await agentSessionService.register(
     {
       externalId,
       title,
@@ -472,10 +479,51 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       // One Mycroft did not ask for was started by hand, in a terminal.
       startedBy: asked?.startedBy ?? 'operator',
       parent_session_id: asked?.parent_session_id ?? null,
+      replaces_session_id: asked?.replaces_session_id ?? null,
     },
     actor,
   );
+  if (registered.replaces_session_id !== null) await takeOver(registered, actor);
+  return registered;
 }
+
+/**
+ * A fresh session started in place of one that had grown too long has been
+ * heard from: the old one is ended, its process stopped if it still has one,
+ * and whatever was waiting for it is moved to the new one, which takes it
+ * with its first prompt. Until now the old one stayed as it was, so a message
+ * sent to the thread in the meantime waited for it ('starting') rather than
+ * starting a third session.
+ */
+async function takeOver(fresh: Session, actor: Actor): Promise<void> {
+  const oldId = fresh.replaces_session_id;
+  if (oldId === null) return;
+  const old = await agentSessionService.findById(oldId);
+  if (!old) return;
+  // Still marked as restarting, so its process's SessionEnd is not taken for
+  // the end of the work.
+  waking.add(old.id);
+  await claudeCode.stop(old.externalId).catch(() => false);
+  for (const message of await busMessageService.findWaitingFor(old.id))
+    await busMessageService.update(message.id, { toSession_id: fresh.id }, actor);
+  await agentSessionService.update(
+    old.id,
+    { state: 'ended', asleep: false, awaitingReply: false },
+    actor,
+  );
+  waking.delete(old.id);
+  wakingSince.delete(old.id);
+  unprompted.delete(old.title);
+  await sessionReplacementService.arrived(old.id, fresh.id, actor);
+  await agentSessionService.announce(old.id);
+  if (fresh.thread_id !== null) await threadService.announce(fresh.thread_id);
+}
+
+// Asked, when a session would be restarted, whether to start a fresh one in
+// its place instead. The threads code answers, so this file need not know
+// what a thread's handover holds. True: it did, and the old session waits for
+// the new one to be heard from.
+let replacer: ((session: Session, actor: Actor) => Promise<boolean>) | null = null;
 
 const HOW: Record<BridgeSendResult['how'], string> = {
   held: 'it was waiting and has it now',
@@ -936,7 +984,11 @@ export const bridgeService = {
     ask?: string,
     // What started it, when that was not the operator filling in the start
     // form: Mycroft for a thread, or another session's ask.
-    by: { startedBy: AgentStartedBy; parent_session_id: number | null } = {
+    by: {
+      startedBy: AgentStartedBy;
+      parent_session_id: number | null;
+      replaces_session_id?: number | null;
+    } = {
       startedBy: 'operator',
       parent_session_id: null,
     },
@@ -1175,6 +1227,11 @@ export const bridgeService = {
   },
 
   /** Ask to be told when Mycroft puts a finished session to sleep. */
+  /** Be asked, when a session would be restarted, whether to replace it instead. */
+  onReplace(decide: (session: Session, actor: Actor) => Promise<boolean>): void {
+    replacer = decide;
+  },
+
   onSleep(told: (session: Session) => Promise<void>): void {
     sleepHandlers.push(told);
   },
@@ -1441,6 +1498,14 @@ async function deliver(
   if (!ours && !revive) {
     waking.delete(target.id);
     return 'queued';
+  }
+  // Grown past the operator's limit: a fresh session takes over the thread
+  // with a handover, instead of this one being restarted with its whole
+  // conversation. The mail stays waiting, and is moved to the new session
+  // when it is heard from. `waking` stays set until then.
+  if (replacer && target.kind === 'claude_code' && target.thread_id !== null) {
+    const replaced = await replacer(target, actor).catch(() => false);
+    if (replaced) return 'starting';
   }
   // Restarted anyway: what was kept for its next turn goes with it.
   const messages = await busMessageService.findWaitingFor(target.id);

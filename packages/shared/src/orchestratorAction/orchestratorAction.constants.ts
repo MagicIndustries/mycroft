@@ -22,6 +22,8 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'hold_work',
   // The operator answered a question a session asked, and what Mycroft did about it.
   'answer_question',
+  // A session grown past its size limit was replaced by a fresh one with a handover.
+  'replace_session',
   'other',
 ] as const;
 export type OrchestratorActionKind = (typeof ORCHESTRATOR_ACTION_KIND)[number];

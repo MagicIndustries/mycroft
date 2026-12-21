@@ -31,6 +31,8 @@ const KIND_WORDS: Record<WorkLimitKind, string> = {
   tokens_per_thread: 'tokens one thread and its splits may use before asking you',
   node_load_percent: 'node load (% of its cores) at which no new session starts',
   node_memory_free_gb: 'GB of memory the node must have free for a new session to start',
+  session_context_tokens:
+    'tokens of conversation past which a session is replaced by a fresh one with a handover',
 };
 
 const columns: Column<WorkLimitRow>[] = [

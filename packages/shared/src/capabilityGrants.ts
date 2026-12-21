@@ -105,6 +105,10 @@ export const capabilityGrants: CapabilityGrants = {
     'term:create',
     'term:update',
     'term:delete',
+    'session-replacement:read',
+    'session-replacement:create',
+    'session-replacement:update',
+    'session-replacement:delete',
   ],
 };
 

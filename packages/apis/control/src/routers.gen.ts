@@ -45,6 +45,7 @@ import { serviceRouter } from './routers/service.router.js';
 import { sessionEventRouter } from './routers/sessionEvent.router.js';
 import { sessionInstructionRouter } from './routers/sessionInstruction.router.js';
 import { sessionReadRouter } from './routers/sessionRead.router.js';
+import { sessionReplacementRouter } from './routers/sessionReplacement.router.js';
 import { settingRouter } from './routers/setting.router.js';
 import { termRouter } from './routers/term.router.js';
 import { threadRouter } from './routers/thread.router.js';
@@ -102,6 +103,7 @@ export const routers = [
   sessionEventRouter,
   sessionInstructionRouter,
   sessionReadRouter,
+  sessionReplacementRouter,
   settingRouter,
   termRouter,
   threadRouter,
