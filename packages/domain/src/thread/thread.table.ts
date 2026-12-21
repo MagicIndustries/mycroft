@@ -38,6 +38,11 @@ export const thread = pgTable('thread', {
   relation: varchar('relation', { length: 255 }).$type<ThreadRelation>(),
   splitFrom: text('split_from'),
   splitBy: varchar('split_by', { length: 255 }).$type<ThreadSplitBy>(),
+  // Whether its result, when it finishes, wakes the session of the thread that
+  // waits on it. Only when that session said it will carry on the work with
+  // the result. Otherwise the result is shown to the operator in that thread
+  // and kept for its session's next turn, which costs nothing until then.
+  resultWakes: boolean('result_wakes').notNull().default(false),
   // The model its sessions are started on, by its name in the catalogue; null
   // leaves it to the default.
   model: text('model'),

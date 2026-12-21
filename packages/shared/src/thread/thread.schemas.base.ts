@@ -16,6 +16,7 @@ export const ThreadSchemaBase = z.object({
   relation: z.enum(THREAD_RELATION).nullable(),
   splitFrom: z.string().nullable(),
   splitBy: z.enum(THREAD_SPLIT_BY).nullable(),
+  resultWakes: z.boolean().default(false),
   model: z.string().nullable(),
   owner: z.enum(THREAD_OWNER).default('operator'),
   pinOrder: z.number().int().nullable(),

@@ -311,8 +311,16 @@ async function render(messages: Awaited<ReturnType<typeof busMessageService.find
 }
 
 /** Hand a session its waiting mail: returns the text to inject, or null when there is none. */
-async function take(session: Session, actor: Actor): Promise<string | null> {
-  const messages = await busMessageService.findQueuedFor(session.id);
+/**
+ * Hand a session its waiting mail: returns the text to inject, or null when
+ * there is none. `withKept` also hands over what was kept for its next turn:
+ * at the start of a turn, not at its end, where handing it over would only
+ * make the turn run on.
+ */
+async function take(session: Session, actor: Actor, withKept = false): Promise<string | null> {
+  const messages = withKept
+    ? await busMessageService.findWaitingFor(session.id)
+    : await busMessageService.findQueuedFor(session.id);
   if (messages.length === 0) return null;
   const text = await render(messages);
   await busMessageService.markDelivered(
@@ -473,6 +481,7 @@ const HOW: Record<BridgeSendResult['how'], string> = {
   woken: 'it was idle and was restarted to receive it',
   starting: 'it is starting, and gets it as soon as that has finished',
   queued: 'it waits for its next prompt in a terminal',
+  kept: 'it was not woken; it gets it with its next turn',
 };
 
 async function sendMessage(
@@ -480,9 +489,11 @@ async function sendMessage(
   sender: Session | undefined,
   text: string,
   actor: Actor,
+  // False: kept for the session's next turn, and never wakes it.
+  wake = true,
 ): Promise<BridgeSendResult> {
   // A session Mycroft put to sleep is woken by having something sent to it.
-  const revive = asked.state === 'ended' && asked.asleep;
+  const revive = wake && asked.state === 'ended' && asked.asleep;
   const target = revive
     ? ((await agentSessionService.update(asked.id, { state: 'idle', asleep: false }, actor)) ??
       asked)
@@ -493,7 +504,7 @@ async function sendMessage(
       toSession_id: target.id,
       kind: 'message',
       body: text,
-      status: 'queued',
+      status: wake ? 'queued' : 'kept',
       deliveredAt: null,
     },
     actor,
@@ -503,7 +514,7 @@ async function sendMessage(
   if (sender && !target.awaitingReply)
     await agentSessionService.update(sender.id, { awaitingReply: true }, actor);
 
-  const how = await deliver(target, actor, revive);
+  const how = wake ? await deliver(target, actor, revive) : 'kept';
   await sessionEventService.create(
     {
       session_id: target.id,
@@ -694,7 +705,7 @@ export const bridgeService = {
         { ...seen, state: 'working', needs: 'nothing', needsNote: null },
         actor,
       );
-      const mail = await take(session, actor);
+      const mail = await take(session, actor, true);
       return mail
         ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: mail } }
         : {};
@@ -867,15 +878,20 @@ export const bridgeService = {
     return sendMessage(target, undefined, text, actor);
   },
 
-  /** Mycroft itself telling a session something. Unlike the operator's word, it answers nothing the session was waiting on. */
+  /**
+   * Mycroft itself telling a session something. Unlike the operator's word, it
+   * answers nothing the session was waiting on. `wake: false` keeps it for the
+   * session's next turn instead of starting one.
+   */
   async sendFromMycroft(
     sessionId: number,
     text: string,
     actor: Actor,
+    { wake = true }: { wake?: boolean } = {},
   ): Promise<BridgeSendResult | null> {
     const target = await agentSessionService.findById(sessionId);
     if (!target || (target.state === 'ended' && !target.asleep)) return null;
-    return sendMessage(target, undefined, text, actor);
+    return sendMessage(target, undefined, text, actor, wake);
   },
 
   /**
@@ -1342,7 +1358,7 @@ async function deliver(
 ): Promise<BridgeSendResult['how']> {
   const release = held.get(target.id);
   if (release) {
-    const mail = await take(target, actor);
+    const mail = await take(target, actor, true);
     if (mail) release({ decision: 'block', reason: mail });
     return 'held';
   }
@@ -1350,7 +1366,7 @@ async function deliver(
   // leave the mail for the running turn to pick up when it ends.
   if (target.kind === 'native') {
     if (harnessService.isRunning(target.id)) return 'working';
-    const mail = await take(target, actor);
+    const mail = await take(target, actor, true);
     if (!mail) return 'queued';
     void runNative(target, mail);
     return 'woken';
@@ -1398,7 +1414,8 @@ async function deliver(
     waking.delete(target.id);
     return 'queued';
   }
-  const messages = await busMessageService.findQueuedFor(target.id);
+  // Restarted anyway: what was kept for its next turn goes with it.
+  const messages = await busMessageService.findWaitingFor(target.id);
   const rulesFile = target.project_id
     ? await rulesFileFor(target.project_id, target.cwd, target.title)
     : null;
@@ -1479,7 +1496,7 @@ async function runNative(session: Session, prompt: string): Promise<void> {
     bus,
     takeMail: async () => {
       const fresh = await agentSessionService.findById(session.id);
-      return fresh ? take(fresh, actor) : null;
+      return fresh ? take(fresh, actor, true) : null;
     },
     actor,
   });

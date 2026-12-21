@@ -1,4 +1,4 @@
-import { pgTable, bigint, integer, jsonb, text, varchar } from 'drizzle-orm/pg-core';
+import { pgTable, bigint, integer, jsonb, text, varchar, boolean } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { agentSession } from '../agentSession/agentSession.table.js';
 import { thread } from '../thread/thread.table.js';
@@ -30,6 +30,9 @@ export const threadNudge = pgTable('thread_nudge', {
   model: text('model'),
   // What a session said the new thread's work is for, when it said.
   purpose: varchar('purpose', { length: 255 }).$type<ThreadNudgePurpose>(),
+  // For a split a session proposed: whether the thread's result should wake
+  // that session when it finishes (see thread.resultWakes).
+  resultWakes: boolean('result_wakes').notNull().default(false),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });
