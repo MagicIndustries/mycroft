@@ -15,6 +15,7 @@ import { modelOptionRoutes } from './modules/modelOption/modelOption.routes.js';
 import { modelPreferenceRoutes } from './modules/modelPreference/modelPreference.routes.js';
 import { modelTrialRoutes } from './modules/modelTrial/modelTrial.routes.js';
 import { nodeLoadRoutes } from './modules/nodeLoad/nodeLoad.routes.js';
+import { noticeRoutes } from './modules/notice/notice.routes.js';
 import { operatorQuestionRoutes } from './modules/operatorQuestion/operatorQuestion.routes.js';
 import { orchestratorActionRoutes } from './modules/orchestratorAction/orchestratorAction.routes.js';
 import { organisationRoutes } from './modules/organisation/organisation.routes.js';
@@ -62,6 +63,7 @@ export const moduleRoutes = [
   ...modelPreferenceRoutes,
   ...modelTrialRoutes,
   ...nodeLoadRoutes,
+  ...noticeRoutes,
   ...operatorQuestionRoutes,
   ...orchestratorActionRoutes,
   ...organisationRoutes,

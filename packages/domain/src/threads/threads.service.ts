@@ -18,6 +18,7 @@ import type {
   ThreadNudgeView,
   KeptItem,
   KeptSettle,
+  NoticeSettle,
   ThreadSaid,
   ThreadSay,
   ThreadsOverview,
@@ -31,6 +32,8 @@ import {
 import { PURPOSE_MEANS, readPurpose, repoRule } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { loadService } from '../node/load.service.js';
+import { needsList } from '../console/needsList.js';
+import { noticeService } from '../notice/notice.service.js';
 import { ownCallService } from '../ownCall/ownCall.service.js';
 import { forThread } from '../ownCall/context.js';
 import { NO_TOKENS } from '@app/shared/agentSession/tokenUse.js';
@@ -1147,8 +1150,18 @@ export const threadsService = {
     // What the listed threads set off inside their sessions, each a thread of its own.
     const helpers = await threadService.findHelpersUnder([...recent, ...older].map((t) => t.id));
     const general = await threadEntryService.findGeneral(RECENT);
+    const threads = await cards([...recent, ...older, ...helpers], actor);
     return {
-      threads: await cards([...recent, ...older, ...helpers], actor),
+      threads,
+      needsYou: needsList(
+        threads,
+        (await operatorQuestionService.findOpen()).map((q) => ({
+          thread_id: q.thread_id,
+          createdAt: q.createdAt,
+          view: questionView(q),
+        })),
+        await noticeService.findOpen(),
+      ),
       opened: general.flatMap((e) =>
         e.thread_id === null ? [] : [{ entry_id: e.id, thread_id: e.thread_id }],
       ),
@@ -1596,6 +1609,32 @@ export const threadsService = {
     );
     void launch(target, prompt, actor);
     return said('sent', target.id, `Sending on: ${firstTitle(entry.body)}`);
+  },
+
+  /**
+   * Let a notice go, or start a thread from it: the operator's words are the
+   * prompt, with the notice beneath them so the session knows what it was about.
+   */
+  async settleNotice(input: NoticeSettle, actor: Actor): Promise<ThreadSaid> {
+    const notice = await noticeService.findById(input.id);
+    if (notice?.status !== 'open')
+      return said('error', null, 'That notice has already been dealt with.');
+    if (input.do === 'dismiss') {
+      await noticeService.update(notice.id, { status: 'dismissed', settledAt: new Date() }, actor);
+      await threadService.announce(0);
+      return said('changed', null, `Dismissed: ${notice.title}`);
+    }
+    const started = await startThread(
+      `${input.text}\n\n---\nAbout Mycroft's notice "${notice.title}":\n\n${notice.body}`,
+      actor,
+    );
+    await noticeService.update(
+      notice.id,
+      { status: 'started', thread_id: started.thread_id, settledAt: new Date() },
+      actor,
+    );
+    await threadService.announce(0);
+    return started;
   },
 
   async say(input: ThreadSay, actor: Actor): Promise<ThreadSaid> {
