@@ -447,6 +447,15 @@ function RowPanel({
   );
 }
 
+// How far a row in the thread list sits in. A thread at the top of a project
+// sits in from the project's heading, past its letter badge, so it reads as
+// under the project rather than level with it (the operator's ask,
+// 2026-12-22); each level below steps in again.
+const RAIL_TOP_INDENT_REM = 1.5;
+const RAIL_STEP_REM = 0.875;
+const railIndent = (depth: number) =>
+  `${RAIL_TOP_INDENT_REM + Math.min(depth, 4) * RAIL_STEP_REM}rem`;
+
 function Rail({
   items,
   selection,
@@ -541,6 +550,8 @@ function Rail({
   const cards: {
     group: ListGroup;
     label: string;
+    /** What the heading sits under, shown before it. */
+    within: string | null;
     rows: RailItem[];
     needs: number;
     running: number;
@@ -551,9 +562,10 @@ function Rail({
     const { group, label } = item.kind === 'row' ? item.row : item;
     let card = cards[cards.length - 1];
     if (!card || card.group !== group) {
-      card = { group, label, rows: [], needs: 0, running: 0, count: 0 };
+      card = { group, label, within: null, rows: [], needs: 0, running: 0, count: 0 };
       cards.push(card);
     }
+    if (item.kind === 'row' && item.row.within) card.within = item.row.within;
     card.rows.push(item);
     // What a fold hides is counted by the fold; opened, its threads are rows
     // and are counted as those.
@@ -604,7 +616,12 @@ function Rail({
               >
                 {card.label.trim().charAt(0).toUpperCase()}
               </span>
-              <h3 className="min-w-0 flex-1 truncate font-medium">{card.label}</h3>
+              <h3 className="min-w-0 flex-1 truncate font-medium">
+                {card.within ? (
+                  <span className="font-normal text-muted-foreground">{card.within} › </span>
+                ) : null}
+                {card.label}
+              </h3>
               {card.needs > 0 ? (
                 <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
                   {card.needs} need{card.needs === 1 ? 's' : ''} you
@@ -653,7 +670,7 @@ function Rail({
                             : 'Show every thread under this one'
                         }
                         className="flex w-full items-center gap-1.5 rounded py-0.5 pr-2 text-left text-[11px] text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                        style={{ paddingLeft: `${0.5 + Math.min(item.depth, 4) * 0.875}rem` }}
+                        style={{ paddingLeft: railIndent(item.depth) }}
                       >
                         <span aria-hidden="true" className="text-border">
                           └
@@ -726,7 +743,7 @@ function Rail({
                           ? 'border-t border-t-primary'
                           : '',
                       )}
-                      style={{ paddingLeft: `${0.5 + Math.min(depth, 4) * 0.875}rem` }}
+                      style={{ paddingLeft: railIndent(depth) }}
                     >
                       {depth > 0 ? (
                         <span aria-hidden="true" className="shrink-0 text-border">

@@ -120,10 +120,13 @@ export const ThreadCardSchema = ThreadSchema.extend({
       name: z.string(),
       kind: z.string(),
       how: z.string(),
+      parent_id: z.number().int().nullable().optional(),
     }),
   ),
   /** The initiative, or failing that the area, it is filed under; null when it has neither. */
   headline: z.string().nullable(),
+  /** What that headline sits under (mycroft, for Web Clipper), when it sits under something. */
+  headlineWithin: z.string().nullable().optional(),
   /** The web page of the repo it works in, when it works in exactly one whose remote is known: what a commit or pull request named in its history is linked against. */
   repoUrl: z.string().nullable(),
   /** The title of the session that split it out, when one did. */

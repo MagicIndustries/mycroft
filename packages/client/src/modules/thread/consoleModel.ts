@@ -95,6 +95,8 @@ export interface ListedThread {
   group: ListGroup;
   /** That heading in words. */
   label: string;
+  /** By project, what the heading sits under (mycroft, for Web Clipper), when it sits under something. */
+  within?: string | null;
 }
 
 export const NO_PROJECT = 'No project yet';
@@ -144,10 +146,16 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
     .map((t, order) => ({ t, order, rank: rank(t, new Set()) }))
     .sort((a, b) => a.rank - b.rank || a.order - b.order);
   const out: ListedThread[] = [];
-  const walk = (t: ThreadCard, depth: number, group: ListGroup, label: string) => {
+  const walk = (
+    t: ThreadCard,
+    depth: number,
+    group: ListGroup,
+    label: string,
+    within?: string | null,
+  ) => {
     if (out.some((row) => row.thread.id === t.id)) return;
-    out.push({ thread: t, depth, group, label });
-    for (const child of children(t.id)) walk(child, depth + 1, group, label);
+    out.push({ thread: t, depth, group, label, ...(within ? { within } : {}) });
+    for (const child of children(t.id)) walk(child, depth + 1, group, label, within);
   };
   const pinned = roots
     .filter((r) => r.t.pinOrder != null)
@@ -183,7 +191,7 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
   // the order of the pins: pinning a thread is how a project is kept at the top.
   const pin = (members: typeof rest) =>
     Math.min(...members.map((r) => r.t.pinOrder ?? Number.POSITIVE_INFINITY));
-  const ordered =
+  const sorted =
     by === 'project'
       ? [...groups].sort(
           ([x, xs], [y, ys]) =>
@@ -191,8 +199,30 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
             (Number.isFinite(pin(xs)) ? pin(xs) - pin(ys) : after(x) - after(y)),
         )
       : [...groups];
-  for (const [name, members] of ordered)
-    for (const root of members) walk(root.t, 0, `${by}:${name}`, name);
+  // By project, what a heading sits under (Web Clipper under mycroft), and
+  // headings under the same thing kept together, where the first of them comes.
+  const withinOf = (members: typeof rest) =>
+    by === 'project' && members[0]?.t.owner !== 'mycroft'
+      ? (members.find((r) => r.t.headlineWithin)?.t.headlineWithin ?? null)
+      : null;
+  const ordered: typeof sorted = [];
+  for (const entry of sorted) {
+    if (ordered.includes(entry)) continue;
+    const within = withinOf(entry[1]);
+    ordered.push(entry);
+    if (within && !Number.isFinite(pin(entry[1])))
+      for (const other of sorted)
+        if (
+          !ordered.includes(other) &&
+          !Number.isFinite(pin(other[1])) &&
+          withinOf(other[1]) === within
+        )
+          ordered.push(other);
+  }
+  for (const [name, members] of ordered) {
+    const within = withinOf(members);
+    for (const root of members) walk(root.t, 0, `${by}:${name}`, name, within);
+  }
   return out;
 }
 

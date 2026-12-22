@@ -11,6 +11,8 @@ export interface CardLink {
   kind: string;
   /** How the link was made: named in the prompt, inherited, said by the operator, and so on. */
   how: string;
+  /** The project it sits under, when it sits under one. */
+  parent_id?: number | null;
 }
 
 // A link made because the thread belongs to something under it says less than
@@ -20,15 +22,23 @@ const direct = (link: CardLink) => (link.how === 'parent' ? 1 : 0);
 /**
  * The body of work a thread is filed under, as its card's headline: the
  * initiative it belongs to; with none, the area; with neither, nothing, and
- * the card falls back to its repo project. Among several, one linked to the
- * thread itself comes before one it only inherited.
+ * the card falls back to its repo project. Of an initiative and one under it
+ * (Brickieverse and Brickieverse navigation), the one under it says more and
+ * is the headline. Among the rest, one linked to the thread itself comes
+ * before one it only inherited.
  */
-export function headlineOf(links: CardLink[]): string | null {
-  for (const kind of ['initiative', 'area'])
-    for (const link of [...links].sort((a, b) => direct(a) - direct(b)))
-      if (link.kind === kind) return link.name;
+export function headlineLink(links: CardLink[]): CardLink | null {
+  for (const kind of ['initiative', 'area']) {
+    const ofKind = links.filter((l) => l.kind === kind);
+    const holds = (l: CardLink) => ofKind.some((o) => o.parent_id === l.project_id);
+    const best = [...ofKind].sort(
+      (a, b) => Number(holds(a)) - Number(holds(b)) || direct(a) - direct(b),
+    )[0];
+    if (best) return best;
+  }
   return null;
 }
+export const headlineOf = (links: CardLink[]): string | null => headlineLink(links)?.name ?? null;
 
 const HOW: Record<string, string> = {
   prompt: 'named in what you typed',

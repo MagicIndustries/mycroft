@@ -25,6 +25,18 @@ describe("a thread card's headline", () => {
       headlineOf([link('Emagineer platform', 'area', 'parent'), link('Vulcan', 'area', 'area')]),
     ).toBe('Vulcan');
   });
+  it('is the initiative under another rather than the one it sits under', () => {
+    const at = (id: number, name: string, parent: number | null, how = 'prompt') => ({
+      project_id: id,
+      name,
+      kind: 'initiative',
+      how,
+      parent_id: parent,
+    });
+    expect(
+      headlineOf([at(32, 'Brickieverse', 29), at(49, 'Brickieverse navigation', 32, 'parent')]),
+    ).toBe('Brickieverse navigation');
+  });
   it('says how a link was made', () => {
     expect(howWords('operator')).toBe('you said so');
     expect(howWords('something new')).toBe('something new');

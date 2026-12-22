@@ -74,7 +74,7 @@ import {
   brief,
   reportBack,
 } from './state.js';
-import { headlineOf } from '@app/shared/thread/headline.js';
+import { headlineLink, headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
 import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
@@ -269,7 +269,15 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       .flatMap((l) => {
         const project = projects.find((p) => p.id === l.project_id);
         return project
-          ? [{ project_id: project.id, name: project.name, kind: project.kind, how: l.how }]
+          ? [
+              {
+                project_id: project.id,
+                name: project.name,
+                kind: project.kind,
+                how: l.how,
+                parent_id: project.parent_id,
+              },
+            ]
           : [];
       });
     const sessionIds = new Set(mine.map((s) => s.id));
@@ -303,6 +311,10 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       conflicts: conflicts.filter((c) => c.thread_id === row.id || c.otherThread_id === row.id),
       links,
       headline: headlineOf(links),
+      headlineWithin: ((top) =>
+        top?.parent_id == null ? null : (projectName.get(top.parent_id) ?? null))(
+        headlineLink(links),
+      ),
       repoUrl: ((webs) => (webs.length === 1 ? (webs[0] ?? null) : null))([
         ...new Set(
           repos
