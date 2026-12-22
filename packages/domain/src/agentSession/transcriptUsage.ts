@@ -45,6 +45,50 @@ export function sumUsage(lines: Iterable<string>, seen = new Set<string>()): Tok
   return use;
 }
 
+/**
+ * How much conversation the model read in a transcript's first and newest
+ * calls: fresh input, cache writes and cache reads together. The newest is
+ * what the next call starts from, near enough, and is what a session's size
+ * is judged by. Zero for both when there are no calls.
+ */
+export function contextOf(lines: Iterable<string>): { first: number; last: number } {
+  let first = 0;
+  let last = 0;
+  for (const line of lines) {
+    if (!line.includes('"usage"')) continue;
+    let event: { type?: string; message?: { model?: string; usage?: Record<string, unknown> } };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const usage = event.message?.usage;
+    if (event.type !== 'assistant' || !usage || event.message?.model === '<synthetic>') continue;
+    const read =
+      num(usage['input_tokens']) +
+      num(usage['cache_creation_input_tokens']) +
+      num(usage['cache_read_input_tokens']);
+    if (read === 0) continue;
+    if (first === 0) first = read;
+    last = read;
+  }
+  return { first, last };
+}
+
+/** A session's first and newest context, from its own record; null when there is none to read. */
+export async function readContext(
+  cwd: string,
+  externalId: string,
+): Promise<{ first: number; last: number } | null> {
+  const main = transcriptPath(cwd, externalId);
+  if (!existsSync(main)) return null;
+  return contextOf((await readFile(main, 'utf8')).split('\n'));
+}
+
+/** Where a session's own record of its conversation is kept on this machine. */
+export const transcriptPath = (cwd: string, externalId: string) =>
+  join(transcriptFolder(cwd), `${externalId}.jsonl`);
+
 /** The folder Claude Code keeps a working folder's sessions in. */
 export const transcriptFolder = (cwd: string) =>
   join(homedir(), '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));

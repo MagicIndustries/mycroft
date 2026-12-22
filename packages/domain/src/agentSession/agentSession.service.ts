@@ -69,6 +69,7 @@ export const agentSessionService = {
       purpose?: AgentSessionCreate['purpose'];
       startedBy?: AgentSessionCreate['startedBy'];
       parent_session_id?: number | null;
+      replaces_session_id?: number | null;
     },
     actor: Actor,
   ) {
@@ -79,6 +80,7 @@ export const agentSessionService = {
         purpose: null,
         startedBy: null,
         parent_session_id: null,
+        replaces_session_id: null,
         account_id: null,
         ...data,
         machine_id: null,
@@ -89,6 +91,7 @@ export const agentSessionService = {
         tokensCacheRead: 0,
         tokensOutput: 0,
         modelCalls: 0,
+        contextTokens: 0,
         effort: null,
         lastMessage: null,
         awaitingReply: false,

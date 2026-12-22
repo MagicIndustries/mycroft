@@ -35,6 +35,7 @@ import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.route
 import { secretRoutes } from './modules/secret/secret.routes.js';
 import { serviceRoutes } from './modules/service/service.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
+import { sessionReplacementRoutes } from './modules/sessionReplacement/sessionReplacement.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { termRoutes } from './modules/term/term.routes.js';
 import { threadRoutes } from './modules/thread/thread.routes.js';
@@ -83,6 +84,7 @@ export const moduleRoutes = [
   ...secretRoutes,
   ...serviceRoutes,
   ...sessionEventRoutes,
+  ...sessionReplacementRoutes,
   ...settingRoutes,
   ...termRoutes,
   ...threadRoutes,

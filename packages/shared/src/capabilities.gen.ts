@@ -44,6 +44,7 @@ import { serviceCapabilities } from './service/service.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
 import { sessionInstructionCapabilities } from './sessionInstruction/sessionInstruction.capabilities.js';
 import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
+import { sessionReplacementCapabilities } from './sessionReplacement/sessionReplacement.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { termCapabilities } from './term/term.capabilities.js';
 import { threadCapabilities } from './thread/thread.capabilities.js';
@@ -100,6 +101,7 @@ export const capabilityGroups = [
   sessionEventCapabilities.$group,
   sessionInstructionCapabilities.$group,
   sessionReadCapabilities.$group,
+  sessionReplacementCapabilities.$group,
   settingCapabilities.$group,
   termCapabilities.$group,
   threadCapabilities.$group,

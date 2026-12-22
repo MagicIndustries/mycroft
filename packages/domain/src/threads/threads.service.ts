@@ -80,6 +80,8 @@ import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
+import { replaceService } from './replace.service.js';
+import { CARRIED, splitBackground } from './splitBackground.js';
 import { titleThread } from './titler.js';
 import { closes, isNo, isYes, readGeneralLine, type GeneralAnswer } from './generalLine.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
@@ -145,9 +147,6 @@ async function systemActorOf(): Promise<Actor> {
   if (!system) system = createSystemActor((await authService.seedSystem()).user_id);
   return system;
 }
-
-// How an entry in a split thread says it was first typed in the parent.
-const CARRIED = 'Carried over from';
 
 /** The ids of the earlier prompts a suggestion would carry to the new thread. */
 export const carriedIds = (nudge: Pick<ThreadNudgeRow, 'carried'>): number[] =>
@@ -363,37 +362,6 @@ async function touch(threadId: number | null, actor: Actor): Promise<void> {
   await threadService.announce(threadId ?? 0);
 }
 
-/** What a split thread's new session is told about where the work came from. */
-async function handover(thread: ThreadRow, entries: ThreadEntryRow[]): Promise<string[]> {
-  if (thread.parent_id === null) return [];
-  const parent = await threadService.findById(thread.parent_id);
-  if (!parent) return [];
-  const asked = (await threadEntryService.findForThreads([parent.id])).filter(
-    (e) => e.kind === 'prompt',
-  );
-  const carried = entries.filter((e) => e.outcome?.startsWith(CARRIED));
-  return [
-    `This thread of work split out of another one, "${parent.title}".`,
-    ...(thread.splitFrom ? [`What caused the split: ${thread.splitFrom}`] : []),
-    thread.relation === 'blocking'
-      ? 'That thread waits on this one: it cannot be finished until this is. When the work is done, call report_result saying what changed, where it is (repo, branch, commit) and anything that thread has to do next. That report is what is sent back to it.'
-      : 'That thread does not wait on this one.',
-    ...(asked.length === 0
-      ? []
-      : [
-          'What was asked in that thread, oldest first. It is background, not yours to do:',
-          ...asked.map((e) => `- ${e.body}`),
-        ]),
-    ...(carried.length === 0
-      ? []
-      : [
-          'These were said in that thread and belong to this work:',
-          ...carried.map((e) => `- ${e.body}`),
-        ]),
-    '',
-  ];
-}
-
 /**
  * Hand a prompt to the thread's session, starting one when it has none that is
  * still running. What happened is written on the entry; an entry left without
@@ -494,7 +462,7 @@ async function launch(
       purpose = 'coordinate';
       await threadService.update(thread.id, { purpose }, actor);
     }
-    const background = await handover(thread, entries);
+    const background = await splitBackground(thread, entries);
     const rule = repoRule(purpose);
     const body = [
       place.brief,
@@ -934,6 +902,9 @@ workLimitService.onChanged(handOnWaiting);
 loadService.onRead(handOnWaiting);
 // And a chance to say that there is room for more (roomNotice.ts).
 loadService.onRead(() => void roomNoticeService.check().catch(() => undefined));
+
+// A session grown too long is replaced by a fresh one with a handover.
+bridgeService.onReplace((session, actor) => replaceService.replaceIfLong(session, actor));
 
 bridgeService.onSleep(async () => {
   void mergeRelayService.check().catch(() => undefined);
