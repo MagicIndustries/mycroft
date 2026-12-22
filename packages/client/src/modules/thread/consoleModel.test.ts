@@ -233,6 +233,27 @@ describe('the list of threads, grouped another way than by state', () => {
       'No project yet:4',
     ]);
   });
+  it('by project, says what a heading sits under and keeps headings under the same thing together', () => {
+    const under = (
+      id: number,
+      state: ThreadCard['state'],
+      headline: string,
+      within: string | null,
+    ) => ({ ...filed(id, state, headline, null, null), headlineWithin: within }) as ThreadCard;
+    const rows = listThreads(
+      [
+        under(1, 'needs_you', 'Web Clipper', 'mycroft'),
+        under(2, 'running', 'Lemoji pipeline', 'Emagineer platform'),
+        under(3, 'idle', 'Knowledgebase', 'mycroft'),
+      ],
+      'project',
+    );
+    expect(rows.map((row) => `${row.within} › ${row.label}:${row.thread.id}`)).toEqual([
+      'mycroft › Web Clipper:1',
+      'mycroft › Knowledgebase:3',
+      'Emagineer platform › Lemoji pipeline:2',
+    ]);
+  });
   it('still groups by state unless told otherwise', () => {
     expect(listThreads(list).map((row) => row.label)).toEqual([
       'Needs you',

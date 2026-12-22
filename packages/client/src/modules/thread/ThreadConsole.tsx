@@ -550,6 +550,8 @@ function Rail({
   const cards: {
     group: ListGroup;
     label: string;
+    /** What the heading sits under, shown before it. */
+    within: string | null;
     rows: RailItem[];
     needs: number;
     running: number;
@@ -560,9 +562,10 @@ function Rail({
     const { group, label } = item.kind === 'row' ? item.row : item;
     let card = cards[cards.length - 1];
     if (!card || card.group !== group) {
-      card = { group, label, rows: [], needs: 0, running: 0, count: 0 };
+      card = { group, label, within: null, rows: [], needs: 0, running: 0, count: 0 };
       cards.push(card);
     }
+    if (item.kind === 'row' && item.row.within) card.within = item.row.within;
     card.rows.push(item);
     // What a fold hides is counted by the fold; opened, its threads are rows
     // and are counted as those.
@@ -613,7 +616,12 @@ function Rail({
               >
                 {card.label.trim().charAt(0).toUpperCase()}
               </span>
-              <h3 className="min-w-0 flex-1 truncate font-medium">{card.label}</h3>
+              <h3 className="min-w-0 flex-1 truncate font-medium">
+                {card.within ? (
+                  <span className="font-normal text-muted-foreground">{card.within} › </span>
+                ) : null}
+                {card.label}
+              </h3>
               {card.needs > 0 ? (
                 <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
                   {card.needs} need{card.needs === 1 ? 's' : ''} you
