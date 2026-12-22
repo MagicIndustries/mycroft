@@ -22,8 +22,8 @@ brought in and nothing outside `~/.mycroft-demo` and
 
 ```sh
 scripts/demo/instance.sh rebuild   # fresh demo database (server 4597, console 5194)
-node scripts/demo/setup.mjs        # limits for a dozen sessions; the demo initiatives
-node scripts/demo/record.mjs       # about ten minutes; prints the mp4's path
+node scripts/demo/setup.mjs        # limits for a dozen sessions
+node scripts/demo/record.mjs       # about ten minutes; prints the mp4 path and checks the filing
 scripts/demo/instance.sh down      # when done
 ```
 
@@ -37,3 +37,11 @@ the sessions twice as fast. What each played session did is in
 
 To change the story: the work each session does is in `scenario.mjs`, and
 what the operator types and keys is in `record.mjs` ("The story").
+
+## What it checks
+
+The long-running threads and the project each belongs to are in `THREADS` in
+`scenario.mjs`. Mycroft files every thread itself from what is typed; the run
+gives each thread the operator's name and checks it ended up under its
+project (or unfiled), prints `filing: N of N as expected`, and exits non-zero
+on any mismatch.
