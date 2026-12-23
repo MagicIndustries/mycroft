@@ -40,10 +40,13 @@ export interface TextPart {
 const PULL = /^https?:\/\/[\w.-]+\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
 
 // A web address; a commit named as one ("commit 1a2b3c4"); a pull request
-// named by number ("PR #12"). The last two can only be linked when the repo
-// the text is about is known.
+// named by number ("PR #12"); a branch named as one ("branch feat/x", a name
+// with a slash or a dash in it, so an ordinary word after "branch" is left
+// alone); and a branch of the shape Mycroft gives its threads
+// ("mycroft/t313-trial-of-…"), wherever it is. All but the first can only be
+// linked when the repo the text is about is known.
 const FIND =
-  /(https?:\/\/[^\s<>"'`)\]]+[^\s<>"'`)\].,;:!?])|\b(commit|merged|merge|sha)(\s+)([0-9a-f]{7,40})\b|\b(PR|pull request)(\s+)#(\d+)\b/gi;
+  /(https?:\/\/[^\s<>"'`)\]]+[^\s<>"'`)\].,;:!?])|\b(commit|merged|merge|sha)(\s+)([0-9a-f]{7,40})\b|\b(PR|pull request)(\s+)#(\d+)\b|\b(branch)(\s+`?)(\w+(?:[./-]\w+)*[/-]\w+(?:[./-]\w+)*)|\b(mycroft\/t\d+(?:-[\w]+)*)/gi;
 
 /**
  * A line of text cut into plain parts and links. `web` is the web address of
@@ -58,7 +61,7 @@ export function linkText(text: string, web: string | null = null): TextPart[] {
   };
   for (const found of text.matchAll(FIND)) {
     const start = found.index;
-    const [whole, address, word, gap, sha, pr, prGap, number] = found;
+    const [whole, address, word, gap, sha, pr, prGap, number, branchWord, , named, own] = found;
     if (address) {
       plain(start);
       const pull = PULL.exec(address);
@@ -73,6 +76,15 @@ export function linkText(text: string, web: string | null = null): TextPart[] {
     } else if (number && pr && web) {
       plain(start + pr.length + (prGap?.length ?? 0));
       parts.push({ text: `#${number}`, href: pullUrl(web, number), kind: 'pull' });
+    } else if (named && branchWord && web) {
+      const skip = whole.length - named.length;
+      plain(start + skip);
+      parts.push({ text: named, href: branchUrl(web, named), kind: 'branch' });
+      at = start + skip + named.length;
+      continue;
+    } else if (own && web) {
+      plain(start);
+      parts.push({ text: own, href: branchUrl(web, own), kind: 'branch' });
     } else continue;
     at = start + whole.length;
   }
