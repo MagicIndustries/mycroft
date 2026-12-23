@@ -71,7 +71,7 @@ import {
   targetOf,
   worthChecking,
   type ListedThread,
-  MYCROFT_OWN,
+  SYSTEM,
   latestPictures,
   pictureKey,
 } from './consoleModel.js';
@@ -190,7 +190,7 @@ export function OwnToggle({
       aria-checked={show}
       onClick={() => onChange(!show)}
       className={cn('hover:underline', show ? 'text-primary' : 'text-muted-foreground')}
-      title="Show or hide the threads Mycroft keeps of its own work"
+      title="Show or hide Mycroft's own threads among yours, and what it did in the background in each thread's lines. They always stay in System at the foot of the list."
     >
       {show ? '◉' : '○'} Mycroft's threads
     </button>
@@ -314,7 +314,7 @@ export function whoseMark(
   thread: ThreadCard,
 ): { shape: string; tone: string; says: string } | null {
   if (thread.owner === 'mycroft')
-    return { shape: '◆', tone: 'text-primary', says: "one of Mycroft's own threads" };
+    return { shape: '◆', tone: 'text-primary', says: 'a System thread: one of Mycroft’s own' };
   if (thread.kind === 'helper' || thread.origin === 'agent')
     return {
       shape: '▪',
@@ -468,6 +468,96 @@ function threadCards(rows: RailItem[]): RailItem[][] {
   return out;
 }
 
+/** One heading in the thread list, with what is pressing under it. */
+interface HeadingCard {
+  group: ListGroup;
+  label: string;
+  /** What the heading sits under, shown before it. */
+  within: string | null;
+  rows: RailItem[];
+  needs: number;
+  running: number;
+  /** Its threads, counting the ones folded away. */
+  count: number;
+}
+
+/** The list cut at each heading: one card for each, with what is pressing inside it. */
+function headingCards(items: RailItem[]): HeadingCard[] {
+  const cards: HeadingCard[] = [];
+  for (const item of items) {
+    const { group, label } = item.kind === 'row' ? item.row : item;
+    let card = cards[cards.length - 1];
+    if (!card || card.group !== group) {
+      card = { group, label, within: null, rows: [], needs: 0, running: 0, count: 0 };
+      cards.push(card);
+    }
+    if (item.kind === 'row' && item.row.within) card.within = item.row.within;
+    card.rows.push(item);
+    // What a fold hides is counted by the fold; opened, its threads are rows
+    // and are counted as those.
+    if (item.kind === 'fold') card.count += item.of === 'threads' && item.open ? 0 : item.count;
+    else card.count += 1;
+    if (item.kind !== 'row') continue;
+    if (item.row.thread.state === 'needs_you') card.needs += 1;
+    if (item.row.thread.state === 'running') card.running += 1;
+  }
+  return cards;
+}
+
+/**
+ * The System section closed: one panel pinned to the foot of the thread list,
+ * the list scrolling behind it, saying in a line what Mycroft's own threads
+ * are doing. A click opens the section out into the list.
+ */
+function SystemPanel({ card, now, onOpen }: { card: HeadingCard; now: Date; onOpen: () => void }) {
+  const rows = card.rows.flatMap((item) => (item.kind === 'row' ? [item.row.thread] : []));
+  const latest = rows.reduce<ThreadCard | null>(
+    (best, t) => (!best || new Date(t.activeAt) > new Date(best.activeAt) ? t : best),
+    null,
+  );
+  return (
+    <div className="sticky bottom-0 z-10 mt-auto border-t-2 border-primary/30 bg-card p-1.5">
+      <button
+        type="button"
+        aria-expanded={false}
+        onClick={onOpen}
+        title="Open System out into the list"
+        className="flex w-full items-center gap-2 rounded-md border bg-muted/40 px-2 py-1.5 text-left hover:bg-accent/50"
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-primary text-[10px] font-bold text-primary-foreground"
+        >
+          S
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">System</span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {card.count} thread{card.count === 1 ? '' : 's'}
+            {latest
+              ? ` · ${((ago) => (ago === 'now' ? 'active now' : `last active ${ago} ago`))(briefly(latest.activeAt, now))}`
+              : ''}
+          </span>
+        </span>
+        {card.needs > 0 ? (
+          <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
+            {card.needs} need{card.needs === 1 ? 's' : ''} you
+          </span>
+        ) : null}
+        {card.running > 0 ? (
+          <span className="flex shrink-0 items-center gap-1 text-[11px] text-success">
+            <Spinner /> {card.running}
+            <span className="sr-only"> running</span>
+          </span>
+        ) : null}
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+          ▴
+        </span>
+      </button>
+    </div>
+  );
+}
+
 function Rail({
   items,
   selection,
@@ -479,9 +569,21 @@ function Rail({
   openGroups,
   onGroup,
   all,
+  system,
 }: {
   /** The list as drawn: threads, and each thread's finished helpers folded into one row. */
   items: RailItem[];
+  /**
+   * Mycroft's own threads, drawn as the System section at the foot of the
+   * column: a panel with counts pinned to the bottom while closed, the list
+   * scrolling behind it; opened, a part of the list like any project.
+   */
+  system: {
+    items: RailItem[];
+    all: ListedThread[];
+    open: boolean;
+    onOpen: (open: boolean) => void;
+  };
   /** Show everything under this primary thread, or only what matters now. */
   onFold: (parent: number) => void;
   /** The headings shown in full. */
@@ -519,13 +621,14 @@ function Rail({
     }
     const box = row.getBoundingClientRect();
     resting.current = setTimeout(() => {
-      const index = all.findIndex((r) => r.thread.id === id);
-      const self = all[index];
+      const among = all.some((r) => r.thread.id === id) ? all : system.all;
+      const index = among.findIndex((r) => r.thread.id === id);
+      const self = among[index];
       if (!self) return;
       // Everything listed under it, to any depth.
       const under: ThreadCard[] = [];
-      for (let k = index + 1; k < all.length && (all[k]?.depth ?? 0) > self.depth; k++) {
-        const below = all[k];
+      for (let k = index + 1; k < among.length && (among[k]?.depth ?? 0) > self.depth; k++) {
+        const below = among[k];
         if (below) under.push(below.thread);
       }
       setLooked({ thread: self.thread, under, at: { top: box.top, left: box.right + 8 } });
@@ -558,39 +661,275 @@ function Rail({
             drop(to);
           },
         };
-  // The list as cards: one for each heading, with what is pressing inside it.
-  const cards: {
-    group: ListGroup;
-    label: string;
-    /** What the heading sits under, shown before it. */
-    within: string | null;
-    rows: RailItem[];
-    needs: number;
-    running: number;
-    /** Its threads, counting the ones folded away. */
-    count: number;
-  }[] = [];
-  for (const item of items) {
-    const { group, label } = item.kind === 'row' ? item.row : item;
-    let card = cards[cards.length - 1];
-    if (!card || card.group !== group) {
-      card = { group, label, within: null, rows: [], needs: 0, running: 0, count: 0 };
-      cards.push(card);
-    }
-    if (item.kind === 'row' && item.row.within) card.within = item.row.within;
-    card.rows.push(item);
-    // What a fold hides is counted by the fold; opened, its threads are rows
-    // and are counted as those.
-    if (item.kind === 'fold') card.count += item.of === 'threads' && item.open ? 0 : item.count;
-    else card.count += 1;
-    if (item.kind !== 'row') continue;
-    if (item.row.thread.state === 'needs_you') card.needs += 1;
-    if (item.row.thread.state === 'running') card.running += 1;
-  }
+  const cards = headingCards(items);
+  const systemCard = headingCards(system.items)[0] ?? null;
+  const drawCard = (card: HeadingCard, onClose?: () => void) => {
+    const groupOpen = openGroups.has(card.group);
+    return (
+      <section key={card.group} aria-label={card.label} className="mt-2 px-1.5">
+        <header className="flex items-center gap-2 px-1 py-1">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold',
+              // Mycroft's own heading is in Mycroft's own colour, the one its words are in.
+              card.label === SYSTEM ? 'bg-primary text-primary-foreground' : 'text-white',
+            )}
+            style={card.label === SYSTEM ? undefined : { backgroundColor: badgeColour(card.label) }}
+          >
+            {card.label.trim().charAt(0).toUpperCase()}
+          </span>
+          <h3 className="min-w-0 flex-1 truncate font-medium">
+            {card.within ? (
+              <span className="font-normal text-muted-foreground">{card.within} › </span>
+            ) : null}
+            {card.label}
+          </h3>
+          {card.needs > 0 ? (
+            <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
+              {card.needs} need{card.needs === 1 ? 's' : ''} you
+            </span>
+          ) : null}
+          {card.running > 0 ? (
+            <span className="flex shrink-0 items-center gap-1 text-[11px] text-success">
+              <Spinner /> {card.running}
+              <span className="sr-only"> running</span>
+            </span>
+          ) : null}
+          <span className="shrink-0 text-[11px] text-muted-foreground">{card.count}</span>
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Put System back at the foot of the column"
+              className="shrink-0 rounded px-1 text-[11px] text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+            >
+              minimise
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-expanded={groupOpen}
+            onClick={() => onGroup(card.group)}
+            title={
+              groupOpen
+                ? 'Show only what matters now under each thread here'
+                : 'Show every thread under this heading'
+            }
+            className="shrink-0 px-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <span aria-hidden="true">{groupOpen ? '▾' : '▸'}</span>
+            <span className="sr-only">{groupOpen ? 'Show less' : 'Show all'}</span>
+          </button>
+        </header>
+        <ul className="space-y-1.5">
+          {threadCards(card.rows).map((stack) => {
+            const head = stack[0];
+            const key =
+              head?.kind === 'row' ? `card-${head.row.thread.id}` : `card-fold-${head?.parent}`;
+            const headPicked = head?.kind === 'row' && selection.includes(head.row.thread.id);
+            return (
+              <li
+                key={key}
+                className={cn(
+                  'rounded-md border bg-background/60 p-0.5',
+                  headPicked ? 'border-primary/60' : 'border-border',
+                )}
+              >
+                <ul>
+                  {stack.map((item) => {
+                    if (item.kind === 'fold') {
+                      const what =
+                        item.of === 'threads'
+                          ? item.open
+                            ? 'show less'
+                            : `${item.count} more${item.running ? ` · ${item.running} working` : ''}`
+                          : `${item.count} finished helper${item.count === 1 ? '' : 's'}`;
+                      return (
+                        <li key={`fold-${item.parent}`}>
+                          <button
+                            type="button"
+                            aria-expanded={item.open}
+                            onClick={() => onFold(item.parent)}
+                            title={
+                              item.open
+                                ? 'Show only what matters now under this thread'
+                                : 'Show every thread under this one'
+                            }
+                            className="flex w-full items-center gap-1.5 rounded py-0.5 pr-2 text-left text-[11px] text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                            style={{ paddingLeft: railIndent(item.depth) }}
+                          >
+                            <span aria-hidden="true" className="text-border">
+                              └
+                            </span>
+                            <span aria-hidden="true">{item.open ? '▾' : '▸'}</span> {what}
+                          </button>
+                        </li>
+                      );
+                    }
+                    const { thread, depth, group } = item.row;
+                    const isPinned = thread.pinOrder != null;
+                    // A thread listed under another moves with it, so only the top of a tree is dragged.
+                    const movable = onArrange !== undefined && depth === 0;
+                    const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
+                    const picked = selection.includes(thread.id);
+                    const needs = thread.state === 'needs_you';
+                    const working = thread.state === 'running';
+                    const whose = whoseMark(thread);
+                    return (
+                      <li
+                        key={thread.id}
+                        className="group/row relative"
+                        onMouseEnter={(event) => look(thread.id, event.currentTarget)}
+                        onMouseLeave={() => look(null, null)}
+                        {...(depth === 0
+                          ? target(
+                              thread.id,
+                              isPinned ? { pin: true, before: thread.id } : { pin: false },
+                            )
+                          : {})}
+                      >
+                        {movable ? (
+                          <button
+                            type="button"
+                            title={
+                              isPinned ? 'Unpin (or type /unpin)' : 'Pin to the top (or type /pin)'
+                            }
+                            onClick={() =>
+                              onArrange(
+                                arrangePins(
+                                  pinned,
+                                  thread.id,
+                                  isPinned ? { pin: false } : { pin: true, before: null },
+                                ),
+                              )
+                            }
+                            className="absolute right-14 top-0.5 z-10 rounded bg-card px-1.5 text-[11px] text-muted-foreground opacity-0 hover:text-primary focus:opacity-100 group-hover/row:opacity-100"
+                          >
+                            {isPinned ? 'unpin' : 'pin'}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          draggable={movable}
+                          onDragStart={(event) => {
+                            event.dataTransfer.effectAllowed = 'move';
+                            event.dataTransfer.setData('text/plain', String(thread.id));
+                            setDragged(thread.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragged(null);
+                            setOver(null);
+                          }}
+                          aria-current={picked}
+                          onClick={(event) => onPick(thread.id, event.metaKey || event.ctrlKey)}
+                          className={cn(
+                            'flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left hover:bg-accent/50',
+                            picked ? 'bg-accent' : needs ? 'bg-warning/10' : '',
+                            over === thread.id && dragged !== thread.id
+                              ? 'border-t border-t-primary'
+                              : '',
+                          )}
+                          style={{ paddingLeft: railIndent(depth) }}
+                        >
+                          {depth > 0 ? (
+                            <span aria-hidden="true" className="shrink-0 text-border">
+                              └
+                            </span>
+                          ) : null}
+                          {mark ? (
+                            <span className={cn('shrink-0', mark.tone)} title={mark.says}>
+                              <span aria-hidden="true">{mark.shape}</span>
+                              <span className="sr-only">{mark.says}</span>
+                            </span>
+                          ) : null}
+                          {whose ? (
+                            <span className={cn('shrink-0', whose.tone)} title={whose.says}>
+                              <span aria-hidden="true">{whose.shape}</span>
+                              <span className="sr-only">{whose.says}</span>
+                            </span>
+                          ) : null}
+                          <PurposeMark
+                            purpose={thread.purpose}
+                            word={false}
+                            className="shrink-0 text-[11px]"
+                          />
+                          {isPinned && group !== 'pinned' ? (
+                            <span
+                              className="shrink-0 text-primary"
+                              title="Pinned: it keeps its project at the top"
+                            >
+                              <span aria-hidden="true">⊤</span>
+                              <span className="sr-only">pinned</span>
+                            </span>
+                          ) : null}
+                          <span
+                            className={cn(
+                              'min-w-0 flex-1 truncate',
+                              depth === 0 ? 'font-medium' : '',
+                              thread.state === 'done' ? 'text-muted-foreground' : '',
+                            )}
+                          >
+                            {thread.title}
+                          </span>
+                          {thread.queued > 0 ? (
+                            <span className="shrink-0 text-[11px] text-muted-foreground">
+                              {thread.queued} queued
+                            </span>
+                          ) : null}
+                          {needs ? (
+                            <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
+                              Needs you
+                            </span>
+                          ) : (
+                            <span
+                              className="shrink-0 text-[11px] text-muted-foreground"
+                              title="Since it was last active"
+                            >
+                              {briefly(thread.activeAt, now)}
+                            </span>
+                          )}
+                          {finished.has(thread.id) ? (
+                            <span
+                              className="shrink-0 text-success"
+                              title="Its work stopped while you were elsewhere"
+                            >
+                              <span aria-hidden="true">✓</span>
+                              <span className="sr-only">finished, not yet looked at</span>
+                            </span>
+                          ) : working ? (
+                            <span
+                              className="shrink-0 text-success"
+                              title={STATE_LABEL[thread.state]}
+                            >
+                              <Spinner />
+                              <span className="sr-only">{STATE_LABEL[thread.state]}</span>
+                            </span>
+                          ) : needs ? null : (
+                            <span
+                              className={cn('shrink-0', GLYPH[thread.state].tone)}
+                              title={STATE_LABEL[thread.state]}
+                            >
+                              <span aria-hidden="true">{GLYPH[thread.state].shape}</span>
+                              <span className="sr-only">{STATE_LABEL[thread.state]}</span>
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  };
   return (
     <nav
       aria-label="Threads"
-      className="hidden w-80 shrink-0 overflow-y-auto overscroll-contain border-r bg-card pb-2 md:block"
+      className="hidden w-80 shrink-0 flex-col overflow-y-auto overscroll-contain border-r bg-card md:flex"
     >
       {threads.length === 0 ? (
         <p className="p-3 text-xs text-muted-foreground">
@@ -608,273 +947,24 @@ function Rail({
           Drop here to pin it, or on a pinned thread to put it before that one.
         </p>
       ) : null}
-      {cards.map((card) => {
-        const groupOpen = openGroups.has(card.group);
-        return (
-          <section key={card.group} aria-label={card.label} className="mt-2 px-1.5">
-            <header className="flex items-center gap-2 px-1 py-1">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold',
-                  // Mycroft's own heading is in Mycroft's own colour, the one its words are in.
-                  card.label === MYCROFT_OWN ? 'bg-primary text-primary-foreground' : 'text-white',
-                )}
-                style={
-                  card.label === MYCROFT_OWN
-                    ? undefined
-                    : { backgroundColor: badgeColour(card.label) }
-                }
-              >
-                {card.label.trim().charAt(0).toUpperCase()}
-              </span>
-              <h3 className="min-w-0 flex-1 truncate font-medium">
-                {card.within ? (
-                  <span className="font-normal text-muted-foreground">{card.within} › </span>
-                ) : null}
-                {card.label}
-              </h3>
-              {card.needs > 0 ? (
-                <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
-                  {card.needs} need{card.needs === 1 ? 's' : ''} you
-                </span>
-              ) : null}
-              {card.running > 0 ? (
-                <span className="flex shrink-0 items-center gap-1 text-[11px] text-success">
-                  <Spinner /> {card.running}
-                  <span className="sr-only"> running</span>
-                </span>
-              ) : null}
-              <span className="shrink-0 text-[11px] text-muted-foreground">{card.count}</span>
-              <button
-                type="button"
-                aria-expanded={groupOpen}
-                onClick={() => onGroup(card.group)}
-                title={
-                  groupOpen
-                    ? 'Show only what matters now under each thread here'
-                    : 'Show every thread under this heading'
-                }
-                className="shrink-0 px-0.5 text-muted-foreground hover:text-foreground"
-              >
-                <span aria-hidden="true">{groupOpen ? '▾' : '▸'}</span>
-                <span className="sr-only">{groupOpen ? 'Show less' : 'Show all'}</span>
-              </button>
-            </header>
-            <ul className="space-y-1.5">
-              {threadCards(card.rows).map((stack) => {
-                const head = stack[0];
-                const key =
-                  head?.kind === 'row' ? `card-${head.row.thread.id}` : `card-fold-${head?.parent}`;
-                const headPicked = head?.kind === 'row' && selection.includes(head.row.thread.id);
-                return (
-                  <li
-                    key={key}
-                    className={cn(
-                      'rounded-md border bg-background/60 p-0.5',
-                      headPicked ? 'border-primary/60' : 'border-border',
-                    )}
-                  >
-                    <ul>
-                      {stack.map((item) => {
-                        if (item.kind === 'fold') {
-                          const what =
-                            item.of === 'threads'
-                              ? item.open
-                                ? 'show less'
-                                : `${item.count} more${item.running ? ` · ${item.running} working` : ''}`
-                              : `${item.count} finished helper${item.count === 1 ? '' : 's'}`;
-                          return (
-                            <li key={`fold-${item.parent}`}>
-                              <button
-                                type="button"
-                                aria-expanded={item.open}
-                                onClick={() => onFold(item.parent)}
-                                title={
-                                  item.open
-                                    ? 'Show only what matters now under this thread'
-                                    : 'Show every thread under this one'
-                                }
-                                className="flex w-full items-center gap-1.5 rounded py-0.5 pr-2 text-left text-[11px] text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                                style={{ paddingLeft: railIndent(item.depth) }}
-                              >
-                                <span aria-hidden="true" className="text-border">
-                                  └
-                                </span>
-                                <span aria-hidden="true">{item.open ? '▾' : '▸'}</span> {what}
-                              </button>
-                            </li>
-                          );
-                        }
-                        const { thread, depth, group } = item.row;
-                        const isPinned = thread.pinOrder != null;
-                        // A thread listed under another moves with it, so only the top of a tree is dragged.
-                        const movable = onArrange !== undefined && depth === 0;
-                        const mark =
-                          depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
-                        const picked = selection.includes(thread.id);
-                        const needs = thread.state === 'needs_you';
-                        const working = thread.state === 'running';
-                        const whose = whoseMark(thread);
-                        return (
-                          <li
-                            key={thread.id}
-                            className="group/row relative"
-                            onMouseEnter={(event) => look(thread.id, event.currentTarget)}
-                            onMouseLeave={() => look(null, null)}
-                            {...(depth === 0
-                              ? target(
-                                  thread.id,
-                                  isPinned ? { pin: true, before: thread.id } : { pin: false },
-                                )
-                              : {})}
-                          >
-                            {movable ? (
-                              <button
-                                type="button"
-                                title={
-                                  isPinned
-                                    ? 'Unpin (or type /unpin)'
-                                    : 'Pin to the top (or type /pin)'
-                                }
-                                onClick={() =>
-                                  onArrange(
-                                    arrangePins(
-                                      pinned,
-                                      thread.id,
-                                      isPinned ? { pin: false } : { pin: true, before: null },
-                                    ),
-                                  )
-                                }
-                                className="absolute right-14 top-0.5 z-10 rounded bg-card px-1.5 text-[11px] text-muted-foreground opacity-0 hover:text-primary focus:opacity-100 group-hover/row:opacity-100"
-                              >
-                                {isPinned ? 'unpin' : 'pin'}
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              draggable={movable}
-                              onDragStart={(event) => {
-                                event.dataTransfer.effectAllowed = 'move';
-                                event.dataTransfer.setData('text/plain', String(thread.id));
-                                setDragged(thread.id);
-                              }}
-                              onDragEnd={() => {
-                                setDragged(null);
-                                setOver(null);
-                              }}
-                              aria-current={picked}
-                              onClick={(event) => onPick(thread.id, event.metaKey || event.ctrlKey)}
-                              className={cn(
-                                'flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left hover:bg-accent/50',
-                                picked ? 'bg-accent' : needs ? 'bg-warning/10' : '',
-                                over === thread.id && dragged !== thread.id
-                                  ? 'border-t border-t-primary'
-                                  : '',
-                              )}
-                              style={{ paddingLeft: railIndent(depth) }}
-                            >
-                              {depth > 0 ? (
-                                <span aria-hidden="true" className="shrink-0 text-border">
-                                  └
-                                </span>
-                              ) : null}
-                              {mark ? (
-                                <span className={cn('shrink-0', mark.tone)} title={mark.says}>
-                                  <span aria-hidden="true">{mark.shape}</span>
-                                  <span className="sr-only">{mark.says}</span>
-                                </span>
-                              ) : null}
-                              {whose ? (
-                                <span className={cn('shrink-0', whose.tone)} title={whose.says}>
-                                  <span aria-hidden="true">{whose.shape}</span>
-                                  <span className="sr-only">{whose.says}</span>
-                                </span>
-                              ) : null}
-                              <PurposeMark
-                                purpose={thread.purpose}
-                                word={false}
-                                className="shrink-0 text-[11px]"
-                              />
-                              {isPinned && group !== 'pinned' ? (
-                                <span
-                                  className="shrink-0 text-primary"
-                                  title="Pinned: it keeps its project at the top"
-                                >
-                                  <span aria-hidden="true">⊤</span>
-                                  <span className="sr-only">pinned</span>
-                                </span>
-                              ) : null}
-                              <span
-                                className={cn(
-                                  'min-w-0 flex-1 truncate',
-                                  depth === 0 ? 'font-medium' : '',
-                                  thread.state === 'done' ? 'text-muted-foreground' : '',
-                                )}
-                              >
-                                {thread.title}
-                              </span>
-                              {thread.queued > 0 ? (
-                                <span className="shrink-0 text-[11px] text-muted-foreground">
-                                  {thread.queued} queued
-                                </span>
-                              ) : null}
-                              {needs ? (
-                                <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
-                                  Needs you
-                                </span>
-                              ) : (
-                                <span
-                                  className="shrink-0 text-[11px] text-muted-foreground"
-                                  title="Since it was last active"
-                                >
-                                  {briefly(thread.activeAt, now)}
-                                </span>
-                              )}
-                              {finished.has(thread.id) ? (
-                                <span
-                                  className="shrink-0 text-success"
-                                  title="Its work stopped while you were elsewhere"
-                                >
-                                  <span aria-hidden="true">✓</span>
-                                  <span className="sr-only">finished, not yet looked at</span>
-                                </span>
-                              ) : working ? (
-                                <span
-                                  className="shrink-0 text-success"
-                                  title={STATE_LABEL[thread.state]}
-                                >
-                                  <Spinner />
-                                  <span className="sr-only">{STATE_LABEL[thread.state]}</span>
-                                </span>
-                              ) : needs ? null : (
-                                <span
-                                  className={cn('shrink-0', GLYPH[thread.state].tone)}
-                                  title={STATE_LABEL[thread.state]}
-                                >
-                                  <span aria-hidden="true">{GLYPH[thread.state].shape}</span>
-                                  <span className="sr-only">{STATE_LABEL[thread.state]}</span>
-                                </span>
-                              )}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
+      {cards.map((card) => drawCard(card))}
       {looked ? (
         <RowPanel thread={looked.thread} under={looked.under} at={looked.at} now={now} />
       ) : null}
       <p className="px-3 py-2 text-[10px] leading-4 text-muted-foreground">
-        <span className="text-primary">◆</span> Mycroft's own ·{' '}
-        <span className="text-primary">▪</span> started by an agent · no mark: yours
+        <span className="text-primary">◆</span> System · <span className="text-primary">▪</span>{' '}
+        started by an agent · no mark: yours
       </p>
+      {systemCard ? (
+        system.open ? (
+          // Opened out: part of the list, scrolling with it, set apart by its rule and shade.
+          <div className="mt-auto border-t-2 border-primary/30 bg-muted/40 pb-2">
+            {drawCard(systemCard, () => system.onOpen(false))}
+          </div>
+        ) : (
+          <SystemPanel card={systemCard} now={now} onOpen={() => system.onOpen(true)} />
+        )
+      ) : null}
     </nav>
   );
 }
@@ -917,6 +1007,23 @@ function writeGeneralView(view: GeneralView): void {
     localStorage.setItem(GENERAL_VIEW_KEY, view);
   } catch {
     // The choice then lasts only until the page is reloaded.
+  }
+}
+
+// Whether the System section is opened out into the list; kept in this browser.
+const SYSTEM_OPEN_KEY = 'mycroft.console.systemOpen';
+function readSystemOpen(): boolean {
+  try {
+    return localStorage.getItem(SYSTEM_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeSystemOpen(open: boolean): void {
+  try {
+    localStorage.setItem(SYSTEM_OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // It still holds for this visit.
   }
 }
 
@@ -1444,9 +1551,12 @@ function Pane({
   endedAt,
   background,
   onBackground,
+  showOwn,
 }: {
   /** When this thread's work last stopped, if it has since this page was opened. */
   endedAt?: Date | undefined;
+  /** Whether what Mycroft did in the background is shown among the lines; the System switch. */
+  showOwn: boolean;
   threadId: number | null;
   now: Date;
   threads: ThreadCard[];
@@ -1549,14 +1659,24 @@ function Pane({
   const thread = body?.thread ?? null;
   // The general line can show the map of all the work in place of what was said.
   const [view, setView] = useState<GeneralView>(readGeneralView);
-  const lines = useMemo(() => {
-    const items = body?.items ?? [];
-    return drawn(
-      background === 'hidden' ? items.filter((item) => item.voice !== 'background') : items,
-      seenAt,
-    );
-  }, [body, background, seenAt]);
-  const quiet = (body?.items ?? []).filter((item) => item.voice === 'background').length;
+  // With Mycroft's threads switched off, what it did in the background is left
+  // out; what it says to the operator or puts on record still shows.
+  const items = useMemo(
+    () =>
+      (body?.items ?? []).filter(
+        (item) => showOwn || item.kind !== 'mycroft' || item.voice !== 'background',
+      ),
+    [body, showOwn],
+  );
+  const lines = useMemo(
+    () =>
+      drawn(
+        background === 'hidden' ? items.filter((item) => item.voice !== 'background') : items,
+        seenAt,
+      ),
+    [items, background, seenAt],
+  );
+  const quiet = items.filter((item) => item.voice === 'background').length;
   const pictures = useMemo(
     () => ({
       show: !(thread?.parent_id != null && thread.relation === 'blocking'),
@@ -2312,23 +2432,43 @@ export function ThreadConsole() {
     ? (needItems.find((item) => item.key === pick) ?? needItems[0] ?? null)
     : null;
   const target = needsView ? (picked?.thread_id ?? null) : targetOf(selection);
-  // Mycroft's own threads are listed only when asked for.
+  // Mycroft's own threads always have the System section at the foot of the
+  // list. The switch says whether they are also listed among the operator's
+  // (grouped by state or machine; by project, System is their only heading)
+  // and whether what Mycroft did in the background shows in a thread's lines.
   const operator = useOperatorSettings();
   const showOwn = operator.settings.showMycroftThreads;
   const grouping = operator.settings.threadGrouping;
+  const everyThread = useMemo(
+    () => (overview.data?.status === 200 ? (overview.data.body.threads as ThreadCard[]) : []),
+    [overview.data],
+  );
   const listed = useMemo(
     () =>
-      overview.data?.status === 200
-        ? listThreads(
-            (overview.data.body.threads as ThreadCard[]).filter(
-              (t) => showOwn || t.owner !== 'mycroft',
-            ),
-            grouping,
-          )
-        : [],
-    [overview.data, showOwn, grouping],
+      listThreads(
+        everyThread.filter((t) => t.owner !== 'mycroft' || (showOwn && grouping !== 'project')),
+        grouping,
+      ),
+    [everyThread, showOwn, grouping],
   );
-  const threads = useMemo(() => listed.map((row) => row.thread), [listed]);
+  const systemListed = useMemo(
+    () =>
+      listThreads(
+        everyThread.filter((t) => t.owner === 'mycroft'),
+        'project',
+      ),
+    [everyThread],
+  );
+  const threads = useMemo(() => {
+    const byId = new Map<number, ThreadCard>();
+    for (const row of [...listed, ...systemListed]) byId.set(row.thread.id, row.thread);
+    return [...byId.values()];
+  }, [listed, systemListed]);
+  const [systemOpen, setSystemOpen] = useState(readSystemOpen);
+  const onSystemOpen = (open: boolean) => {
+    setSystemOpen(open);
+    writeSystemOpen(open);
+  };
   // The primary threads shown with everything under them; the rest show only what matters now.
   const [openFolds, setOpenFolds] = useState<ReadonlySet<number>>(new Set());
   // The headings shown in full.
@@ -2336,6 +2476,10 @@ export function ThreadConsole() {
   const rail = useMemo(
     () => stepRail(listed, openFolds, selection, openGroups),
     [listed, openFolds, selection, openGroups],
+  );
+  const systemRail = useMemo(
+    () => stepRail(systemListed, openFolds, selection, openGroups),
+    [systemListed, openFolds, selection, openGroups],
   );
   const focused = threads.find((t) => t.id === target) ?? null;
 
@@ -2583,7 +2727,9 @@ export function ThreadConsole() {
       event.preventDefault();
       const next = step(
         // Only what is listed: a folded helper is not a step.
-        rail.flatMap((item) => (item.kind === 'row' ? [item.row.thread.id] : [])),
+        [...rail, ...(systemOpen ? systemRail : [])].flatMap((item) =>
+          item.kind === 'row' ? [item.row.thread.id] : [],
+        ),
         selection[selection.length - 1] ?? null,
         event.key === 'ArrowDown' ? 1 : -1,
       );
@@ -2855,6 +3001,12 @@ export function ThreadConsole() {
             : {})}
           items={rail}
           all={listed}
+          system={{
+            items: systemRail,
+            all: systemListed,
+            open: systemOpen,
+            onOpen: onSystemOpen,
+          }}
           openGroups={openGroups}
           onGroup={(group) =>
             setOpenGroups((was) => {
@@ -2909,6 +3061,7 @@ export function ThreadConsole() {
               attend={0}
               background={background}
               onBackground={onBackground}
+              showOwn={showOwn}
             />
           ) : (
             selection.map((id) => (
@@ -2928,6 +3081,7 @@ export function ThreadConsole() {
                 }
                 background={background}
                 onBackground={onBackground}
+                showOwn={showOwn}
               />
             ))
           )}

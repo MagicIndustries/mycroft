@@ -101,8 +101,12 @@ export interface ListedThread {
 
 export const NO_PROJECT = 'No project yet';
 export const NOT_STARTED = 'Not started';
-/** The heading Mycroft's own threads are listed under when the list is by project. */
-export const MYCROFT_OWN = "Mycroft's own";
+/**
+ * The heading Mycroft's own threads are listed under: its standing threads,
+ * which belong to no project of the operator's. The console keeps them in a
+ * section of their own at the foot of the list (the operator's ask, 2026-12-23).
+ */
+export const SYSTEM = 'System';
 
 /** What a thread is filed under: its initiative or area, failing that its repo project. */
 export const filedUnder = (thread: ThreadCard): string =>
@@ -179,14 +183,14 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
   // By project, Mycroft's own threads are a group of their own: they belong to
   // no project of the operator's.
   const nameOf = (t: ThreadCard) =>
-    by === 'project' ? (t.owner === 'mycroft' ? MYCROFT_OWN : filedUnder(t)) : runsAt(t);
+    by === 'project' ? (t.owner === 'mycroft' ? SYSTEM : filedUnder(t)) : runsAt(t);
   // Roots are already in order of how pressing they are, so the first root of
   // each group sets where the group comes. By project, the threads with no
-  // project come after every project, and Mycroft's own after those.
+  // project come after every project, and System after those.
   const groups = new Map<string, typeof rest>();
   for (const root of rest)
     groups.set(nameOf(root.t), [...(groups.get(nameOf(root.t)) ?? []), root]);
-  const after = (name: string) => (name === MYCROFT_OWN ? 2 : name === NO_PROJECT ? 1 : 0);
+  const after = (name: string) => (name === SYSTEM ? 2 : name === NO_PROJECT ? 1 : 0);
   // A project with a pinned thread comes before every project without one, in
   // the order of the pins: pinning a thread is how a project is kept at the top.
   const pin = (members: typeof rest) =>

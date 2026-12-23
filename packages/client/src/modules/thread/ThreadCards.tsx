@@ -414,7 +414,7 @@ export function ThreadCardView({
           </Link>
           <PurposeMark purpose={node.purpose} className="text-[11px]" />
           <span className={cn('shrink-0 text-[11px]', own ? 'text-primary' : tone.text)}>
-            {own ? "Mycroft's own" : tone.label}
+            {own ? 'System' : tone.label}
           </span>
         </header>
         {own ? (
