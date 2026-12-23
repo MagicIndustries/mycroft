@@ -469,7 +469,7 @@ async function launch(
       ...(rule ? [rule] : []),
       ...(across.length > 1
         ? [
-            `This ask touches more than one repo: ${across.join(', ')}. Do not make the changes in this thread. Work out what each repo's part is and what they must agree on (a contract, a field name, an order of work), then call propose_split once per repo, as blocking work, with an ask that stands on its own and names the repo. Each becomes a thread that brings in that repo and does its part; its result is sent back here. When they have reported, check the parts fit together and report the whole with report_result.`,
+            `This ask touches more than one repo: ${across.join(', ')}. Do not make the changes in this thread. Work out what each repo's part is and what they must agree on (a contract, a field name, an order of work), then lay the work out with propose_plan: one step per repo, each with an ask that stands on its own and names the repo, and depends_on where one part needs another's result (for example the app's step after the contract's). Each step becomes a thread that brings in that repo and does its part; Mycroft starts each when what it depends on is done and hands it those results. You are woken when every step is finished: then check the parts fit together and report the whole with report_result.`,
           ]
         : []),
       '',
@@ -824,14 +824,37 @@ async function resultOf(threadId: number): Promise<string | null> {
   return null;
 }
 
+// Told whenever a thread closes, with what it last reported, after the
+// waiting thread has been sent that report. A thread that one of
+// `resultClaims` claims has its waiting thread's session dealt with by that
+// claimant, so the report alone never wakes it (a plan step:
+// threads/plans.service.ts).
+type ClosedHandler = (closed: ThreadRow, result: string | null, actor: Actor) => Promise<void>;
+const closedHandlers: ClosedHandler[] = [];
+const resultClaims: ((closed: ThreadRow) => Promise<boolean>)[] = [];
+export function onThreadClosed(
+  handler: ClosedHandler,
+  claimsResult?: (closed: ThreadRow) => Promise<boolean>,
+): void {
+  closedHandlers.push(handler);
+  if (claimsResult) resultClaims.push(claimsResult);
+}
+
+/** Close a thread for a reason given in `by` (a plan cancelling a step), as closing it any other way does. */
+export async function closeThreadBy(target: ThreadRow, actor: Actor, by: string): Promise<void> {
+  if (target.closedAt === null) await closeThread(target, actor, by);
+}
+
 /** Close a thread, and send the thread that waits on it how it ended. */
 async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise<void> {
   await threadService.update(target.id, { closedAt: new Date() }, actor);
   await touch(target.id, actor);
   // Nothing more will be asked of its sessions; a later /reopen wakes them.
   void bridgeService.restThread(target.id).catch(() => undefined);
+  const result = await resultOf(target.id);
+  let handled = false;
+  for (const claims of resultClaims) if (await claims(target).catch(() => false)) handled = true;
   if (target.parent_id !== null && target.relation === 'blocking') {
-    const result = await resultOf(target.id);
     // The result is shown to the operator in the waiting thread whether or not
     // its session is woken (the history draws it as a report). The session is
     // woken for it only when it said, splitting the work out, that it would
@@ -841,8 +864,8 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
     // re-read its whole conversation only for it to pass the report on
     // (thread 168, 2026-12-20: nine reports, about 4.5 million tokens).
     const waiting = await threadService.findById(target.parent_id);
-    const wake = target.resultWakes || waiting?.splitBy === 'session';
-    void tellThread(
+    const wake = !handled && (target.resultWakes || waiting?.splitBy === 'session');
+    await tellThread(
       target.parent_id,
       [
         `Mycroft: the thread "${target.title}", which split out of this one and which this one waited on, has been closed by ${by}.`,
@@ -853,6 +876,7 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
     ).catch(() => undefined);
     await touch(target.parent_id, actor);
   }
+  for (const told of closedHandlers) await told(target, result, actor).catch(() => undefined);
 }
 
 // A thread that a session proposed is finished when its session has reported

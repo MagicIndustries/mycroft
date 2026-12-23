@@ -22,6 +22,8 @@ import { organisationContract } from '@app/shared/organisation/organisation.cont
 import { ownCallContract } from '@app/shared/ownCall/ownCall.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
 import { partProposalContract } from '@app/shared/partProposal/partProposal.contract.js';
+import { planContract } from '@app/shared/plan/plan.contract.js';
+import { planStepContract } from '@app/shared/planStep/planStep.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { projectRepoContract } from '@app/shared/projectRepo/projectRepo.contract.js';
@@ -71,6 +73,8 @@ export const modulesContract = {
   ownCalls: ownCallContract,
   parkedItems: parkedItemContract,
   partProposals: partProposalContract,
+  plans: planContract,
+  planSteps: planStepContract,
   projects: projectContract,
   projectFolders: projectFolderContract,
   projectRepos: projectRepoContract,

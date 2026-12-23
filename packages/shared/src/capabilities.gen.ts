@@ -26,6 +26,8 @@ import { organisationCapabilities } from './organisation/organisation.capabiliti
 import { ownCallCapabilities } from './ownCall/ownCall.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
+import { planCapabilities } from './plan/plan.capabilities.js';
+import { planStepCapabilities } from './planStep/planStep.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { projectRepoCapabilities } from './projectRepo/projectRepo.capabilities.js';
@@ -83,6 +85,8 @@ export const capabilityGroups = [
   ownCallCapabilities.$group,
   parkedItemCapabilities.$group,
   partProposalCapabilities.$group,
+  planCapabilities.$group,
+  planStepCapabilities.$group,
   projectCapabilities.$group,
   projectFolderCapabilities.$group,
   projectRepoCapabilities.$group,

@@ -27,6 +27,8 @@ import { organisationRouter } from './routers/organisation.router.js';
 import { ownCallRouter } from './routers/ownCall.router.js';
 import { parkedItemRouter } from './routers/parkedItem.router.js';
 import { partProposalRouter } from './routers/partProposal.router.js';
+import { planRouter } from './routers/plan.router.js';
+import { planStepRouter } from './routers/planStep.router.js';
 import { projectRouter } from './routers/project.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
 import { projectRepoRouter } from './routers/projectRepo.router.js';
@@ -85,6 +87,8 @@ export const routers = [
   ownCallRouter,
   parkedItemRouter,
   partProposalRouter,
+  planRouter,
+  planStepRouter,
   projectRouter,
   projectFolderRouter,
   projectRepoRouter,

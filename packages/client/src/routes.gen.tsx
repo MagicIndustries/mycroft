@@ -22,6 +22,8 @@ import { organisationRoutes } from './modules/organisation/organisation.routes.j
 import { ownCallRoutes } from './modules/ownCall/ownCall.routes.js';
 import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { partProposalRoutes } from './modules/partProposal/partProposal.routes.js';
+import { planRoutes } from './modules/plan/plan.routes.js';
+import { planStepRoutes } from './modules/planStep/planStep.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { projectRepoRoutes } from './modules/projectRepo/projectRepo.routes.js';
@@ -71,6 +73,8 @@ export const moduleRoutes = [
   ...ownCallRoutes,
   ...parkedItemRoutes,
   ...partProposalRoutes,
+  ...planRoutes,
+  ...planStepRoutes,
   ...projectRoutes,
   ...projectFolderRoutes,
   ...projectRepoRoutes,
