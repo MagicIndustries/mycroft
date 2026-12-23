@@ -6,6 +6,7 @@ import type {
 } from '@app/shared/agentSession/agentSession.schemas.js';
 import { agentSessionRepository as repo } from './agentSession.repository.js';
 import { agentSessionServiceBase as base } from './agentSession.service.base.js';
+import { followReplacement } from './followReplacement.js';
 
 // Owned forever — hodor never touches this file. Domain-specific work lives
 // here; override base methods by redefining them (base.method() delegates).
@@ -109,13 +110,18 @@ export const agentSessionService = {
     );
   },
 
-  /** Resolve what a sender typed — an external id, an id prefix, or a title — to a live session. */
+  /**
+   * Resolve what a sender typed — an external id, an id prefix, or a title — to a live session.
+   * A name that belonged to a session since replaced by a fresh one reaches the replacement.
+   */
   async resolveLive(ref: string) {
     const live = await repo.findLive();
-    return (
+    const found =
       live.find((s) => s.externalId === ref) ??
       live.find((s) => s.title === ref) ??
-      live.find((s) => ref.length >= 8 && s.externalId.startsWith(ref))
-    );
+      live.find((s) => ref.length >= 8 && s.externalId.startsWith(ref));
+    if (found) return found;
+    const ended = await repo.findEndedByRef(ref);
+    return ended ? followReplacement(ended, (id) => repo.findReplacing(id)) : undefined;
   },
 };
