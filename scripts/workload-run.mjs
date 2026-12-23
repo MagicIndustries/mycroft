@@ -114,7 +114,10 @@ const land = (key, what) =>
   [
     `${what}`,
     `This is practice work in a practice repo. Keep it short and do exactly this:`,
-    `1. If ./repo does not exist in your folder, run: git clone ${origin} repo`,
+    // Mycroft's standing rule is to get repos with bring_repo, which cannot
+    // supply a throwaway repo; the six-lane run failed on a session that kept
+    // to that rule (2026-12-20). So the exception is said outright.
+    `1. If ./repo does not exist in your folder, run: git clone ${origin} repo (this practice repo is not one Mycroft's bring_repo can supply, so cloning it yourself is allowed here)`,
     `2. In ./repo make a branch named work/${key}, write the file ${key}.md with one sentence about the task above, and add ONE line "${key}" at the END of journal.txt. Commit both.`,
     `3. Land it: git fetch origin, merge origin/main into your branch, and if journal.txt conflicts keep every line from both sides. Then git push origin HEAD:main. If the push is refused because main moved, fetch, merge and push again.`,
     `4. Call the mycroft report_result tool with a summary saying that work/${key} landed on main, and whether you met a conflict or a refused push.`,

@@ -21,6 +21,12 @@ import { nodeService } from './node.service.js';
 // PLACEHOLDER, not measured: how often the question is asked again. It has to
 // be shorter than the machine's own idle timer, which on ursa is one minute.
 const CHECK_MS = 20_000;
+// The question is also asked the moment a session starts working. On
+// 2026-12-21 a session started during a 45-second dark wake, and the machine
+// took a maintenance sleep 38 seconds later, before the next check: its tool
+// call waited 16 minutes. Claude Code's own hold (caffeinate -i) does not stop
+// a maintenance sleep; this one (-s, on mains power) does.
+let registered = false;
 
 let timer: NodeJS.Timeout | null = null;
 let holding: ChildProcess | null = null;
@@ -75,6 +81,12 @@ export const keepAwake = defineConsumer({
       }
     };
     timer = setInterval(() => void look(), CHECK_MS);
+    if (!registered) {
+      registered = true;
+      agentSessionService.onStartedWorking(() => {
+        if (timer) void look();
+      });
+    }
     signal.addEventListener('abort', () => {
       if (timer) clearInterval(timer);
       release();

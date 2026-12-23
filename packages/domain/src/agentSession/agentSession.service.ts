@@ -17,6 +17,9 @@ const stoppedHandlers: ((threadId: number | null) => void)[] = [];
 // Told whenever a session ends. A session that stops working is not yet
 // ended, and still counts against a thread's sessions until it is.
 const endedHandlers: ((threadId: number | null) => void)[] = [];
+// Told whenever a session starts working: what must be in place while work
+// goes on (the machine held awake) is put there at once, not on a timer.
+const startedHandlers: ((threadId: number | null) => void)[] = [];
 
 export const agentSessionService = {
   ...base,
@@ -30,6 +33,7 @@ export const agentSessionService = {
   async create(data: AgentSessionCreate, actor: Actor) {
     const row = await base.create(data, actor);
     await events.emit('agentSession.changed', { id: row.id });
+    if (row.state === 'working') for (const told of startedHandlers) told(row.thread_id);
     return row;
   },
   // A change of state or of need is stamped with when it happened, so a card
@@ -37,11 +41,13 @@ export const agentSessionService = {
   async update(id: number, patch: AgentSessionUpdate, actor: Actor) {
     const stamped = { ...patch };
     let stopped = false;
+    let started = false;
     let ended = false;
     if (patch.state !== undefined || patch.needs !== undefined) {
       const current = await repo.findById(id);
       stopped =
         current?.state === 'working' && patch.state !== undefined && patch.state !== 'working';
+      started = patch.state === 'working' && current?.state !== 'working';
       ended = !!current && current.state !== 'ended' && patch.state === 'ended';
       if (patch.state !== undefined && current?.state !== patch.state)
         stamped.stateSince = new Date();
@@ -50,6 +56,7 @@ export const agentSessionService = {
     }
     const row = await base.update(id, stamped, actor);
     await events.emit('agentSession.changed', { id });
+    if (started) for (const told of startedHandlers) told(row?.thread_id ?? null);
     if (stopped) for (const told of stoppedHandlers) told(row?.thread_id ?? null);
     if (ended) for (const told of endedHandlers) told(row?.thread_id ?? null);
     return row;
@@ -58,6 +65,11 @@ export const agentSessionService = {
   /** Be told each time a session stops working. */
   onStoppedWorking(told: (threadId: number | null) => void): void {
     stoppedHandlers.push(told);
+  },
+
+  /** Be told each time a session starts working. */
+  onStartedWorking(told: (threadId: number | null) => void): void {
+    startedHandlers.push(told);
   },
 
   /** Be told each time a session ends. */
