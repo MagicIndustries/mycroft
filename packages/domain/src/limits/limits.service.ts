@@ -11,12 +11,21 @@ import { nodeService } from '../node/node.service.js';
 import { recommendNodeLimits } from '../node/recommend.js';
 import { settingService } from '../setting/setting.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
-import { type InForce, inForce, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
+import {
+  type InForce,
+  inForce,
+  liveInTree,
+  splitHeld,
+  STARTING_LIMITS,
+  startHeld,
+} from './limits.js';
 
 // The facts the limits are checked against, read from the records.
 
 /** The thread the operator started that this one came from, and every thread split out of it. */
-async function treeOf(thread: ThreadRow): Promise<{ ids: number[]; depth: number }> {
+async function treeOf(
+  thread: ThreadRow,
+): Promise<{ ids: number[]; threads: ThreadRow[]; depth: number }> {
   let root = thread;
   // How many threads from this one upward were split out by a session.
   let depth = 0;
@@ -32,14 +41,23 @@ async function treeOf(thread: ThreadRow): Promise<{ ids: number[]; depth: number
     root = parent;
   }
   const ids = [root.id];
+  const threads = [root];
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i];
     if (id === undefined) break;
     for (const child of await threadService.findChildren(id))
-      if (!ids.includes(child.id)) ids.push(child.id);
+      if (!ids.includes(child.id)) {
+        ids.push(child.id);
+        threads.push(child);
+      }
   }
-  return { ids, depth };
+  return { ids, threads, depth };
 }
+
+// One split decision at a time per thread tree: the check and the start it
+// allows run together, so two splits asked for at once cannot both pass on
+// the same count.
+const treeTurns = new Map<number, Promise<unknown>>();
 
 let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
@@ -148,19 +166,35 @@ export const limitsService = {
 
   /**
    * Why a session's split out of this thread goes to the operator and does not
-   * start by itself; null when it may. `starting` counts threads already
-   * started whose sessions have not registered yet: a session's record only
-   * appears when its first hook arrives, so a burst of starts would otherwise
-   * all see the same count.
+   * start by itself; null when it may. A thread in the tree that has not had
+   * its first session yet counts as one at work (see `liveInTree`). Call it
+   * inside `oneSplitAtATime`, together with the start it allows.
    */
-  async forSplit(thread: ThreadRow, starting = 0): Promise<string | null> {
+  async forSplit(thread: ThreadRow): Promise<string | null> {
     const limits = await this.inForce();
     const tree = await treeOf(thread);
     const live = limits.sessions_per_thread
-      ? (await agentSessionService.findForThreads(tree.ids)).filter((s) => s.state !== 'ended')
-          .length + starting
+      ? liveInTree(tree.threads, await agentSessionService.findForThreads(tree.ids))
       : 0;
     return splitHeld(limits, { depth: tree.depth, live });
+  },
+
+  /**
+   * Run a split check and the start it allows with no other split in the same
+   * thread tree in between. Do not nest: a call inside `run` for the same tree
+   * waits for ever.
+   */
+  async oneSplitAtATime<T>(thread: ThreadRow, run: () => Promise<T>): Promise<T> {
+    const root = (await treeOf(thread)).ids[0] ?? thread.id;
+    const before = treeTurns.get(root) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(run);
+    const tail = mine.catch(() => undefined);
+    treeTurns.set(root, tail);
+    try {
+      return await mine;
+    } finally {
+      if (treeTurns.get(root) === tail) treeTurns.delete(root);
+    }
   },
 
   /**

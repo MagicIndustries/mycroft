@@ -96,8 +96,30 @@ export const SPLIT_DEPTH_UNSET = 1;
 export interface SplitFacts {
   /** How many threads above the one asking, counting itself, were split out by a session. */
   depth: number;
-  /** Sessions not yet ended under the thread the operator started and everything split out of it. */
+  /**
+   * Sessions not yet ended under the thread the operator started and everything
+   * split out of it, and threads there still to get their first session.
+   */
   live: number;
+}
+
+/**
+ * How many sessions a thread tree has at work or about to have. A session's
+ * record appears only when its first hook arrives, seconds after it was
+ * started, so an open thread with no session yet is counted as one: otherwise
+ * a burst of splits would all see the same count and all pass the limit. A
+ * helper never has a session of its own, and a closed thread never gets one.
+ */
+export function liveInTree(
+  threads: { id: number; closedAt: Date | null; kind: string }[],
+  sessions: { thread_id: number | null; state: string }[],
+): number {
+  const withSession = new Set(sessions.map((s) => s.thread_id));
+  const live = sessions.filter((s) => s.state !== 'ended').length;
+  const toStart = threads.filter(
+    (t) => t.kind === 'work' && t.closedAt === null && !withSession.has(t.id),
+  ).length;
+  return live + toStart;
 }
 
 /** Why a session's split may not start by itself and goes to the operator instead; null when it may start. */
