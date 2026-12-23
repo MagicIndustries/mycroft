@@ -128,60 +128,53 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
   if (!parent || parent.closedAt) return null;
   const rows = await planStepService.findForPlan(plan.id);
   const byKey = new Map(rows.map((r) => [r.key, r]));
-  // Steps started whose session has not registered yet still take a place.
-  let starting = await startingSteps(rows);
-  for (const ready of readySteps(rows.map((r) => ({ ...asStep(r), row: r })))) {
-    // The same limits as any split: split depth and sessions per thread. A
-    // step held by them stays waiting and is tried again when a session stops
-    // or ends, or a limit changes.
-    const held = await limitsService.forSplit(parent, starting);
-    if (held) return held;
-    const step = ready.row;
-    const deps = step.dependsOn
-      .map((k) => byKey.get(k))
-      .filter((d): d is PlanStepRow => !!d && d.state === 'done')
-      .map((d) => ({ title: d.title, result: d.result }));
-    // Marked first, so a second pass cannot start it again.
-    await planStepService.update(step.id, { state: 'started', startedAt: new Date() }, actor);
-    const child = await splitOff(
-      parent,
-      {
-        relation: 'blocking',
-        by: 'session',
-        why: `Step "${step.title}" of this thread's plan.${plan.note ? ` ${plan.note}` : ''}`,
-        title: step.title,
-        prompt: stepPrompt(step.ask, deps),
-        carried: [],
-        model: step.model,
-        session_id: plan.draftedBy_id,
-        purpose: (step.purpose as AgentPurpose | null) ?? null,
-        resultWakes: false,
-      },
-      actor,
-    );
-    await planStepService.update(step.id, { thread_id: child.id }, actor);
-    starting++;
-    void tellThread(
-      parent.id,
-      `Mycroft: started step "${step.title}" of the plan as the thread "${child.title}"${deps.length > 0 ? `, with the results of ${deps.map((d) => `"${d.title}"`).join(', ')}` : ''}.`,
-      actor,
-      { kind: 'progress' },
-    ).catch(() => undefined);
-  }
+  // Steps started whose session has not registered yet still take a place:
+  // forSplit counts their threads. The checks and starts run with no other
+  // split of this thread tree between them.
+  const held = await limitsService.oneSplitAtATime(parent, async () => {
+    for (const ready of readySteps(rows.map((r) => ({ ...asStep(r), row: r })))) {
+      // The same limits as any split: split depth and sessions per thread. A
+      // step held by them stays waiting and is tried again when a session stops
+      // or ends, or a limit changes.
+      const held = await limitsService.forSplit(parent);
+      if (held) return held;
+      const step = ready.row;
+      const deps = step.dependsOn
+        .map((k) => byKey.get(k))
+        .filter((d): d is PlanStepRow => !!d && d.state === 'done')
+        .map((d) => ({ title: d.title, result: d.result }));
+      // Marked first, so a second pass cannot start it again.
+      await planStepService.update(step.id, { state: 'started', startedAt: new Date() }, actor);
+      const child = await splitOff(
+        parent,
+        {
+          relation: 'blocking',
+          by: 'session',
+          why: `Step "${step.title}" of this thread's plan.${plan.note ? ` ${plan.note}` : ''}`,
+          title: step.title,
+          prompt: stepPrompt(step.ask, deps),
+          carried: [],
+          model: step.model,
+          session_id: plan.draftedBy_id,
+          purpose: (step.purpose as AgentPurpose | null) ?? null,
+          resultWakes: false,
+        },
+        actor,
+      );
+      await planStepService.update(step.id, { thread_id: child.id }, actor);
+      void tellThread(
+        parent.id,
+        `Mycroft: started step "${step.title}" of the plan as the thread "${child.title}"${deps.length > 0 ? `, with the results of ${deps.map((d) => `"${d.title}"`).join(', ')}` : ''}.`,
+        actor,
+        { kind: 'progress' },
+      ).catch(() => undefined);
+    }
+    return null;
+  });
+  if (held) return held;
   const steps = (await planStepService.findForPlan(plan.id)).map(asStep);
   if (allFinished(steps)) await startCheck(plan, parent, steps, actor);
   return null;
-}
-
-/** Started steps whose thread has no session on record yet. */
-async function startingSteps(rows: PlanStepRow[]): Promise<number> {
-  const started = rows.filter((r) => r.state === 'started' && r.thread_id !== null);
-  if (started.length === 0) return 0;
-  const sessions = await agentSessionService.findForThreads(
-    started.map((r) => r.thread_id as number),
-  );
-  const withSession = new Set(sessions.map((s) => s.thread_id));
-  return started.filter((r) => !withSession.has(r.thread_id)).length;
 }
 
 /** Every step is finished: wake the coordinating session once to check the parts fit. */
