@@ -14,6 +14,9 @@ import { followReplacement } from './followReplacement.js';
 // Told whenever a session stops working, and which thread it was working for:
 // there is then room for other work, and the thread's work has stopped.
 const stoppedHandlers: ((threadId: number | null) => void)[] = [];
+// Told whenever a session ends. A session that stops working is not yet
+// ended, and still counts against a thread's sessions until it is.
+const endedHandlers: ((threadId: number | null) => void)[] = [];
 
 export const agentSessionService = {
   ...base,
@@ -34,10 +37,12 @@ export const agentSessionService = {
   async update(id: number, patch: AgentSessionUpdate, actor: Actor) {
     const stamped = { ...patch };
     let stopped = false;
+    let ended = false;
     if (patch.state !== undefined || patch.needs !== undefined) {
       const current = await repo.findById(id);
       stopped =
         current?.state === 'working' && patch.state !== undefined && patch.state !== 'working';
+      ended = !!current && current.state !== 'ended' && patch.state === 'ended';
       if (patch.state !== undefined && current?.state !== patch.state)
         stamped.stateSince = new Date();
       if (patch.needs !== undefined && current?.needs !== patch.needs)
@@ -46,12 +51,18 @@ export const agentSessionService = {
     const row = await base.update(id, stamped, actor);
     await events.emit('agentSession.changed', { id });
     if (stopped) for (const told of stoppedHandlers) told(row?.thread_id ?? null);
+    if (ended) for (const told of endedHandlers) told(row?.thread_id ?? null);
     return row;
   },
 
   /** Be told each time a session stops working. */
   onStoppedWorking(told: (threadId: number | null) => void): void {
     stoppedHandlers.push(told);
+  },
+
+  /** Be told each time a session ends. */
+  onEnded(told: (threadId: number | null) => void): void {
+    endedHandlers.push(told);
   },
 
   findLive: () => repo.findLive(),

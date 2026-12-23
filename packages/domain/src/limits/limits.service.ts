@@ -146,13 +146,19 @@ export const limitsService = {
     return startHeld(limits, { working, treeTokens, ...(node ? { node } : {}) });
   },
 
-  /** Why a session's split out of this thread goes to the operator and does not start by itself; null when it may. */
-  async forSplit(thread: ThreadRow): Promise<string | null> {
+  /**
+   * Why a session's split out of this thread goes to the operator and does not
+   * start by itself; null when it may. `starting` counts threads already
+   * started whose sessions have not registered yet: a session's record only
+   * appears when its first hook arrives, so a burst of starts would otherwise
+   * all see the same count.
+   */
+  async forSplit(thread: ThreadRow, starting = 0): Promise<string | null> {
     const limits = await this.inForce();
     const tree = await treeOf(thread);
     const live = limits.sessions_per_thread
       ? (await agentSessionService.findForThreads(tree.ids)).filter((s) => s.state !== 'ended')
-          .length
+          .length + starting
       : 0;
     return splitHeld(limits, { depth: tree.depth, live });
   },

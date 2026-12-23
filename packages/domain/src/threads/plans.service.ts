@@ -128,11 +128,13 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
   if (!parent || parent.closedAt) return null;
   const rows = await planStepService.findForPlan(plan.id);
   const byKey = new Map(rows.map((r) => [r.key, r]));
+  // Steps started whose session has not registered yet still take a place.
+  let starting = await startingSteps(rows);
   for (const ready of readySteps(rows.map((r) => ({ ...asStep(r), row: r })))) {
     // The same limits as any split: split depth and sessions per thread. A
     // step held by them stays waiting and is tried again when a session stops
-    // or a limit changes.
-    const held = await limitsService.forSplit(parent);
+    // or ends, or a limit changes.
+    const held = await limitsService.forSplit(parent, starting);
     if (held) return held;
     const step = ready.row;
     const deps = step.dependsOn
@@ -158,6 +160,7 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
       actor,
     );
     await planStepService.update(step.id, { thread_id: child.id }, actor);
+    starting++;
     void tellThread(
       parent.id,
       `Mycroft: started step "${step.title}" of the plan as the thread "${child.title}"${deps.length > 0 ? `, with the results of ${deps.map((d) => `"${d.title}"`).join(', ')}` : ''}.`,
@@ -168,6 +171,17 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
   const steps = (await planStepService.findForPlan(plan.id)).map(asStep);
   if (allFinished(steps)) await startCheck(plan, parent, steps, actor);
   return null;
+}
+
+/** Started steps whose thread has no session on record yet. */
+async function startingSteps(rows: PlanStepRow[]): Promise<number> {
+  const started = rows.filter((r) => r.state === 'started' && r.thread_id !== null);
+  if (started.length === 0) return 0;
+  const sessions = await agentSessionService.findForThreads(
+    started.map((r) => r.thread_id as number),
+  );
+  const withSession = new Set(sessions.map((s) => s.thread_id));
+  return started.filter((r) => !withSession.has(r.thread_id)).length;
 }
 
 /** Every step is finished: wake the coordinating session once to check the parts fit. */
@@ -448,6 +462,8 @@ agentSessionService.onStoppedWorking((threadId) => {
   })().catch(() => undefined);
 });
 
-// Steps held by the limits are tried again when there may be room.
+// Steps held by the limits are tried again when there may be room. A session
+// that stops working still counts under its thread until it ends, so both.
 agentSessionService.onStoppedWorking(() => void plansService.advanceAll().catch(() => undefined));
+agentSessionService.onEnded(() => void plansService.advanceAll().catch(() => undefined));
 workLimitService.onChanged(() => void plansService.advanceAll().catch(() => undefined));
