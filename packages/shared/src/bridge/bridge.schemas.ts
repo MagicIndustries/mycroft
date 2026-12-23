@@ -130,6 +130,46 @@ export const BridgeSplitProposeSchema = z.object({
 });
 export type BridgeSplitPropose = z.infer<typeof BridgeSplitProposeSchema>;
 
+/** One step of a plan, as a session drafts it. */
+export const BridgePlanStepSchema = z.object({
+  /** A short name other steps use to depend on this one: letters, digits, - or _. */
+  key: z.string().trim().min(1).max(64),
+  title: z.string().trim().min(1).max(80),
+  /** The full prompt the step's thread starts with. */
+  ask: z.string().trim().min(1),
+  /** The keys of the steps that must be done before this one starts. */
+  depends_on: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  purpose: z.enum(AGENT_PURPOSE).optional(),
+  model: z.string().trim().min(1).max(64).optional(),
+});
+export type BridgePlanStep = z.infer<typeof BridgePlanStepSchema>;
+
+/** A session laying out its thread's work as steps that Mycroft runs. */
+export const BridgePlanProposeSchema = z.object({
+  from: z.string().min(1),
+  /** Why the work is split this way, in a sentence the operator will read. */
+  reason: z.string().trim().min(1).max(1000),
+  steps: z.array(BridgePlanStepSchema).min(1).max(50),
+});
+export type BridgePlanPropose = z.infer<typeof BridgePlanProposeSchema>;
+
+/** A session changing its thread's running plan. */
+export const BridgePlanAmendSchema = z.object({
+  from: z.string().min(1),
+  /** New steps; they may depend on steps already in the plan. */
+  add: z.array(BridgePlanStepSchema).max(50).optional(),
+  /** Steps to drop: a waiting one never starts, a started one's thread is closed. */
+  cancel: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  /** Failed or cancelled steps to run again, with a new ask when given. */
+  retry: z
+    .array(
+      z.object({ key: z.string().trim().min(1).max(64), ask: z.string().trim().min(1).optional() }),
+    )
+    .max(50)
+    .optional(),
+});
+export type BridgePlanAmend = z.infer<typeof BridgePlanAmendSchema>;
+
 /** A session asking for work in another project, and the session doing it reporting back. */
 export const BridgePartProposeSchema = z.object({
   from: z.string().min(1),

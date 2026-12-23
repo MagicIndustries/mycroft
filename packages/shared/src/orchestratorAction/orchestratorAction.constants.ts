@@ -24,6 +24,8 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'answer_question',
   // A session grown past its size limit was replaced by a fresh one with a handover.
   'replace_session',
+  // A plan of steps was drafted, finished or stopped (threads/plans.service.ts).
+  'plan',
   'other',
 ] as const;
 export type OrchestratorActionKind = (typeof ORCHESTRATOR_ACTION_KIND)[number];

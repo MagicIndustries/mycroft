@@ -24,6 +24,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { pagesIn } from '@app/shared/thread/paths.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
+import { PlanPanel } from './PlanPanel.js';
 import { PurposeMark } from './PurposeMark.js';
 import { QuestionCard } from './QuestionCard.js';
 import { NeedsList, useNeedActs } from './NeedsList.js';
@@ -2121,6 +2122,7 @@ function Context({
               </ul>
             )}
           </div>
+          <PlanPanel threadId={thread.id} queryKey={KEY} onPick={onPick} />
           <div className="border-t pt-2">
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Filed under</p>
             {thread.links.length === 0 ? (

@@ -109,6 +109,14 @@ export const capabilityGrants: CapabilityGrants = {
     'session-replacement:create',
     'session-replacement:update',
     'session-replacement:delete',
+    'plan:read',
+    'plan:create',
+    'plan:update',
+    'plan:delete',
+    'plan-step:read',
+    'plan-step:create',
+    'plan-step:update',
+    'plan-step:delete',
   ],
 };
 

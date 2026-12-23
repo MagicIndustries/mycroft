@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ThreadPlanAnswerSchema, ThreadPlanQuerySchema } from './threadPlan.js';
 import { QuestionAnswerSchema, QuestionAnsweredSchema } from '../operatorQuestion/question.js';
 import { initContract } from '@ts-rest/core';
 import { errorBody } from '@hodor/core/contract';
@@ -89,6 +90,13 @@ export const threadContract = c.router({
     responses: { 200: ThreadSeenResultSchema },
   },
   // Notes and queued lines nothing has been done with, oldest first.
+  // The thread's newest plan of steps (threads/plans.service.ts), or none.
+  plan: {
+    method: 'GET',
+    path: '/console/plan',
+    query: ThreadPlanQuerySchema,
+    responses: { 200: ThreadPlanAnswerSchema },
+  },
   kept: {
     method: 'GET',
     path: '/console/kept',

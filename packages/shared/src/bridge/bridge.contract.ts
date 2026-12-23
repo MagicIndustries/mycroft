@@ -24,6 +24,8 @@ import {
   BridgeWorkProjectsSchema,
   BridgePartReadSchema,
   BridgeSplitProposeSchema,
+  BridgePlanProposeSchema,
+  BridgePlanAmendSchema,
   BridgePartsListSchema,
   BridgeAccessRunSchema,
   BridgeReportResultSchema,
@@ -114,6 +116,18 @@ export const bridgeContract = c.router({
     method: 'POST',
     path: '/bridge/threads/split',
     body: BridgeSplitProposeSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  planPropose: {
+    method: 'POST',
+    path: '/bridge/plans',
+    body: BridgePlanProposeSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  planAmend: {
+    method: 'POST',
+    path: '/bridge/plans/amend',
+    body: BridgePlanAmendSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
   partsList: {

@@ -1,4 +1,5 @@
 import type { QuestionAnswer } from '@app/shared/operatorQuestion/question.js';
+import { plansService } from '../threads/plans.service.js';
 import { questionsService } from '../questions/questions.service.js';
 import type { Actor } from '@hodor/core';
 import type {
@@ -31,6 +32,7 @@ export const threadController = {
   arrange: (pinned: number[], actor: Actor) => threadsService.arrange(pinned, actor),
   seen: (ids: number[], actor: Actor) => threadsService.seen(ids, actor),
   kept: () => threadsService.kept(),
+  plan: (threadId: number) => plansService.forThread(threadId),
   outputs: (threadId: number) => outputsService.forThread(threadId),
   file: (path: string, threadId: number | null) => outputsService.file(path, threadId),
   openFile: (input: FileOpen) =>

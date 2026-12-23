@@ -21,6 +21,8 @@ import type {
   BridgeAccessAsk,
   BridgeAccessRun,
   BridgeSplitPropose,
+  BridgePlanPropose,
+  BridgePlanAmend,
   BridgeHookBody,
   BridgeNote,
   BridgeReport,
@@ -29,6 +31,7 @@ import type {
 import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { conflictsService } from '../threads/conflicts.service.js';
 import { threadNudgesService } from '../threads/threadNudges.service.js';
+import { plansService } from '../threads/plans.service.js';
 import { threadReposService } from '../threads/threadRepos.service.js';
 import { bridgeService as service } from './bridge.service.js';
 
@@ -62,6 +65,8 @@ export const bridgeController = {
   reposList: (from: string) => threadReposService.list(from),
   reposBring: (from: string, name: string) => threadReposService.bring(from, name),
   splitPropose: (input: BridgeSplitPropose) => threadNudgesService.propose(input),
+  planPropose: (input: BridgePlanPropose) => plansService.propose(input),
+  planAmend: (input: BridgePlanAmend) => plansService.amend(input),
   partsList: (from: string) => instructionsService.list(from),
   partRead: (from: string, name: string) => instructionsService.read(from, name),
   accessList: (from: string) => secretAccessService.list(from),
