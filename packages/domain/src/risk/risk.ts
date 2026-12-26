@@ -56,11 +56,61 @@ const test = (pattern: string, text: string): boolean => {
   }
 };
 
+// Flags after which a quoted string is a command another program runs.
+const RUNS_NEXT = /(?:^|\s)(?:-c|-e|--command|--eval|eval)\s*$/;
+
+/**
+ * A shell command as the risk rules read it: what it runs, not the text it
+ * passes along. A quoted string holding spaces or shell punctuation is
+ * someone's words or a search pattern (`grep 'deploy|ssh'`), so it is blanked;
+ * a one-word quoted string (`-X "POST"`) is kept without its quotes. Kept
+ * whole, because they are run: a string after `-c`, `-e` or `eval`, a double-
+ * quoted string with `$(` or a backtick in it, and every heredoc body.
+ * The operator's report, 2026-12-26: a fetch-and-fast-forward command was
+ * checked as a remote shell because it grepped docs for the word ssh.
+ */
+export function commandView(command: string): string {
+  let out = '';
+  let i = 0;
+  while (i < command.length) {
+    const heredoc = command.slice(i).match(/^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
+    if (heredoc?.[2]) {
+      const end = command.indexOf(`\n${heredoc[2]}`, i);
+      const stop = end === -1 ? command.length : end + heredoc[2].length + 1;
+      out += command.slice(i, stop);
+      i = stop;
+      continue;
+    }
+    const ch = command[i] ?? '';
+    if (ch === '\\') {
+      out += command.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch !== "'" && ch !== '"') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < command.length && command[j] !== ch) j += ch === '"' && command[j] === '\\' ? 2 : 1;
+    const inner = command.slice(i + 1, j);
+    const run = RUNS_NEXT.test(out) || (ch === '"' && /\$\(|`/.test(inner));
+    out += run ? ` ${inner} ` : /[\s|;&()<>]/.test(inner) ? ' _ ' : inner;
+    i = j + 1;
+  }
+  return out;
+}
+
 /** Whether one rule covers an action, whatever its status. */
 export function covers(rule: RuleFacts, action: Action): boolean {
   if (rule.project_id !== null && rule.project_id !== action.project_id) return false;
   if (rule.tool !== null && rule.tool.trim() !== '' && !test(rule.tool, action.tool)) return false;
-  return test(rule.pattern, action.text);
+  // An exemption was written against the whole command and only ever lets
+  // something through; every other rule reads what the command runs.
+  const text =
+    action.tool === 'Bash' && rule.check !== 'none' ? commandView(action.text) : action.text;
+  return test(rule.pattern, text);
 }
 
 /** The rule that decides an action: the first active one, in rank order, that covers it. */
