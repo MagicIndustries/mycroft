@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listed } from './listed.js';
+import { listed, onTurn } from './listed.js';
 
 const bg = { sessionId: 's', kind: 'background' };
 
@@ -21,5 +21,20 @@ describe('listed', () => {
   });
   it('does not guess at a running one it cannot read', () => {
     expect(listed({ ...bg, pid: 1 })).toBe('unknown');
+  });
+});
+
+describe('onTurn', () => {
+  it('takes busy as a turn under way', () => {
+    expect(onTurn({ ...bg, pid: 1, status: 'busy' }, 'working')).toBe(true);
+    // The record a moment behind a prompt just taken.
+    expect(onTurn({ ...bg, pid: 1, status: 'busy' }, 'idle')).toBe(true);
+    expect(onTurn({ ...bg, pid: 1, status: 'idle' }, 'idle')).toBe(false);
+    expect(onTurn(undefined, 'working')).toBe(false);
+  });
+  it('does not take a finished turn kept busy by a background shell as one', () => {
+    // As seen 2026-12-27 on thread 194: Stop heard, a shell still running.
+    expect(onTurn({ ...bg, pid: 1, status: 'busy', state: 'blocked' }, 'idle')).toBe(false);
+    expect(onTurn({ ...bg, pid: 1, status: 'busy', state: 'blocked' }, 'working')).toBe(true);
   });
 });

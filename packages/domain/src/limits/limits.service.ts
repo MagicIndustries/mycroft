@@ -1,4 +1,4 @@
-import { totalTokens } from '@app/shared/agentSession/tokenUse.js';
+import { newTokens } from '@app/shared/agentSession/tokenUse.js';
 import { type Actor, createSystemActor } from '@hodor/core';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
@@ -150,7 +150,7 @@ export const limitsService = {
           s.kind === 'claude_code' && s.state !== 'ended'
             ? await readUsage(s.cwd, s.externalId).catch(() => null)
             : null;
-        treeTokens += totalTokens(
+        treeTokens += newTokens(
           now ?? {
             input: s.tokensInput,
             cacheWrite: s.tokensCacheWrite,
