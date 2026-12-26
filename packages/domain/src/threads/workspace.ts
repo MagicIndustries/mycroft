@@ -132,10 +132,13 @@ export async function prepareWorkspace(
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
   const home = `You are working in ${cwd}, a folder Mycroft made for this thread of work.`;
+  const parts = waitedOnBy === null ? [IN_PARTS] : [];
   if (folder === null)
     return {
       cwd,
-      brief: [home, 'No repo has been brought into it.', MORE_REPOS, HOW_IT_SHOWS].join('\n'),
+      brief: [home, 'No repo has been brought into it.', MORE_REPOS, ...parts, HOW_IT_SHOWS].join(
+        '\n',
+      ),
     };
 
   const top = await git(folder, 'rev-parse', '--show-toplevel');
@@ -146,6 +149,7 @@ export async function prepareWorkspace(
         home,
         `The project's files are in ${folder}, which is not a git repo.`,
         MORE_REPOS,
+        ...parts,
         HOW_IT_SHOWS,
       ].join('\n'),
     };
@@ -154,7 +158,7 @@ export async function prepareWorkspace(
   if ('error' in added) return added;
   return {
     cwd,
-    brief: [home, ...added.told, MORE_REPOS, HOW_IT_SHOWS].join('\n'),
+    brief: [home, ...added.told, MORE_REPOS, ...parts, HOW_IT_SHOWS].join('\n'),
     made: added.made,
   };
 }
@@ -177,6 +181,14 @@ export function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
 // diagram or a formula is worth writing.
 const HOW_IT_SHOWS =
   'What you say to the operator is shown as rendered markdown. Headings, lists, tables, code blocks, maths ($…$ and $$…$$) and mermaid diagrams (a fenced block marked mermaid) all display. Use a table for a comparison, and a diagram for a flow or a structure, when it says the thing better than a paragraph would, and not otherwise.';
+
+// Thread 188, 2026-12-26: asked to do every embricks ticket and open one pull
+// request, its session did them one after another. Nothing had told it about
+// plans (only an ask across repos was), and Claude Code shows Mycroft's tools
+// by name until one is looked up. Told to every thread the operator starts;
+// a step or split-out thread was given one piece already.
+const IN_PARTS =
+  "When the work is several pieces that can be done apart (several tickets, issues or separate changes), do not do them one after another here: lay them out with Mycroft's propose_plan tool (look up its description first), one step per piece, so each runs in a thread of its own at the same time. A piece that needs another's result names it in depends_on. When one combined result is asked for, such as a single pull request, say so in the plan's reason: when every step is done you are woken once, and then you put the parts together (each step's work is on its own branch of the same clone) and deliver it.";
 
 const MORE_REPOS =
   "If the work needs another repo or folder from this machine, call list_repos and then bring_repo: Mycroft puts a worktree of it in this folder. Do not clone repos yourself and do not work in the operator's own checkouts.";
@@ -251,5 +263,10 @@ export const isRepo = async (folder: string) =>
 /** Claude Code's refusal to start in a folder it has not been told to trust. */
 export const isUntrusted = (out: string) => /Workspace not trusted/i.test(out);
 
-export const trustAdvice = () =>
-  `Claude Code on this machine has not been told to trust Mycroft's workspace folder. Run \`claude\` once in ${workspaceRoot()} and accept the trust prompt; that covers every thread from then on. Then say /go.`;
+/** What to do about a start refused for trust; trust is kept per login folder, so each account's is named. */
+export const trustAdvice = (loginFolders: string[] = []) =>
+  `Claude Code on this machine has not been told to trust Mycroft's workspace folder. Run \`claude\` once in ${workspaceRoot()} and accept the trust prompt; that covers every thread from then on.${
+    loginFolders.length > 0
+      ? ` Trust is kept per account, so do the same for each account's login folder: ${loginFolders.map((f) => `\`CLAUDE_CONFIG_DIR=${f} claude\``).join(', ')}.`
+      : ''
+  } Then say /go.`;

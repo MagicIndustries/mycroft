@@ -242,7 +242,7 @@ async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Pr
     return;
   const thread = await nothingHolds(session);
   if (!thread) return;
-  if (!(await claudeCode.stop(session.externalId))) return;
+  if (!(await claudeCode.stop(session.externalId, await quotaService.folderOf(session)))) return;
   await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
   await agentSessionService.announce(sessionId);
   await threadService.announce(thread.id);
@@ -367,8 +367,15 @@ const pendingStarts = new Map<
     startedBy: AgentStartedBy;
     parent_session_id: number | null;
     replaces_session_id?: number | null;
+    /** The account it was started on; null when none is on record as signed in. */
+    account_id?: number | null;
   }
 >();
+
+/** Every session Claude Code lists, under the default login and every account's login folder. */
+async function listAgents() {
+  return claudeCode.agents([...(await quotaService.accountFolders()).values()]);
+}
 
 // Sessions whose rules Mycroft put in their system prompt when starting them, by title.
 const rulesByFlag = new Set<string>();
@@ -409,7 +416,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   const known = await agentSessionService.findOne({ externalId });
   if (known || event === 'SessionEnd') return known;
 
-  const agents = await claudeCode.agents();
+  const agents = await listAgents();
   const agent = agents.find((a) => a.sessionId === externalId);
   const title = str(body['session_title']) ?? agent?.name ?? externalId.slice(0, 8);
   const launch =
@@ -480,6 +487,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       startedBy: asked?.startedBy ?? 'operator',
       parent_session_id: asked?.parent_session_id ?? null,
       replaces_session_id: asked?.replaces_session_id ?? null,
+      account_id: asked?.account_id ?? null,
     },
     actor,
   );
@@ -503,7 +511,7 @@ async function takeOver(fresh: Session, actor: Actor): Promise<void> {
   // Still marked as restarting, so its process's SessionEnd is not taken for
   // the end of the work.
   waking.add(old.id);
-  await claudeCode.stop(old.externalId).catch(() => false);
+  await claudeCode.stop(old.externalId, await quotaService.folderOf(old)).catch(() => false);
   for (const message of await busMessageService.findWaitingFor(old.id))
     await busMessageService.update(message.id, { toSession_id: fresh.id }, actor);
   await agentSessionService.update(
@@ -1067,7 +1075,10 @@ export const bridgeService = {
       started = { ok: true, out: `native session ${session.id}` };
     } else {
       const permissionMode = input.permissions === 'ask' ? ASK_MODE : null;
+      // The account it runs on is chosen now and kept for its whole life.
+      const account = (await quotaService.pickAccount().catch(() => null))?.account ?? null;
       pendingStarts.set(title, {
+        account_id: account?.id ?? null,
         project_id: projectId,
         task,
         model: ran,
@@ -1082,6 +1093,7 @@ export const bridgeService = {
       // mark set after that would never be cleared.
       unprompted.set(title, { at: Date.now() });
       started = await claudeCode.start({
+        configDir: account?.configDir ?? null,
         cwd,
         title,
         prompt: input.body,
@@ -1097,10 +1109,14 @@ export const bridgeService = {
         kind: 'start_session',
         thread_id: input.thread_id ?? null,
         summary: started.ok
-          ? `Started the session ${title} in ${cwd}`
+          ? `Started the session ${title} in ${cwd}${account ? ` on ${account.name}` : ''}`
           : `Could not start the session ${title}: ${started.out.slice(0, 300)}`,
         failed: !started.ok,
-        detail: { model: option?.modelRef ?? null, permissionMode: permissionMode ?? null },
+        detail: {
+          model: option?.modelRef ?? null,
+          permissionMode: permissionMode ?? null,
+          account_id: account?.id ?? null,
+        },
       });
     }
     await sessionEventService.create(
@@ -1260,7 +1276,7 @@ export const bridgeService = {
    * to settleGone, which knows a restart in hand from a process that has gone.
    */
   async settleWorking(actor: Actor): Promise<void> {
-    const agents = await claudeCode.agents();
+    const agents = await listAgents();
     for (const session of await agentSessionService.findLive()) {
       if (session.state !== 'working' || session.kind !== 'claude_code') continue;
       if (session.machine_id !== null) continue;
@@ -1306,11 +1322,17 @@ export const bridgeService = {
    * none at all, since that is also what a failed listing looks like.
    */
   async settleGone(actor: Actor, now = Date.now()): Promise<number> {
-    const agents = await claudeCode.agents();
-    if (agents.length === 0) return 0;
+    // Judged per login folder: a folder that lists nothing may have failed to
+    // list, so the sessions of that account are left alone.
+    const folders = await quotaService.accountFolders();
+    const agents = await claudeCode.agents([...folders.values()]);
+    const answered = new Set(agents.map((a) => a.configDir ?? null));
+    if (answered.size === 0) return 0;
     let gone = 0;
     for (const session of await agentSessionService.findLive()) {
       if (!ourBackground(session) || !settled(session, now)) continue;
+      const folder = session.account_id === null ? null : (folders.get(session.account_id) ?? null);
+      if (!answered.has(folder)) continue;
       if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'gone') continue;
       const turnOpen = session.state === 'working';
       const end = turnOpen ? await missedEnd(session, actor) : null;
@@ -1368,7 +1390,7 @@ export const bridgeService = {
    * were put right.
    */
   async settleStopped(actor: Actor, now = Date.now()): Promise<number> {
-    const agents = await claudeCode.agents();
+    const agents = await listAgents();
     let stopped = 0;
     for (const session of await agentSessionService.findLive()) {
       if (!ourBackground(session) || !settled(session, now)) continue;
@@ -1478,7 +1500,7 @@ async function deliver(
     return 'starting';
   waking.add(target.id);
   wakingSince.set(target.id, Date.now());
-  const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
+  const agent = (await listAgents()).find((a) => a.sessionId === target.externalId);
   // A session Mycroft started whose process Claude Code no longer lists has
   // gone away by itself (it idled out, or it ended while the server was down
   // and its ending was never heard). It is started again from its own
@@ -1516,6 +1538,7 @@ async function deliver(
   // Marked before the restart is asked for, for the same reason as at a start.
   unprompted.set(target.title, { at: Date.now() });
   const woke = await claudeCode.resume({
+    configDir: await quotaService.folderOf(target),
     externalId: target.externalId,
     cwd: target.cwd,
     title: target.title,

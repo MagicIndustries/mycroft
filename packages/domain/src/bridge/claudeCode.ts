@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -10,6 +10,40 @@ import { mycroftHome } from '../home.js';
 // control plane decides, the machine that owns the session acts.
 
 const run = promisify(execFile);
+
+// An account other than this machine's default login has a login folder of
+// its own (CLAUDE_CONFIG_DIR). Tried 2026-12-26 (Claude Code 2.1.358): a
+// background session started under a folder is listed, logged and stopped
+// only under that same folder, and its transcript is written there. So every
+// call about a session is made under its account's folder, and the listing
+// asks every folder.
+const under = (configDir: string | null | undefined) =>
+  configDir ? { env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } } : {};
+
+// What Mycroft reads of a session (transcripts for usage, the notes a session
+// keeps) is under ~/.claude/projects. A login folder's own `projects` is made a
+// link to that one, so all of it stays in one place whichever account ran the
+// session; sessions write one file each, named by their id, so nothing clashes.
+const linked = new Set<string>();
+async function shareProjects(configDir: string): Promise<void> {
+  if (linked.has(configDir)) return;
+  const main = join(homedir(), '.claude', 'projects');
+  const own = join(configDir, 'projects');
+  const found = await lstat(own).catch(() => null);
+  if (!found?.isSymbolicLink()) {
+    if (found) {
+      // A folder Claude Code made before the link: its contents move across.
+      for (const name of await readdir(own)) {
+        const target = join(main, name);
+        if (!(await lstat(target).catch(() => null))) await rename(join(own, name), target);
+      }
+      await rm(own, { recursive: true, force: true });
+    }
+    await mkdir(main, { recursive: true });
+    await symlink(main, own);
+  }
+  linked.add(configDir);
+}
 
 /** The operator's own user-level skills (~/.claude/skills), each switched off. */
 async function userSkillsOff(): Promise<Record<string, string>> {
@@ -93,6 +127,8 @@ export interface ClaudeAgent {
   // and for a background session state blocked / done.
   status?: string;
   state?: string;
+  /** The login folder it was listed under; absent for this machine's default login. */
+  configDir?: string;
 }
 
 export interface ClaudeLogin {
@@ -127,22 +163,39 @@ export const claudeCode = {
     }
   },
 
-  /** Sessions Claude Code knows about on this machine; empty when the CLI is unavailable. */
-  async agents(): Promise<ClaudeAgent[]> {
-    try {
-      const { stdout } = await run('claude', ['agents', '--json'], { timeout: 10_000 });
-      return JSON.parse(stdout) as ClaudeAgent[];
-    } catch {
-      return [];
-    }
+  /**
+   * Sessions Claude Code knows about on this machine, under the default login
+   * and each login folder given; empty for a folder whose listing fails.
+   */
+  async agents(configDirs: string[] = []): Promise<ClaudeAgent[]> {
+    const lists = await Promise.all(
+      [null, ...new Set(configDirs)].map(async (configDir) => {
+        try {
+          const { stdout } = await run('claude', ['agents', '--json'], {
+            timeout: 10_000,
+            ...under(configDir),
+          });
+          const listed = JSON.parse(stdout) as ClaudeAgent[];
+          return configDir ? listed.map((a) => ({ ...a, configDir })) : listed;
+        } catch {
+          return [];
+        }
+      }),
+    );
+    return lists.flat();
   },
 
   /** Stop a background session's process. A session started in a terminal is not ours to stop. */
-  async stop(externalId: string): Promise<boolean> {
-    const agent = (await this.agents()).find((a) => a.sessionId === externalId);
+  async stop(externalId: string, configDir: string | null = null): Promise<boolean> {
+    const agent = (await this.agents(configDir ? [configDir] : [])).find(
+      (a) => a.sessionId === externalId,
+    );
     if (agent?.kind !== 'background') return false;
     try {
-      await run('claude', ['stop', externalId.slice(0, 8)], { timeout: 20_000 });
+      await run('claude', ['stop', externalId.slice(0, 8)], {
+        timeout: 20_000,
+        ...under(agent.configDir),
+      });
       return true;
     } catch {
       return false;
@@ -159,11 +212,14 @@ export const claudeCode = {
     permissionMode?: string;
     /** A file of rules to work under, added to the end of Claude Code's own system prompt. */
     rulesFile?: string;
+    /** The account's login folder; absent runs it on this machine's default login. */
+    configDir?: string | null;
   }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
     const settings = await sessionSettings(pluginDir);
     try {
+      if (input.configDir) await shareProjects(input.configDir);
       const { stdout } = await run(
         'claude',
         [
@@ -182,7 +238,7 @@ export const claudeCode = {
           '--settings',
           settings,
         ],
-        { cwd: input.cwd },
+        { cwd: input.cwd, ...under(input.configDir) },
       );
       return { ok: true, out: stdout.trim() };
     } catch (error) {
@@ -205,13 +261,16 @@ export const claudeCode = {
     prompt: string;
     permissionMode?: string;
     rulesFile?: string;
+    /** The login folder it was started under: a session resumes on its own account. */
+    configDir?: string | null;
   }) {
     const pluginDir = process.env['MYCROFT_CLAUDE_PLUGIN_DIR'];
     if (!pluginDir) return { ok: false, out: 'MYCROFT_CLAUDE_PLUGIN_DIR is not set' };
     try {
-      await run('claude', ['stop', input.externalId.slice(0, 8)], { cwd: input.cwd }).catch(
-        () => undefined,
-      );
+      await run('claude', ['stop', input.externalId.slice(0, 8)], {
+        cwd: input.cwd,
+        ...under(input.configDir),
+      }).catch(() => undefined);
       const { stdout } = await run(
         'claude',
         [
@@ -230,7 +289,7 @@ export const claudeCode = {
           '--settings',
           await sessionSettings(pluginDir),
         ],
-        { cwd: input.cwd },
+        { cwd: input.cwd, ...under(input.configDir) },
       );
       return { ok: true, out: stdout.trim() };
     } catch (error) {
