@@ -16,7 +16,7 @@ import { riskCheckService } from '../riskCheck/riskCheck.service.js';
 import { riskRuleService } from '../riskRule/riskRule.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
-import { actionOf, ruleFor, STARTING_RULES, type Action } from './risk.js';
+import { actionOf, reusedNote, ruleFor, STARTING_RULES, type Action } from './risk.js';
 import { analyzeRisk, reviewAction, suggestRule, type Surroundings } from './riskAnalyzer.js';
 import { forThread } from '../ownCall/context.js';
 
@@ -230,6 +230,7 @@ async function check(
       session_id: session.id,
       summary: `${verdict === 'allowed' ? 'Let through' : verdict === 'denied' ? 'Refused' : 'Left unanswered'} under "${rule.name}"${decidedBy ? `, by ${decidedBy === 'operator' ? 'you' : `the ${decidedBy}`}` : ''}: ${asking}. ${note}`,
       failed: verdict !== 'allowed',
+      detail: { verdict, decided_by: decidedBy },
     });
   };
 
@@ -240,11 +241,7 @@ async function check(
     // Looked up before asked: exactly this action, analyzed not high risk before.
     const before = await riskCheckService.findAnalyzedLow(rule.id, action.text);
     if (before) {
-      await settle(
-        'allowed',
-        'analyzer',
-        `As analyzed before (check ${before.id}): ${before.note ?? ''}`,
-      );
+      await settle('allowed', 'analyzer', reusedNote(before));
       return { decision: 'pass' };
     }
     const verdict = await forThread(session.thread_id, async () =>

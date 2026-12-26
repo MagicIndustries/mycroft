@@ -40,6 +40,8 @@ export interface PackFacts {
   /** Questions to the operator still unanswered, and those answered. */
   questions: { question: string; answer: string | null }[];
   decisions: { title: string; decision: string }[];
+  /** Messages that were waiting for the replaced session and never reached it: handed to the new one. */
+  waiting?: number;
 }
 
 const clip = (text: string, max: number) =>
@@ -56,6 +58,11 @@ export function renderPack(facts: PackFacts): string {
     `## Handover: you are taking over this thread from an earlier session`,
     '',
     `This thread, "${facts.thread.title}"${facts.thread.purpose ? ` (${facts.thread.purpose})` : ''}, was worked on by the session ${replaced.title}. Its conversation had grown to ${k(replaced.contextTokens)} tokens, past the limit "${replaced.limitName}" (${k(replaced.limitAmount)}), so Mycroft started you fresh instead of restarting it. You carry on its work. Nothing has been lost: what follows is the state of things, and its whole conversation is kept on disk.`,
+    '',
+    // Said plainly, so the new session does not explain the change wrongly:
+    // on thread 194 (2026-12-27) one told the operator "the previous session
+    // filled up before answering", when the message had never reached it.
+    `The only reason you were started is the size of that conversation. The earlier session finished its last turn normally; it did not fail, and it was not cut off part way through an answer.${(facts.waiting ?? 0) > 0 ? ` ${facts.waiting === 1 ? 'One message' : `${facts.waiting} messages`} waiting for it never reached it, and ${facts.waiting === 1 ? 'it is' : 'they are'} handed to you now: new to both of you, so answer ${facts.waiting === 1 ? 'it' : 'them'} as the operator's latest words. Do not tell the operator the earlier session ran out of room before answering, or that anything was lost.` : ''} There is no need to mention the change to the operator unless they ask.`,
     '',
   ];
 

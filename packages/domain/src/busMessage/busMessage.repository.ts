@@ -18,6 +18,15 @@ export const busMessageRepository = {
       .where(and(inArray(busMessage.fromSession_id, sessionIds), eq(busMessage.kind, kind)))
       .orderBy(asc(busMessage.id));
   },
+  /** Mail still waiting to reach any of these sessions, oldest first. */
+  findQueuedForSessions(sessionIds: number[]): Promise<BusMessageRow[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(busMessage)
+      .where(and(inArray(busMessage.toSession_id, sessionIds), eq(busMessage.status, 'queued')))
+      .orderBy(asc(busMessage.id));
+  },
   /** Mail waiting for a session, in the order it was sent. */
   findQueuedFor(toSessionId: number): Promise<BusMessageRow[]> {
     return db

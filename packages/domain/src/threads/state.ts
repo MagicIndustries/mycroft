@@ -138,3 +138,52 @@ export function matchByName<T extends { id: number }>(
   if (partial.length === 1 && partial[0]) return { one: partial[0] };
   return partial.length === 0 ? { none: true } : { many: partial };
 }
+
+// PLACEHOLDER, not measured: how long a message may wait to reach a session
+// before the operator is told. A turn of the sessions seen so far has run from
+// seconds to some minutes; half an hour waiting is longer than one plausibly
+// takes. Replace it from how long delivered messages really waited.
+export const STUCK_MAIL_AFTER_MS = 30 * 60_000;
+
+const clockOf = (at: Date) =>
+  at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Why the operator is told about mail that has not reached a thread's session,
+ * or null when nothing has waited long enough. Seen 2026-12-27: two messages
+ * to thread 194 waited three hours for a turn that had already ended, and
+ * nothing in the console said so.
+ */
+export function stuckMail(
+  mail: { since: Date } | null,
+  session: { state: string; since: Date | null } | null,
+  now: Date,
+): string | null {
+  if (!mail || now.getTime() - mail.since.getTime() < STUCK_MAIL_AFTER_MS) return null;
+  const where = session
+    ? `: the session has been ${session.state}${session.since ? ` since ${clockOf(session.since)}` : ''}`
+    : '';
+  return `Your message from ${clockOf(mail.since)} hasn't reached its session${where}. Mycroft keeps trying to hand it over every two minutes.`;
+}
+
+/**
+ * Where a line typed in a closed thread goes. A closed thread takes no more
+ * prompts; one that split out of another hands it to that one, which is where
+ * its work went back to (the operator, 2026-12-27). One at the top, or whose
+ * parent is closed too, has nowhere to send it.
+ */
+export function closedPrompt(
+  closed: { title: string },
+  parent: { id: number; title: string; closedAt: Date | null } | null,
+  text: string,
+): { to: number; text: string; said: string } | { refused: string } {
+  if (!parent || parent.closedAt)
+    return {
+      refused: `"${closed.title}" is closed, so it takes no more prompts. /reopen opens it again.`,
+    };
+  return {
+    to: parent.id,
+    text: `About "${closed.title}": ${text}`,
+    said: `"${closed.title}" is closed, so this went to "${parent.title}", the thread it came from.`,
+  };
+}

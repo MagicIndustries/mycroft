@@ -149,6 +149,7 @@ export const replaceService = {
         .filter((q) => q.status !== 'withdrawn')
         .map((q) => ({ question: q.question, answer: q.answer })),
       decisions: decisions.map((d) => ({ title: d.title, decision: d.decision })),
+      waiting: (await busMessageService.findQueuedFor(old.id)).length,
     };
     const pack = renderPack(facts);
 
