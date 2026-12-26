@@ -83,6 +83,33 @@ describe('the starting rules', () => {
     expect(decided(bash('git status'))).toBeNull();
   });
 
+  it('read what a command runs, not words it passes along', () => {
+    // The command the operator asked about on 2026-12-26.
+    expect(
+      decided(
+        bash(
+          "cd t188 && (cd embricks && git fetch -q origin) & grep -rniE 'deploy|ssh' docs README.md | head",
+        ),
+      ),
+    ).toBeNull();
+    expect(decided(bash('git commit -m "set up ssh and rsync for the deploy"'))).toBeNull();
+    expect(decided(bash('rg "aws s3 cp" src'))).toBeNull();
+  });
+
+  it('still catch commands that quoting or nesting runs', () => {
+    const remote = 'analyzer: Remote shell or copy to a server';
+    expect(decided(bash('ssh prod uptime'))).toBe(remote);
+    expect(decided(bash('sh -c "ssh prod uptime"'))).toBe(remote);
+    expect(decided(bash("bash -c 'rsync -a dist/ prod:/srv'"))).toBe(remote);
+    expect(decided(bash('eval "scp a prod:/tmp"'))).toBe(remote);
+    expect(decided(bash('echo "$(ssh prod cat /etc/hostname)"'))).toBe(remote);
+    expect(decided(bash("bash <<'EOF'\nssh prod uptime\nEOF"))).toBe(remote);
+    expect(decided(bash('cat <<EOF | sh\nrsync -a dist/ prod:/srv\nEOF'))).toBe(remote);
+    expect(decided(bash('curl -X "POST" https://api.example.com/x'))).toBe(
+      'analyzer: HTTP requests that send data',
+    );
+  });
+
   it("send outside services' tools to the analyzer, and never Mycroft's own", () => {
     expect(
       decided({ tool: 'mcp__claude_ai_Figma__use_figma', text: 'x {}', project_id: null }),
