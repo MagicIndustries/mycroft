@@ -45,6 +45,11 @@ export interface StartFacts {
   treeTokens: number;
   /** The node the session would start on, as just read; left out when no limit asks about it. */
   node?: { name: string; loadPercent: number; memoryAvailableMb: number | null };
+  /**
+   * For a session on a Claude account: in words, when every account it could
+   * run on is past its spill point or full (quota/quota.service pickAccount).
+   */
+  quota?: string | null;
 }
 
 /**
@@ -61,6 +66,13 @@ export function startHeld(
   if (tokens && facts.treeTokens >= tokens.amount)
     return {
       ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} tokens and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
+    };
+  // Usage is guarded by the accounts' own spill points, not by a count of
+  // sessions (the operator, 2026-12-26): past it on every account, a new
+  // session waits, and the router has already moved what it can elsewhere.
+  if (facts.quota)
+    return {
+      wait: `${WAITING_FOR_ROOM}: ${facts.quota}, and no other account is free. It starts when usage drops below the spill point; /go starts it now.`,
     };
   const room = limits.sessions_working;
   if (room && facts.working >= room.amount)
@@ -146,13 +158,6 @@ export const STARTING_LIMITS: {
   amount: number;
   reason: string;
 }[] = [
-  {
-    name: 'Sessions working at once',
-    kind: 'sessions_working',
-    amount: 6,
-    reason:
-      'A starting figure, not measured. Sessions share two Claude Max accounts and one machine with your own work, and there is no record yet of how many working sessions those carry. Replace it from quota readings once accounts are tracked.',
-  },
   {
     name: 'Session splits that start by themselves',
     kind: 'split_depth',

@@ -36,6 +36,20 @@ describe('work limits', () => {
     expect(startHeld({}, { working: 500, treeTokens: 10 ** 9 })).toBeNull();
   });
 
+  it('makes a Claude session wait when every account is past its spill point, with no count of sessions', () => {
+    expect(startHeld({}, { working: 40, treeTokens: 0, quota: null })).toBeNull();
+    const held = startHeld(
+      {},
+      {
+        working: 0,
+        treeTokens: 0,
+        quota: 'Emagineer Anthropic 01 is at 83% of its limits, past its spill point of 80%',
+      },
+    );
+    expect(held && 'wait' in held && isWaitingForRoom(held.wait)).toBe(true);
+    expect(held && 'wait' in held ? held.wait : '').toContain('spill point of 80%');
+  });
+
   it('makes a new session wait when there is no room, in words that mark it as waiting', () => {
     const limits = inForce([row('sessions_working', 2)]);
     expect(startHeld(limits, { working: 1, treeTokens: 0 })).toBeNull();
@@ -89,9 +103,15 @@ describe('work limits', () => {
   });
   it('starts with one limit of each kind that is not about a node, each saying what its figure rests on', () => {
     // The limits on a node are recommended from the node itself (node/recommend.ts).
-    // Sessions per thread is kept for an operator who wants one, but not made:
-    // waiting work is handed on fairly instead (the operator, 2026-12-26).
-    const notMade = ['node_load_percent', 'node_memory_free_gb', 'sessions_per_thread'];
+    // Session counts are kept for an operator who wants one, but not made:
+    // usage is guarded by the accounts' spill points, and waiting work is
+    // handed on fairly (the operator, 2026-12-26).
+    const notMade = [
+      'node_load_percent',
+      'node_memory_free_gb',
+      'sessions_per_thread',
+      'sessions_working',
+    ];
     expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual(
       WORK_LIMIT_KIND.filter((kind) => !notMade.includes(kind)).sort(),
     );
