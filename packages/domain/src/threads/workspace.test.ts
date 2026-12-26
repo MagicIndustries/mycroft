@@ -70,6 +70,14 @@ describe('where a thread works', () => {
     expect(existsSync(place.cwd)).toBe(true);
     expect(place.brief).toContain('No repo');
   });
+  it('tells a thread the operator started to plan separate pieces, and a split-out one not', async () => {
+    const top = await prepareWorkspace(10, 'x', null);
+    if ('error' in top) throw new Error(top.error);
+    expect(top.brief).toContain('propose_plan');
+    const step = await prepareWorkspace(11, 'x', null, 10);
+    if ('error' in step) throw new Error(step.error);
+    expect(step.brief).not.toContain('propose_plan');
+  });
   it('brings a repo into a thread that started with none, and finds it again', async () => {
     const added = await addRepo(9, 'x', repo);
     if ('error' in added) throw new Error(added.error);

@@ -516,7 +516,9 @@ async function launch(
     if (!started) await settle('Its project no longer exists. Say /project and a name.', false);
     else if ('error' in started)
       await settle(
-        isUntrusted(started.error) ? trustAdvice() : `Could not start a session: ${started.error}`,
+        isUntrusted(started.error)
+          ? trustAdvice([...(await quotaService.accountFolders()).values()])
+          : `Could not start a session: ${started.error}`,
         false,
       );
     else {

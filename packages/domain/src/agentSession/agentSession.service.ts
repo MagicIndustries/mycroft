@@ -94,6 +94,7 @@ export const agentSessionService = {
       startedBy?: AgentSessionCreate['startedBy'];
       parent_session_id?: number | null;
       replaces_session_id?: number | null;
+      account_id?: number | null;
     },
     actor: Actor,
   ) {
