@@ -14,6 +14,7 @@ import { routesService } from '../messaging/routes.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { threadService } from '../thread/thread.service.js';
+import { plansService } from '../threads/plans.service.js';
 import { splitOff, threadsService } from '../threads/threads.service.js';
 import { optionsOf } from './view.js';
 
@@ -61,6 +62,9 @@ async function carryOut(
     );
     return `Mycroft started the thread "${child.title}" for it.`;
   }
+  if (action.do === 'release_step')
+    return plansService.release(action.plan, action.step, row.answer ?? '', actor);
+  if (action.do === 'cancel_step') return plansService.cancelStep(action.plan, action.step, actor);
   // tell_thread: the operator's words in another thread, as if typed there.
   const byNumber = /^\d+$/.test(action.thread) ? Number(action.thread) : null;
   const target =
@@ -148,14 +152,20 @@ export const questionsService = {
       { status: 'answered', answer, answeredAt: new Date() },
       actor,
     );
-    const outcome = await carryOut(chosen?.action, row, actor).catch(
+    // Words alone, on a question that holds a piece of a list: they release it.
+    const action =
+      chosen?.action ??
+      (input.text ? options.find((o) => o.action?.do === 'release_step')?.action : undefined);
+    const outcome = await carryOut(action, { ...row, answer }, actor).catch(
       (error: unknown) =>
         `Could not carry it out: ${error instanceof Error ? error.message : String(error)}`,
     );
     if (outcome) await operatorQuestionService.update(id, { outcome }, actor);
 
     // Back to the session that asked, by the "answer" rule.
-    let told = 'The session that asked is gone, so the answer stays here.';
+    // A question Mycroft asked itself (a held piece of a list) has no session to tell.
+    let told =
+      row.session_id === null ? '' : 'The session that asked is gone, so the answer stays here.';
     if (row.session_id !== null) {
       const session = await agentSessionService.findById(row.session_id);
       if (session) {

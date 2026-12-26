@@ -19,6 +19,8 @@ function willDo(option: QuestionOption): string | null {
   const action = option.action;
   if (!action || action.do === 'reply') return null;
   if (action.do === 'start_thread') return `starts the thread "${action.title}"`;
+  if (action.do === 'release_step') return 'lets this piece go ahead';
+  if (action.do === 'cancel_step') return 'leaves this piece out';
   return `says it in thread ${action.thread}`;
 }
 

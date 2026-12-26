@@ -13,6 +13,8 @@ const MARK: Record<StepState, { shape: string; word: string; tone: string }> = {
   done: { shape: '●', word: 'done', tone: 'text-success' },
   failed: { shape: '✕', word: 'failed', tone: 'text-destructive' },
   cancelled: { shape: '–', word: 'cancelled', tone: 'text-muted-foreground' },
+  held: { shape: '⏸', word: 'needs you', tone: 'text-warning' },
+  set_aside: { shape: '⊘', word: 'set aside', tone: 'text-muted-foreground' },
 };
 
 const STATUS: Record<ThreadPlanView['status'], string> = {
