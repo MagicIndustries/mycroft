@@ -7,6 +7,8 @@ import { readUsage } from '../agentSession/transcriptUsage.js';
 import { threadService } from '../thread/thread.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import { loadService } from '../node/load.service.js';
+import { modelOptionService } from '../modelOption/modelOption.service.js';
+import { quotaService } from '../quota/quota.service.js';
 import { nodeService } from '../node/node.service.js';
 import { recommendNodeLimits } from '../node/recommend.js';
 import { settingService } from '../setting/setting.service.js';
@@ -122,7 +124,14 @@ export const limitsService = {
   async forStart(thread: ThreadRow) {
     const limits = await this.inForce();
     const asksNode = limits.node_load_percent || limits.node_memory_free_gb;
-    if (!limits.sessions_working && !limits.tokens_per_thread && !asksNode) return null;
+    // A session on a Claude account waits when every account is past its
+    // spill point. A thread with no model of its own runs on Claude Code.
+    const option = thread.model ? await modelOptionService.findByName(thread.model) : null;
+    const quota =
+      !option || option.runtime === 'claude_code'
+        ? ((await quotaService.pickAccount().catch(() => null))?.spill ?? null)
+        : null;
+    if (!limits.sessions_working && !limits.tokens_per_thread && !asksNode && !quota) return null;
     let working = await workingNow();
     // Before anything is held for want of room, the count is checked against
     // what Claude Code itself says: a session it reports as blocked or idle is
@@ -161,7 +170,7 @@ export const limitsService = {
           memoryAvailableMb: read.memoryAvailableMb,
         }
       : undefined;
-    return startHeld(limits, { working, treeTokens, ...(node ? { node } : {}) });
+    return startHeld(limits, { working, treeTokens, quota, ...(node ? { node } : {}) });
   },
 
   /**
