@@ -186,23 +186,6 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     projectLinksService.forThreads(ids),
     operatorQuestionService.findOpen(),
   ]);
-  // An open question waits on the operator in the thread that asked and in
-  // the one that thread serves (the question routing rule shows it in both).
-  const parentOf = new Map(
-    (
-      await Promise.all(
-        [...new Set(asked.flatMap((q) => (q.thread_id === null ? [] : [q.thread_id])))].map((id) =>
-          threadService.findById(id),
-        ),
-      )
-    ).flatMap((t) => (t ? [[t.id, t.parent_id] as const] : [])),
-  );
-  const questionFor = (threadId: number) =>
-    asked.find(
-      (q) =>
-        q.thread_id === threadId ||
-        (q.thread_id !== null && parentOf.get(q.thread_id) === threadId),
-    );
   const ownUse = new Map(
     (await ownCallService.useByThread(ids)).map(({ thread_id, ...use }) => [thread_id, use]),
   );
@@ -288,7 +271,11 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     const stuck = waiting.find((e) => !launching.has(e.id));
     // Held on a prompt that could not be handed on, or on something Mycroft
     // itself wants looked at here.
-    const question = questionFor(row.id);
+    // Only the thread that asked is held by its question. The thread it serves
+    // shows the card too, but is not a second thing needing the operator: one
+    // question in thread 194 counted twice under its project (2026-12-26). The
+    // list still lifts the parent, since a tree ranks by its most pressing thread.
+    const question = asked.find((q) => q.thread_id === row.id);
     const blocked = stuck
       ? (stuck.outcome ?? NOT_HANDED)
       : (row.attention ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
@@ -917,8 +904,11 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
 // never closed here.
 // A session that finished a turn may have committed, merged or pushed: look
 // at where every thread's branch now stands.
-// A session has stopped working: hand on the prompts that waited for room,
-// oldest first. Each is checked against the limits again as it starts.
+// A session has stopped working: hand on the prompts that waited for room.
+// Fairly, not by size: the one whose piece of work has the fewest sessions at
+// work goes first, then the oldest, so one large list cannot take every place
+// while other work waits (the operator, 2026-12-26, replacing a fixed number
+// of sessions per thread). Each is checked against the limits again as it starts.
 let handingOn = false;
 const handOnWaiting = () => {
   if (handingOn) return;
@@ -926,10 +916,17 @@ const handOnWaiting = () => {
   void (async () => {
     try {
       const actor = await systemActorOf();
-      for (const entry of await threadEntryService.findWaitingForRoom(WAITING_FOR_ROOM)) {
+      const queue: { entry: ThreadEntryRow; thread: ThreadRow; live: number; order: number }[] = [];
+      for (const [order, entry] of (
+        await threadEntryService.findWaitingForRoom(WAITING_FOR_ROOM)
+      ).entries()) {
         if (entry.thread_id === null || launching.has(entry.id)) continue;
         const thread = await threadService.findById(entry.thread_id);
         if (!thread || thread.closedAt) continue;
+        queue.push({ entry, thread, live: await limitsService.liveIn(thread), order });
+      }
+      queue.sort((a, b) => a.live - b.live || a.order - b.order);
+      for (const { entry, thread } of queue) {
         await launch(thread, entry, actor);
         const now = await threadEntryService.findById(entry.id);
         // Still no room: the ones behind it wait too.

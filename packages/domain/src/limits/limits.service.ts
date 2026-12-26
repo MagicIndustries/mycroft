@@ -179,6 +179,12 @@ export const limitsService = {
     return splitHeld(limits, { depth: tree.depth, live });
   },
 
+  /** Sessions at work or about to be under the tree this thread is in (see `liveInTree`). */
+  async liveIn(thread: ThreadRow): Promise<number> {
+    const tree = await treeOf(thread);
+    return liveInTree(tree.threads, await agentSessionService.findForThreads(tree.ids));
+  },
+
   /**
    * Run a split check and the start it allows with no other split in the same
    * thread tree in between. Do not nest: a call inside `run` for the same tree
