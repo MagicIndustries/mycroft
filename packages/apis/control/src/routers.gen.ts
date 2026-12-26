@@ -30,6 +30,7 @@ import { partProposalRouter } from './routers/partProposal.router.js';
 import { planRouter } from './routers/plan.router.js';
 import { planStepRouter } from './routers/planStep.router.js';
 import { projectRouter } from './routers/project.router.js';
+import { projectAreaRouter } from './routers/projectArea.router.js';
 import { projectFolderRouter } from './routers/projectFolder.router.js';
 import { projectRepoRouter } from './routers/projectRepo.router.js';
 import { quotaReadingRouter } from './routers/quotaReading.router.js';
@@ -90,6 +91,7 @@ export const routers = [
   planRouter,
   planStepRouter,
   projectRouter,
+  projectAreaRouter,
   projectFolderRouter,
   projectRepoRouter,
   quotaReadingRouter,

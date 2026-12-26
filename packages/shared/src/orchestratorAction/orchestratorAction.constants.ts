@@ -26,6 +26,8 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'replace_session',
   // A plan of steps was drafted, finished or stopped (threads/plans.service.ts).
   'plan',
+  // Areas of a project were proposed, or a thread joined a project by the files it changed.
+  'project_areas',
   'other',
 ] as const;
 export type OrchestratorActionKind = (typeof ORCHESTRATOR_ACTION_KIND)[number];

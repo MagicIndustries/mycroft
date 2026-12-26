@@ -29,6 +29,7 @@ import { partProposalCapabilities } from './partProposal/partProposal.capabiliti
 import { planCapabilities } from './plan/plan.capabilities.js';
 import { planStepCapabilities } from './planStep/planStep.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
+import { projectAreaCapabilities } from './projectArea/projectArea.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { projectRepoCapabilities } from './projectRepo/projectRepo.capabilities.js';
 import { quotaReadingCapabilities } from './quotaReading/quotaReading.capabilities.js';
@@ -88,6 +89,7 @@ export const capabilityGroups = [
   planCapabilities.$group,
   planStepCapabilities.$group,
   projectCapabilities.$group,
+  projectAreaCapabilities.$group,
   projectFolderCapabilities.$group,
   projectRepoCapabilities.$group,
   quotaReadingCapabilities.$group,

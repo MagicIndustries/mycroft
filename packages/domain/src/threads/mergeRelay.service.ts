@@ -64,6 +64,20 @@ async function systemActor(): Promise<Actor> {
   return system;
 }
 
+/** A thread's branch whose tip moved since it was last looked at, and the files it changes. */
+export interface BranchMoved {
+  thread_id: number;
+  /** The project whose folder the branch is of: the repo's own project. */
+  project_id: number;
+  files: string[];
+}
+type BranchHandler = (moved: BranchMoved, actor: Actor) => Promise<void>;
+const branchHandlers: BranchHandler[] = [];
+/** Be told of each branch that gets new commits (project areas listen; registered here to keep imports one way). */
+export function onBranchMoved(handler: BranchHandler): void {
+  branchHandlers.push(handler);
+}
+
 const short = (sha: string) => sha.slice(0, 8);
 const listed = (files: string[]) => files.join(', ');
 
@@ -223,6 +237,13 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       ahead > 0 ? await mergeCheck(clone, mainRef, row.branch) : { tree: mainTree, files: [] };
     const behind = Number(await git(clone, 'rev-list', '--count', `${row.branch}..${mainRef}`));
     seen.push({ row, thread, head, ahead, behind, merged });
+    if (ahead > 0 && head !== row.headSha && branchHandlers.length > 0) {
+      const files = ((await git(clone, 'diff', '--name-only', `${mainRef}...${row.branch}`)) ?? '')
+        .split('\n')
+        .filter(Boolean);
+      const moved = { thread_id: thread.id, project_id: folder.project_id, files };
+      for (const handler of branchHandlers) await handler(moved, actor).catch(() => undefined);
+    }
   }
 
   const landed = seen.filter((s) =>
