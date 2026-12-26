@@ -513,6 +513,44 @@ const clockAt = (at: Date | string) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /**
+ * Whether mail waiting for a thread is only in line behind the turn its session
+ * is taking, which is the normal way a message goes in, and nothing to warn
+ * about. The operator read the warning-coloured mark on "rn notes test" as
+ * something stuck when it was a message four minutes old (2026-12-27). Mail
+ * that sits too long turns the thread needs-you on the server (stuckMail).
+ */
+export function mailInLine(thread: Pick<ThreadCard, 'state' | 'mail'>): boolean {
+  return Boolean(thread.mail) && thread.state === 'running';
+}
+
+/**
+ * The threads under this one, at any depth, that are waiting on the operator.
+ * A question from a split-out thread was shown only on that thread while the
+ * operator worked in the one it came from, and was missed (thread 194,
+ * 2026-12-27): the thread it came from shows them too.
+ */
+export function waitingBelow(
+  threads: Pick<ThreadCard, 'id' | 'parent_id' | 'state'>[],
+  id: number,
+): number[] {
+  const under = new Map<number, number[]>();
+  for (const t of threads)
+    if (t.parent_id != null) under.set(t.parent_id, [...(under.get(t.parent_id) ?? []), t.id]);
+  const state = new Map(threads.map((t) => [t.id, t.state]));
+  const found: number[] = [];
+  const seen = new Set<number>([id]);
+  const queue = [...(under.get(id) ?? [])];
+  while (queue.length > 0) {
+    const next = queue.shift() as number;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    if (state.get(next) === 'needs_you') found.push(next);
+    queue.push(...(under.get(next) ?? []));
+  }
+  return found;
+}
+
+/**
  * What a thread is doing and what typing in it will do, in plain words, for
  * its header and its prompt box. The operator could not tell that thread 194
  * was stuck, or that a closed thread was no longer listening (2026-12-27).
@@ -523,9 +561,11 @@ export function conditionOf(
     'state' | 'kind' | 'parentTitle' | 'stoppedAt' | 'mail' | 'workers' | 'blocked' | 'needs'
   >,
 ): { now: string; typing: string } {
-  const mail = thread.mail
-    ? ` ${thread.mail.count === 1 ? '1 message' : `${thread.mail.count} messages`} waiting to reach its session, since ${clockAt(thread.mail.since)}.`
-    : '';
+  const mail = !thread.mail
+    ? ''
+    : mailInLine(thread)
+      ? ` ${thread.mail.count === 1 ? 'Your message' : `${thread.mail.count} messages`} from ${clockAt(thread.mail.since)} ${thread.mail.count === 1 ? 'goes' : 'go'} in when this turn ends.`
+      : ` ${thread.mail.count === 1 ? '1 message' : `${thread.mail.count} messages`} waiting to reach its session, since ${clockAt(thread.mail.since)}.`;
   const parent = thread.parentTitle ?? null;
   switch (thread.state) {
     case 'done':

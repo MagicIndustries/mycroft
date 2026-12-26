@@ -58,6 +58,7 @@ import { threadCapabilities as caps } from '@app/shared/thread/thread.capabiliti
 import { TextareaField } from '../../form/TextareaField.js';
 import { cn } from '../../lib/utils.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
+import { TextField } from '../../form/TextField.js';
 import { agentSessionApi } from '../agentSession/agentSession.api.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
 import { useCan } from '../auth/Guarded.js';
@@ -82,6 +83,8 @@ import {
   SYSTEM,
   latestPictures,
   pictureKey,
+  mailInLine,
+  waitingBelow,
 } from './consoleModel.js';
 import {
   KEPT as CONFLICT_KEPT,
@@ -782,6 +785,13 @@ function Rail({
                     const mark = depth > 0 && thread.relation ? SPLIT_MARK[thread.relation] : null;
                     const picked = selection.includes(thread.id);
                     const needs = thread.state === 'needs_you';
+                    // A question from a thread under this one shows here too.
+                    const below = needs
+                      ? []
+                      : waitingBelow(
+                          all.map((r) => r.thread),
+                          thread.id,
+                        );
                     const working = thread.state === 'running';
                     const whose = whoseMark(thread);
                     return (
@@ -838,7 +848,7 @@ function Rail({
                             depth === 0 ? 'py-1.5' : 'py-0.5',
                             picked
                               ? 'bg-accent'
-                              : needs
+                              : needs || below.length > 0
                                 ? 'bg-warning/10'
                                 : depth === 0
                                   ? 'bg-secondary/70'
@@ -898,20 +908,39 @@ function Rail({
                               {thread.queued} queued
                             </span>
                           ) : null}
-                          {thread.mail ? (
-                            <span
-                              className="shrink-0 text-[11px] text-warning"
-                              title={`${thread.mail.count} ${thread.mail.count === 1 ? 'message' : 'messages'} waiting to reach its session`}
-                            >
-                              <span aria-hidden="true">✉{thread.mail.count}</span>
-                              <span className="sr-only">
-                                {thread.mail.count} waiting to reach its session
-                              </span>
-                            </span>
-                          ) : null}
+                          {thread.mail
+                            ? ((said) => (
+                                <span
+                                  className={cn(
+                                    'shrink-0 text-[11px]',
+                                    mailInLine(thread) ? 'text-muted-foreground' : 'text-warning',
+                                  )}
+                                  title={said}
+                                >
+                                  <span aria-hidden="true">✉{thread.mail.count}</span>
+                                  <span className="sr-only">{said}</span>
+                                </span>
+                              ))(
+                                mailInLine(thread)
+                                  ? `${thread.mail.count === 1 ? 'Your message goes' : `${thread.mail.count} messages go`} in when its current turn ends`
+                                  : `${thread.mail.count} ${thread.mail.count === 1 ? 'message' : 'messages'} waiting to reach its session`,
+                              )
+                            : null}
                           {needs ? (
                             <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
                               Needs you
+                            </span>
+                          ) : below.length > 0 ? (
+                            <span
+                              className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning"
+                              title={`Waiting on you under this thread: ${below
+                                .map(
+                                  (id) =>
+                                    all.find((r) => r.thread.id === id)?.thread.title ?? `#${id}`,
+                                )
+                                .join(', ')}. Open this thread to answer.`}
+                            >
+                              ↳ {below.length > 1 ? `${below.length} need you` : 'needs you'}
                             </span>
                           ) : (
                             <span
@@ -1466,7 +1495,62 @@ function WorkingBlock({ thread }: { thread: ThreadCard }) {
   );
 }
 
-function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) {
+/**
+ * An answer to a question from a thread under the one open, sent to that
+ * thread as if typed there, so the operator need not leave where they work.
+ */
+function ReplyBelow({ threadId, title }: { threadId: number; title: string }) {
+  const queryClient = useQueryClient();
+  const [text, setText] = useState('');
+  const [said, setSaid] = useState<string | null>(null);
+  const say = threadApi.say.useMutation({
+    onSuccess: (result) => {
+      const answer = result.body as ThreadSaid;
+      void queryClient.invalidateQueries({ queryKey: [...KEY] });
+      if (answer.did === 'error') return setSaid(answer.message);
+      setText('');
+      setSaid(answer.message);
+    },
+    onError: () => setSaid('Mycroft did not answer. Your answer is still in the box.'),
+  });
+  return (
+    <div className="mt-1">
+      <div className="flex items-end gap-2">
+        <TextField
+          label={`Answer "${title}"`}
+          hideLabel
+          className="min-w-0 flex-1"
+          value={text}
+          onChange={setText}
+          placeholder={`Answer "${title}" from here`}
+          disabled={say.isPending}
+        />
+        <button
+          type="button"
+          disabled={say.isPending || text.trim() === ''}
+          onClick={() => say.mutate({ body: { text, thread_id: threadId } })}
+          className="rounded border px-3 py-1 font-semibold hover:bg-muted disabled:opacity-50"
+        >
+          Send
+        </button>
+      </div>
+      {said ? <p className="mt-1 text-muted-foreground">{said}</p> : null}
+    </div>
+  );
+}
+
+function NeedsBlock({
+  thread,
+  attend,
+  below = [],
+  onPick,
+}: {
+  thread: ThreadCard;
+  attend: number;
+  /** Threads under this one that are waiting on the operator, answered from here too. */
+  below?: ThreadCard[];
+  onPick?: (id: number) => void;
+}) {
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState<string | null>(null);
   const settled = {
@@ -1511,7 +1595,8 @@ function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) 
     else if (need.deploy_id !== null)
       decideDeploy.mutate({ params: { id: need.deploy_id }, body: { decision } });
   };
-  if (thread.needs.length === 0 && !thread.blocked) return null;
+  const groups = [thread, ...below].filter((t) => t.needs.length > 0 || t.blocked);
+  if (groups.length === 0) return null;
   return (
     <div
       // A new key restarts the animation each time the operator is sent here.
@@ -1523,52 +1608,76 @@ function NeedsBlock({ thread, attend }: { thread: ThreadCard; attend: number }) 
       )}
     >
       <p className="font-semibold uppercase tracking-wide text-warning">! Needs you</p>
-      {thread.blocked ? <p className="mt-1">{thread.blocked}</p> : null}
-      <ul className="mt-1 space-y-2">
-        {thread.needs.map((need) => (
-          <li key={need.key}>
-            <p className="text-muted-foreground">{need.reason}</p>
-            {need.detail ? (
-              <Markdown text={need.detail} mode="markdown" breaks className="mt-1 text-sm" />
-            ) : null}
-            {decidable(need) ? (
-              <p className="mt-1 flex gap-2">
-                {(['allow', 'deny'] as const).map((decision) => (
+      {groups.map((from) => {
+        const own = from.id === thread.id;
+        return (
+          <div key={from.id} className={own ? '' : 'mt-2 border-l-2 border-warning/50 pl-2'}>
+            {own ? null : (
+              <p className="mt-1 font-semibold">
+                From &ldquo;{from.title}&rdquo;, split out of this thread{' '}
+                {onPick ? (
                   <button
-                    key={decision}
                     type="button"
-                    disabled={busy}
-                    onClick={() => answer(need, decision)}
-                    className={cn(
-                      'rounded border px-3 py-0.5 font-semibold',
-                      decision === 'allow'
-                        ? 'border-success text-success hover:bg-success/10'
-                        : 'border-warning text-warning hover:bg-warning/10',
-                    )}
+                    onClick={() => onPick(from.id)}
+                    className="font-normal text-primary underline-offset-2 hover:underline"
                   >
-                    {decision === 'allow' ? 'Allow' : 'Deny'}
+                    open it
                   </button>
-                ))}
+                ) : null}
               </p>
-            ) : need.parked_id !== null ? (
-              <p className="mt-1">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    need.parked_id !== null && parkedDone.mutate({ params: { id: need.parked_id } })
-                  }
-                  className="rounded border px-3 py-0.5 font-semibold hover:bg-muted"
-                >
-                  Done with this
-                </button>
-              </p>
-            ) : (
-              <p className="text-muted-foreground">Answer in the prompt line below.</p>
             )}
-          </li>
-        ))}
-      </ul>
+            {from.blocked ? <p className="mt-1">{from.blocked}</p> : null}
+            <ul className="mt-1 space-y-2">
+              {from.needs.map((need) => (
+                <li key={need.key}>
+                  <p className="text-muted-foreground">{need.reason}</p>
+                  {need.detail ? (
+                    <Markdown text={need.detail} mode="markdown" breaks className="mt-1 text-sm" />
+                  ) : null}
+                  {decidable(need) ? (
+                    <p className="mt-1 flex gap-2">
+                      {(['allow', 'deny'] as const).map((decision) => (
+                        <button
+                          key={decision}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => answer(need, decision)}
+                          className={cn(
+                            'rounded border px-3 py-0.5 font-semibold',
+                            decision === 'allow'
+                              ? 'border-success text-success hover:bg-success/10'
+                              : 'border-warning text-warning hover:bg-warning/10',
+                          )}
+                        >
+                          {decision === 'allow' ? 'Allow' : 'Deny'}
+                        </button>
+                      ))}
+                    </p>
+                  ) : need.parked_id !== null ? (
+                    <p className="mt-1">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          need.parked_id !== null &&
+                          parkedDone.mutate({ params: { id: need.parked_id } })
+                        }
+                        className="rounded border px-3 py-0.5 font-semibold hover:bg-muted"
+                      >
+                        Done with this
+                      </button>
+                    </p>
+                  ) : own ? (
+                    <p className="text-muted-foreground">Answer in the prompt line below.</p>
+                  ) : (
+                    <ReplyBelow threadId={from.id} title={from.title} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
       {failed ? <p className="mt-1 text-warning">{failed}</p> : null}
     </div>
   );
@@ -1899,7 +2008,16 @@ function Pane({
                 </span>
               </p>
             ) : null}
-            {thread ? <NeedsBlock thread={thread} attend={attend} /> : null}
+            {thread ? (
+              <NeedsBlock
+                thread={thread}
+                attend={attend}
+                below={waitingBelow(threads, thread.id).flatMap(
+                  (id) => threads.find((t) => t.id === id) ?? [],
+                )}
+                onPick={onPick}
+              />
+            ) : null}
           </section>
         </PathOpenerProvider>
       </ThreadIdContext.Provider>
@@ -1911,7 +2029,7 @@ function Pane({
 function ConditionLine({ thread }: { thread: ThreadCard }) {
   const { now } = conditionOf(thread);
   const tone =
-    thread.state === 'needs_you' || thread.mail
+    thread.state === 'needs_you' || (thread.mail && !mailInLine(thread))
       ? 'text-warning'
       : thread.state === 'running'
         ? 'text-success'

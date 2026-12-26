@@ -16,6 +16,8 @@ import {
   drawn,
   foldFinished,
   stepRail,
+  mailInLine,
+  waitingBelow,
 } from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
@@ -402,7 +404,40 @@ describe('conditionOf', () => {
       mail: { count: 2, since: new Date('2026-12-27T01:25:00') },
     } as unknown as Parameters<typeof conditionOf>[0]);
     expect(c.now).toMatch(
-      /^Working: Bash git status\. 2 messages waiting to reach its session, since /,
+      /^Working: Bash git status\. 2 messages from .* go in when this turn ends\.$/,
     );
+  });
+  it('warns of mail only when it is not just in line behind a turn', () => {
+    const mail = { count: 1, since: new Date('2026-12-27T01:25:00') };
+    expect(mailInLine({ state: 'running', mail })).toBe(true);
+    expect(mailInLine({ state: 'idle', mail })).toBe(false);
+    expect(mailInLine({ state: 'running', mail: null })).toBe(false);
+    expect(conditionOf({ ...base, state: 'idle', mail }).now).toContain(
+      '1 message waiting to reach its session',
+    );
+  });
+});
+
+describe('waitingBelow', () => {
+  const t = (id: number, parent_id: number | null, state: ThreadCard['state']) => ({
+    id,
+    parent_id,
+    state,
+  });
+  it('finds what waits on the operator under a thread, at any depth', () => {
+    // As seen 2026-12-27: 194 asked under "rn notes test" (191), and was missed.
+    const list = [
+      t(191, null, 'running'),
+      t(194, 191, 'needs_you'),
+      t(195, 191, 'done'),
+      t(199, 195, 'needs_you'),
+      t(200, null, 'needs_you'),
+    ];
+    expect(waitingBelow(list, 191)).toEqual([194, 199]);
+    expect(waitingBelow(list, 195)).toEqual([199]);
+    expect(waitingBelow(list, 200)).toEqual([]);
+  });
+  it('does not loop on a thread listed under itself', () => {
+    expect(waitingBelow([t(1, 2, 'needs_you'), t(2, 1, 'needs_you')], 1)).toEqual([2]);
   });
 });
