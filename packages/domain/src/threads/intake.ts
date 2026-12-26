@@ -166,6 +166,10 @@ export interface StepDraft {
   /** For a held or set-aside piece: why, and the question for the operator when there is one. */
   why: string | null;
   question: IntakeItem['question'];
+  /** Where the triage expected it to change things, kept in the plan's note so ordering can be checked. */
+  areas: string[];
+  /** The waits added because two pieces meet in one place, and where. */
+  ordered: string[];
 }
 
 /** The key of the step that brings the pieces together. */
@@ -176,13 +180,17 @@ const norm = (p: string) =>
     .trim()
     .replace(/^\.?\//, '')
     .replace(/\/+$/, '');
-const overlaps = (a: string[], b: string[]) =>
-  a.some((x) =>
-    b.some((y) => {
-      const [p, q] = [norm(x), norm(y)];
-      return p !== '' && q !== '' && (p === q || p.startsWith(`${q}/`) || q.startsWith(`${p}/`));
-    }),
-  );
+// An area of one segment ("src", "app", a repo's name) holds most of a repo, so
+// it says nothing about where two pieces meet; plan 2 (2026-12-26) chained a
+// profile screen and a names backfill behind catalogue work that way.
+const specific = (p: string) => p.split('/').length >= 2;
+/** The first pair of specific areas two pieces share, or null. */
+export function sharedArea(a: string[], b: string[]): [string, string] | null {
+  for (const x of a.map(norm).filter(specific))
+    for (const y of b.map(norm).filter(specific))
+      if (x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)) return [x, y];
+  return null;
+}
 
 /** Whether `from` already waits on `to`, directly or further back. */
 function waitsOn(
@@ -226,11 +234,17 @@ export function planFrom(answer: IntakeAnswer): StepDraft[] {
     }));
   const going = items.filter((i) => i.verdict === 'ready' || i.verdict === 'needs_you');
   const deps = new Map(items.map((i) => [i.key, [...i.depends_on]]));
+  const ordered = new Map<string, string[]>();
   for (const [n, later] of going.entries()) {
     for (const earlier of going.slice(0, n)) {
-      if (!overlaps(later.areas, earlier.areas)) continue;
+      const met = sharedArea(later.areas, earlier.areas);
+      if (!met) continue;
       if (waitsOn(earlier.key, later.key, deps) || waitsOn(later.key, earlier.key, deps)) continue;
       deps.get(later.key)?.push(earlier.key);
+      ordered.set(later.key, [
+        ...(ordered.get(later.key) ?? []),
+        `after ${earlier.key} (${met[0]} meets ${met[1]})`,
+      ]);
     }
   }
   const shared = answer.shared.trim();
@@ -247,6 +261,8 @@ export function planFrom(answer: IntakeAnswer): StepDraft[] {
     purpose: i.purpose,
     why: i.verdict === 'ready' ? null : i.why,
     question: i.verdict === 'needs_you' ? i.question : null,
+    areas: i.areas,
+    ordered: ordered.get(i.key) ?? [],
   }));
   if (going.length >= 2) {
     const combined = answer.combined.trim();
@@ -269,6 +285,8 @@ export function planFrom(answer: IntakeAnswer): StepDraft[] {
       purpose: 'build',
       why: null,
       question: null,
+      areas: [],
+      ordered: [],
     });
   }
   return steps;
