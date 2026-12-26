@@ -25,6 +25,7 @@ import { partProposalRoutes } from './modules/partProposal/partProposal.routes.j
 import { planRoutes } from './modules/plan/plan.routes.js';
 import { planStepRoutes } from './modules/planStep/planStep.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
+import { projectAreaRoutes } from './modules/projectArea/projectArea.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { projectRepoRoutes } from './modules/projectRepo/projectRepo.routes.js';
 import { quotaReadingRoutes } from './modules/quotaReading/quotaReading.routes.js';
@@ -76,6 +77,7 @@ export const moduleRoutes = [
   ...planRoutes,
   ...planStepRoutes,
   ...projectRoutes,
+  ...projectAreaRoutes,
   ...projectFolderRoutes,
   ...projectRepoRoutes,
   ...quotaReadingRoutes,

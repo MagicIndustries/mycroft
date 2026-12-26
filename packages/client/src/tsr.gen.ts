@@ -25,6 +25,7 @@ import { partProposalContract } from '@app/shared/partProposal/partProposal.cont
 import { planContract } from '@app/shared/plan/plan.contract.js';
 import { planStepContract } from '@app/shared/planStep/planStep.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
+import { projectAreaContract } from '@app/shared/projectArea/projectArea.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { projectRepoContract } from '@app/shared/projectRepo/projectRepo.contract.js';
 import { quotaReadingContract } from '@app/shared/quotaReading/quotaReading.contract.js';
@@ -76,6 +77,7 @@ export const modulesContract = {
   plans: planContract,
   planSteps: planStepContract,
   projects: projectContract,
+  projectAreas: projectAreaContract,
   projectFolders: projectFolderContract,
   projectRepos: projectRepoContract,
   quotaReadings: quotaReadingContract,

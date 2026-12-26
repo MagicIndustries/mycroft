@@ -37,6 +37,7 @@ const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   tell_thread: 'sessions',
   split_thread: 'arranging',
   plan: 'arranging',
+  project_areas: 'arranging',
   close_thread: 'arranging',
   hold_work: 'arranging',
   answer_question: 'sessions',
