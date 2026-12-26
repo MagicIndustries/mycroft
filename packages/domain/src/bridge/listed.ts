@@ -23,6 +23,21 @@ export type Listed =
   /** A process, and nothing this code knows how to read about it. */
   | 'unknown';
 
+/**
+ * Whether the listing says the session is in the middle of a turn, given what
+ * its own record says. Status busy alone is not enough: a session whose turn
+ * ended (its Stop hook was heard, so the record reads idle) while a background
+ * shell it started was still running stays listed busy, with state blocked,
+ * for as long as that shell runs. Seen 2026-12-27: thread 194's session sat
+ * like that for three hours, and two messages to it waited for a turn end that
+ * had already happened. A record that is a moment behind a prompt just taken
+ * reads idle too, but its listing is not blocked.
+ */
+export function onTurn(agent: ClaudeAgent | undefined, recorded: string | undefined): boolean {
+  if (agent?.status !== 'busy') return false;
+  return !(agent.state === 'blocked' && recorded === 'idle');
+}
+
 export function listed(agent: ClaudeAgent | undefined): Listed {
   if (!agent) return 'gone';
   if (agent.kind === 'background' && agent.pid === undefined) return 'gone';

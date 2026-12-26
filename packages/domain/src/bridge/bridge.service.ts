@@ -50,7 +50,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
-import { listed } from './listed.js';
+import { listed, onTurn } from './listed.js';
 import type { Delivery } from '../messaging/routes.js';
 import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
 import { harnessNotice, promptKind } from './promptKind.js';
@@ -1512,7 +1512,7 @@ async function deliver(
   // and restarting a session in that moment throws its turn away (seen
   // 2026-12-20). So can the record read a moment ago, so it is read again.
   const now = await agentSessionService.findById(target.id);
-  if (agent?.status === 'busy' || now?.state === 'working') {
+  if (onTurn(agent, now?.state) || now?.state === 'working') {
     waking.delete(target.id);
     return 'working';
   }

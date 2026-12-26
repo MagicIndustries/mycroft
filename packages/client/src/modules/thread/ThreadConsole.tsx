@@ -824,8 +824,17 @@ function Rail({
                           aria-current={picked}
                           onClick={(event) => onPick(thread.id, event.metaKey || event.ctrlKey)}
                           className={cn(
-                            'flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left hover:bg-accent/50',
-                            picked ? 'bg-accent' : needs ? 'bg-warning/10' : '',
+                            'flex w-full items-center gap-1.5 rounded pr-2 text-left hover:bg-accent/50',
+                            // The thread at the head of a card is drawn as the thing to pick:
+                            // taller, tinted, and set apart from what was split out of it.
+                            depth === 0 ? 'py-1.5' : 'py-0.5',
+                            picked
+                              ? 'bg-accent'
+                              : needs
+                                ? 'bg-warning/10'
+                                : depth === 0
+                                  ? 'bg-secondary/70'
+                                  : '',
                             over === thread.id && dragged !== thread.id
                               ? 'border-t border-t-primary'
                               : '',
@@ -866,8 +875,12 @@ function Rail({
                           <span
                             className={cn(
                               'min-w-0 flex-1 truncate',
-                              depth === 0 ? 'font-medium' : '',
-                              thread.state === 'done' ? 'text-muted-foreground' : '',
+                              depth === 0 ? 'text-[15px] font-semibold' : 'text-[13px]',
+                              thread.state === 'done'
+                                ? 'text-muted-foreground'
+                                : depth > 0
+                                  ? 'text-foreground/80'
+                                  : '',
                             )}
                           >
                             {thread.title}

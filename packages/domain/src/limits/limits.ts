@@ -65,7 +65,7 @@ export function startHeld(
   const tokens = limits.tokens_per_thread;
   if (tokens && facts.treeTokens >= tokens.amount)
     return {
-      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} tokens and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
+      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} new tokens (re-reads of its own conversation are not counted), and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
     };
   // Usage is guarded by the accounts' own spill points, not by a count of
   // sessions (the operator, 2026-12-26): past it on every account, a new
@@ -170,7 +170,7 @@ export const STARTING_LIMITS: {
     kind: 'tokens_per_thread',
     amount: 25_000_000,
     reason:
-      'A starting figure. The trial threads up to 2026-12-19 used a median of 0.6 million tokens and at most 2.3 million, re-reads included; real work will use more, and this is about ten times the most seen. Replace it from what real threads use.',
+      'A starting figure, counting new tokens only (re-reads left out). The RN notes test of 2026-12-26, six pieces and nine sessions, used 2.0 million new tokens (29 million with re-reads); this is about twelve times that. Replace it from what real threads use.',
   },
   {
     name: 'Conversation size before a fresh session',
