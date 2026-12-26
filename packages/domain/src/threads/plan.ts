@@ -1,3 +1,4 @@
+import type { PlanStepState } from '@app/shared/planStep/planStep.constants.js';
 // A plan is a thread's work broken into steps, each with the steps it depends
 // on. Mycroft runs it in code: a step starts as a thread of its own once every
 // step it depends on is done, and carries their results in its opening
@@ -7,7 +8,7 @@
 // alongside the research it depended on, passed results on by hand, and fell
 // behind its own children. Pure: no database, no clock.
 
-export type StepState = 'waiting' | 'started' | 'done' | 'failed' | 'cancelled';
+export type StepState = PlanStepState;
 
 export interface DraftStep {
   key: string;
@@ -90,9 +91,12 @@ export function readySteps<S extends Step>(steps: S[]): S[] {
   );
 }
 
-/** Every step has finished one way or another: done, or cancelled. */
+/** Every step has finished one way or another: done, cancelled, or set aside. A held step has not. */
 export function allFinished(steps: Step[]): boolean {
-  return steps.length > 0 && steps.every((s) => s.state === 'done' || s.state === 'cancelled');
+  return (
+    steps.length > 0 &&
+    steps.every((s) => s.state === 'done' || s.state === 'cancelled' || s.state === 'set_aside')
+  );
 }
 
 /** Waiting steps that cannot start because something they depend on failed, directly or further back. */
@@ -109,13 +113,19 @@ export function blockedByFailure<S extends Step>(steps: S[]): S[] {
 }
 
 /** A step's opening prompt: its ask, then the results of the steps it depends on. */
-export function stepPrompt(ask: string, deps: { title: string; result: string | null }[]): string {
+export function stepPrompt(
+  ask: string,
+  deps: { title: string; result: string | null; branch?: string | null }[],
+): string {
   if (deps.length === 0) return ask;
   return [
     ask,
     '',
     'This step comes after other steps of the same plan. Their results, as they reported them:',
-    ...deps.map((d) => `\n### ${d.title}\n${d.result ?? '(It left no report.)'}`),
+    ...deps.map(
+      (d) =>
+        `\n### ${d.title}${d.branch ? `\nIts work is on the branch ${d.branch}.` : ''}\n${d.result ?? '(It left no report.)'}`,
+    ),
   ].join('\n');
 }
 
@@ -125,6 +135,8 @@ const MARK: Record<StepState, string> = {
   done: '●',
   failed: '✕',
   cancelled: '–',
+  held: '⏸',
+  set_aside: '⊘',
 };
 
 /** The plan as a short text, for a session: one line a step. */

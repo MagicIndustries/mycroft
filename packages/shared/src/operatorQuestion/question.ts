@@ -29,6 +29,11 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
     thread: z.string().trim().min(1),
     text: z.string().trim().min(1),
   }),
+  // A piece of a list held for the operator (intake): start it, with the
+  // operator's answer added to its ask.
+  z.object({ do: z.literal('release_step'), plan: z.number().int(), step: z.string().min(1) }),
+  // Or leave it out of the list.
+  z.object({ do: z.literal('cancel_step'), plan: z.number().int(), step: z.string().min(1) }),
 ]);
 export type QuestionAction = z.infer<typeof QuestionActionSchema>;
 

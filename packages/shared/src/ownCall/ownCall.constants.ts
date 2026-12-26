@@ -12,5 +12,6 @@ export const OWN_CALL_JOB = [
   'conflict',
   'risk',
   'trial',
+  'intake',
 ] as const;
 export type OwnCallJob = (typeof OWN_CALL_JOB)[number];

@@ -400,6 +400,23 @@ async function launch(
         return;
       }
     }
+    // The first line of a thread the operator started may be a list of
+    // separate pieces of work: intake lays it out as a plan Mycroft runs,
+    // and no session starts for the thread itself.
+    if (
+      sessions.length === 0 &&
+      thread.parent_id === null &&
+      thread.owner === 'operator' &&
+      thread.kind === 'work'
+    ) {
+      for (const take of firstLineHandlers) {
+        const told = await take(thread, entry.body, actor).catch(() => null);
+        if (told) {
+          await settle(told, true);
+          return;
+        }
+      }
+    }
     // A new session is more work at once: it starts only within the limits
     // the operator keeps. Words to a session already there are never held.
     const held = anyway ? null : await limitsService.forStart(thread);
@@ -831,6 +848,17 @@ async function resultOf(threadId: number): Promise<string | null> {
 // `resultClaims` claims has its waiting thread's session dealt with by that
 // claimant, so the report alone never wakes it (a plan step:
 // threads/plans.service.ts).
+/**
+ * Something that may take the first line of an operator's thread before a
+ * session starts for it (threads/intake.service.ts): it returns what the
+ * operator is told when it did, null when the thread should start as usual.
+ */
+type FirstLineHandler = (thread: ThreadRow, text: string, actor: Actor) => Promise<string | null>;
+const firstLineHandlers: FirstLineHandler[] = [];
+export function onFirstLine(handler: FirstLineHandler): void {
+  firstLineHandlers.push(handler);
+}
+
 type ClosedHandler = (closed: ThreadRow, result: string | null, actor: Actor) => Promise<void>;
 const closedHandlers: ClosedHandler[] = [];
 const resultClaims: ((closed: ThreadRow) => Promise<boolean>)[] = [];

@@ -18,6 +18,7 @@ import { noteOwn } from '../orchestrator/own.js';
 import { planService } from '../plan/plan.service.js';
 import { planStepService } from '../planStep/planStep.service.js';
 import { threadService } from '../thread/thread.service.js';
+import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import {
   allFinished,
@@ -29,6 +30,7 @@ import {
   type Step,
   stepPrompt,
 } from './plan.js';
+import type { StepDraft } from './intake.js';
 import { tellThread } from './tell.js';
 import { closeThreadBy, onThreadClosed, splitOff } from './threads.service.js';
 
@@ -139,10 +141,20 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
       const held = await limitsService.forSplit(parent);
       if (held) return held;
       const step = ready.row;
-      const deps = step.dependsOn
-        .map((k) => byKey.get(k))
-        .filter((d): d is PlanStepRow => !!d && d.state === 'done')
-        .map((d) => ({ title: d.title, result: d.result }));
+      const deps = await Promise.all(
+        step.dependsOn
+          .map((k) => byKey.get(k))
+          .filter((d): d is PlanStepRow => !!d && d.state === 'done')
+          .map(async (d) => ({
+            title: d.title,
+            result: d.result,
+            // Where its work is, for a step that brings pieces together.
+            branch:
+              d.thread_id === null
+                ? null
+                : ((await threadWorktreeService.findForThread(d.thread_id))[0]?.branch ?? null),
+          })),
+      );
       // Marked first, so a second pass cannot start it again.
       await planStepService.update(step.id, { state: 'started', startedAt: new Date() }, actor);
       const child = await splitOff(
@@ -358,6 +370,94 @@ export const plansService = {
         .filter(Boolean)
         .join('\n'),
     );
+  },
+
+  /**
+   * A plan Mycroft drafted itself from a list the operator gave (intake), for
+   * a thread with no session: it starts the steps that can go ahead at once.
+   * Returns the plan, and why steps that could start are held, when they are.
+   */
+  async fromIntake(
+    thread: ThreadRow,
+    note: string,
+    steps: StepDraft[],
+    actor: Actor,
+    /** A model the operator named in the line, for every piece. */
+    model: string | null = null,
+  ): Promise<{ plan: PlanRow; held: string | null }> {
+    const plan = await planService.create(
+      { thread_id: thread.id, draftedBy_id: null, status: 'running', note, finishedAt: null },
+      actor,
+    );
+    for (const [position, s] of steps.entries())
+      await planStepService.create(
+        {
+          plan_id: plan.id,
+          key: s.key,
+          title: s.title,
+          ask: s.ask,
+          purpose: s.purpose,
+          model,
+          dependsOn: s.dependsOn,
+          state: s.state,
+          thread_id: null,
+          result: s.why,
+          position,
+          startedAt: null,
+          finishedAt: null,
+        },
+        actor,
+      );
+    void noteOwn({
+      kind: 'plan',
+      thread_id: thread.id,
+      summary: `Plan ${plan.id} laid out by Mycroft from the list in "${thread.title}": ${steps.length} steps (${steps.filter((s) => s.state === 'held').length} held for the operator, ${steps.filter((s) => s.state === 'set_aside').length} set aside)`,
+    });
+    const held = await advance(plan.id, actor);
+    await threadService.announce(thread.id);
+    return { plan, held };
+  },
+
+  /** The operator answered for a held or set-aside piece: it goes ahead, with their answer. */
+  async release(planId: number, key: string, answer: string, actor: Actor): Promise<string> {
+    const plan = await planService.findById(planId);
+    const step = plan
+      ? (await planStepService.findForPlan(plan.id)).find((s) => s.key === key)
+      : undefined;
+    if (!plan || !step) return 'That piece of the plan is no longer there.';
+    if (step.state !== 'held' && step.state !== 'set_aside')
+      return `"${step.title}" is already ${step.state}.`;
+    await planStepService.update(
+      step.id,
+      {
+        state: 'waiting',
+        result: null,
+        ask: answer.trim()
+          ? `${step.ask}\n\nThe operator's answer when asked: ${answer.trim()}`
+          : step.ask,
+      },
+      actor,
+    );
+    if (plan.status !== 'running')
+      await planService.update(plan.id, { status: 'running', finishedAt: null }, actor);
+    const held = await advance(plan.id, actor);
+    await threadService.announce(plan.thread_id);
+    return `Mycroft let "${step.title}" go ahead${held ? `; it starts when there is room (${held})` : ''}.`;
+  },
+
+  /** The operator left a held or set-aside piece out of the list. */
+  async cancelStep(planId: number, key: string, actor: Actor): Promise<string> {
+    const plan = await planService.findById(planId);
+    const step = plan
+      ? (await planStepService.findForPlan(plan.id)).find((s) => s.key === key)
+      : undefined;
+    if (!plan || !step) return 'That piece of the plan is no longer there.';
+    if (step.state !== 'held' && step.state !== 'set_aside' && step.state !== 'waiting')
+      return `"${step.title}" is already ${step.state}.`;
+    await planStepService.update(step.id, { state: 'cancelled', finishedAt: new Date() }, actor);
+    await advance(plan.id, actor);
+    await threadService.announce(plan.thread_id);
+    return `Mycroft left "${step.title}" out.`;
   },
 
   /** A thread's newest plan, for the console. */
