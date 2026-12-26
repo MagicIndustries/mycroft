@@ -89,9 +89,11 @@ describe('work limits', () => {
   });
   it('starts with one limit of each kind that is not about a node, each saying what its figure rests on', () => {
     // The limits on a node are recommended from the node itself (node/recommend.ts).
-    const fromTheNode = ['node_load_percent', 'node_memory_free_gb'];
+    // Sessions per thread is kept for an operator who wants one, but not made:
+    // waiting work is handed on fairly instead (the operator, 2026-12-26).
+    const notMade = ['node_load_percent', 'node_memory_free_gb', 'sessions_per_thread'];
     expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual(
-      WORK_LIMIT_KIND.filter((kind) => !fromTheNode.includes(kind)).sort(),
+      WORK_LIMIT_KIND.filter((kind) => !notMade.includes(kind)).sort(),
     );
     for (const limit of STARTING_LIMITS) {
       expect(limit.amount).toBeGreaterThan(0);

@@ -154,13 +154,6 @@ export const STARTING_LIMITS: {
       'A starting figure, not measured. Sessions share two Claude Max accounts and one machine with your own work, and there is no record yet of how many working sessions those carry. Replace it from quota readings once accounts are tracked.',
   },
   {
-    name: 'Sessions under one thread',
-    kind: 'sessions_per_thread',
-    amount: 4,
-    reason:
-      'A starting figure, not measured. It keeps one piece of work from taking every place under the sessions limit: past this, a session that wants to split more work out asks you. Raise it for work you mean to run as a crew.',
-  },
-  {
     name: 'Session splits that start by themselves',
     kind: 'split_depth',
     amount: 2,
