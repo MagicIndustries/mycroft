@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   STALE_AFTER_MS,
+  STUCK_MAIL_AFTER_MS,
+  stuckMail,
+  closedPrompt,
   finishedUnseen,
   firstTitle,
   matchByName,
@@ -128,5 +131,52 @@ describe('reportBack', () => {
         'Mycroft: the thread "X", which split out of this one and which this one waited on, has been closed by you.\nIt left no report.',
       ),
     ).toBeNull();
+  });
+});
+
+describe('stuckMail', () => {
+  const now = new Date('2026-12-27T04:00:00');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  it('says nothing of mail that has not waited long', () => {
+    expect(stuckMail(null, null, now)).toBeNull();
+    expect(stuckMail({ since: ago(STUCK_MAIL_AFTER_MS - 1000) }, null, now)).toBeNull();
+  });
+  it('tells the operator of mail that has waited longer than a turn takes', () => {
+    // As seen on thread 194: sent at 12:25 to a session idle since 12:08.
+    const said = stuckMail(
+      { since: new Date('2026-12-27T01:25:00') },
+      { state: 'idle', since: new Date('2026-12-27T01:08:00') },
+      now,
+    );
+    expect(said).toBe(
+      "Your message from 01:25 hasn't reached its session: the session has been idle since 01:08. Mycroft keeps trying to hand it over every two minutes.",
+    );
+    expect(stuckMail({ since: ago(STUCK_MAIL_AFTER_MS) }, null, now)).toMatch(
+      /^Your message from \d\d:\d\d hasn't reached its session\. /,
+    );
+  });
+});
+
+describe('closedPrompt', () => {
+  it('hands a line typed in a closed thread to the thread it came from', () => {
+    expect(
+      closedPrompt(
+        { title: 'Design: Mockups' },
+        { id: 191, title: 'rn notes test', closedAt: null },
+        'go with tiles',
+      ),
+    ).toEqual({
+      to: 191,
+      text: 'About "Design: Mockups": go with tiles',
+      said: '"Design: Mockups" is closed, so this went to "rn notes test", the thread it came from.',
+    });
+  });
+  it('refuses it when there is nowhere open to send it', () => {
+    expect(closedPrompt({ title: 'Top' }, null, 'x')).toEqual({
+      refused: '"Top" is closed, so it takes no more prompts. /reopen opens it again.',
+    });
+    expect(
+      closedPrompt({ title: 'Child' }, { id: 1, title: 'P', closedAt: new Date() }, 'x'),
+    ).toHaveProperty('refused');
   });
 });

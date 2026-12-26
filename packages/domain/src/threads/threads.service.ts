@@ -10,7 +10,7 @@ import {
   SESSION_MODEL_AUTO,
   SESSION_MODEL_DEFAULT,
 } from '@app/shared/agentSession/agentSession.constants.js';
-import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
+import { DELIVERY_SAID as DELIVERY } from '@app/shared/bridge/bridge.constants.js';
 import { asTyped, parseLine } from '@app/shared/thread/line.js';
 import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.constants.js';
 import type {
@@ -72,7 +72,9 @@ import {
   sessionName,
   threadState,
   brief,
+  closedPrompt,
   reportBack,
+  stuckMail,
 } from './state.js';
 import { headlineLink, headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
@@ -129,15 +131,17 @@ const held = new Map<number, string[]>();
 // when the server stopped is gone, and its entry then shows as not handed over.
 const launching = new Set<number>();
 
-const DELIVERY: Record<BridgeDelivery, string> = {
-  held: 'Delivered: the session was waiting and has it now.',
-  working: 'Sent: it arrives when the session finishes its current turn.',
-  woken: 'Sent: the session was idle and has been restarted with it.',
-  starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
-  queued:
-    'Queued: the session was started in a terminal, so it arrives with its next prompt there.',
-  kept: 'Kept: the session gets it with its next turn.',
-};
+/**
+ * A risk check that let an action through without the operator: an allowed
+ * verdict decided by the analyzer, an agent or tests. Older checks carry no
+ * detail, so their summary is read: it says "Let through" and who decided.
+ */
+function routineCheck(action: { kind: string; failed: boolean; summary: string; detail: unknown }) {
+  if (action.kind !== 'risk_check' || action.failed) return false;
+  const detail = action.detail as { verdict?: string; decided_by?: string | null } | null;
+  if (detail?.verdict) return detail.verdict === 'allowed' && detail.decided_by !== 'operator';
+  return action.summary.startsWith('Let through') && !action.summary.includes(', by you:');
+}
 
 const NOT_HANDED = 'It was not handed to a session. Say /go to send it.';
 
@@ -212,6 +216,15 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       const other = await agentSessionService.findById(id);
       if (other) titleOf.set(id, other.title);
     }
+  // Mail still waiting to reach the listed threads' sessions.
+  const mailFor = await busMessageService.findQueuedForSessions(sessions.map((s) => s.id));
+  // The titles of the threads they came from, for what typing in a closed one does.
+  const titleOfThread = new Map(rows.map((r) => [r.id, r.title]));
+  for (const id of new Set(rows.flatMap((r) => (r.parent_id === null ? [] : [r.parent_id]))))
+    if (!titleOfThread.has(id)) {
+      const parent = await threadService.findById(id);
+      if (parent) titleOfThread.set(id, parent.title);
+    }
   const now = new Date();
   return rows.map((row) => {
     // Every session it has had, ended and archived ones too: a finished
@@ -276,9 +289,16 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     // question in thread 194 counted twice under its project (2026-12-26). The
     // list still lifts the parent, since a tree ranks by its most pressing thread.
     const question = asked.find((q) => q.thread_id === row.id);
+    const letters = mailFor.filter(
+      (m) => m.toSession_id !== null && sessionIds.has(m.toSession_id),
+    );
+    const oldest = letters[0];
+    const mail = oldest ? { count: letters.length, since: oldest.createdAt } : null;
+    const to = oldest ? mine.find((s) => s.id === oldest.toSession_id) : undefined;
+    const lost = stuckMail(mail, to ? { state: to.state, since: to.stateSince } : null, now);
     const blocked = stuck
       ? (stuck.outcome ?? NOT_HANDED)
-      : (row.attention ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
+      : (row.attention ?? lost ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
     // Held only for want of room: it starts by itself, and wants nothing of the operator.
     const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
     const activeAt = latest(
@@ -292,6 +312,8 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       ownTokens: ownUse.get(row.id) ?? NO_TOKENS,
       needs,
       queued: typed.filter((e) => e.kind === 'later' && e.doneAt === null).length,
+      mail,
+      parentTitle: row.parent_id === null ? null : (titleOfThread.get(row.parent_id) ?? null),
       blocked,
       activeAt,
       nudge: ((n) => (n ? nudgeView(n) : null))(nudges.find((n) => n.thread_id === row.id)),
@@ -1342,6 +1364,17 @@ export const threadsService = {
         row.createdAt,
         `Split out of "${parent?.title ?? `thread ${row.parent_id}`}" (${row.relation === 'blocking' ? 'it waits on this' : 'an aside'})${row.splitFrom ? `: ${firstTitle(row.splitFrom)}` : ''}`,
       );
+      // Closed: said plainly, with where its work went, so it does not look
+      // as if it is still listening (the operator, 2026-12-27).
+      if (row.closedAt)
+        items.push({
+          key: 'reported-to',
+          at: row.closedAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text: `This thread is closed. Its last report went back to "${parent?.title ?? `thread ${row.parent_id}`}", and anything typed here goes there too.`,
+          who: null,
+        });
     }
     for (const child of await threadService.findChildren(threadId)) {
       lifecycle(
@@ -1365,7 +1398,7 @@ export const threadsService = {
         key: `a${action.id}`,
         at: action.createdAt,
         kind: 'mycroft',
-        voice: voiceOf('mycroft', { action: action.kind }),
+        voice: voiceOf('mycroft', { action: action.kind, routine: routineCheck(action) }),
         text: `${action.failed ? 'FAILED: ' : ''}${action.summary}`,
         who: null,
       });
@@ -1542,6 +1575,29 @@ export const threadsService = {
         });
       }
     }
+    // A thread split out of this one that has closed shows what it reported
+    // here, where its work came back to, whether or not this thread's session
+    // was told: an aside, or a plan's step, tells no session (thread 191,
+    // 2026-12-27: five pieces finished and none of them showed here).
+    for (const child of children)
+      if (
+        child.closedAt &&
+        child.kind === 'work' &&
+        !items.some(
+          (i) => i.kind === 'report' && (i.from?.thread_id === child.id || i.who === child.title),
+        )
+      ) {
+        const result = await resultOf(child.id).catch(() => null);
+        items.push({
+          key: `back-${child.id}`,
+          at: child.closedAt,
+          kind: 'report',
+          voice: 'speaks',
+          text: result ?? 'It closed without a report.',
+          who: child.title,
+          from: { thread_id: child.id, title: child.title, purpose: child.purpose },
+        });
+      }
     items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
     return { thread: card, items, history: await typedBy(entries) };
   },
@@ -1733,8 +1789,15 @@ export const threadsService = {
       if (line.fresh || (!target && line.text.startsWith('/')))
         return startThread(line.text, actor, input.model);
       if (!target) return hearGeneral(line.text, actor, input.model);
-      if (target.closedAt)
-        return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
+      if (target.closedAt) {
+        const parent =
+          target.parent_id === null ? null : await threadService.findById(target.parent_id);
+        const goes = closedPrompt(target, parent ?? null, line.text);
+        if ('refused' in goes) return said('error', target.id, goes.refused);
+        const to = parent as ThreadRow;
+        void launch(to, await addEntry(to.id, 'prompt', goes.text, viaGeneral, actor), actor);
+        return said('sent', to.id, goes.said);
+      }
       // A suggestion to split that was showing as this was sent was not taken.
       for (const nudge of await threadNudgeService.findPending([target.id]))
         if (nudge.source === 'typing')

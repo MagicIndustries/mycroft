@@ -29,6 +29,17 @@ const facts = (over: Partial<PackFacts> = {}): PackFacts => ({
 });
 
 describe('renderPack', () => {
+  it('says the size was the only reason, and that waiting messages are new', () => {
+    const none = renderPack(facts());
+    expect(none).toContain('The only reason you were started is the size of that conversation.');
+    expect(none).not.toContain('never reached it');
+    const two = renderPack(facts({ waiting: 2 }));
+    expect(two).toContain('2 messages waiting for it never reached it');
+    expect(two).toContain('answer them as the operator');
+    expect(renderPack(facts({ waiting: 1 }))).toContain(
+      'One message waiting for it never reached it',
+    );
+  });
   it('says why the session was replaced and where the old conversation is', () => {
     const text = renderPack(facts());
     expect(text).toContain('312k tokens');

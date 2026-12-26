@@ -308,3 +308,21 @@ export const STARTING_RULES: StartingRule[] = [
       "Ordinary GitHub work on the operator's own repos (pushing branches, pull requests, issues, comments, merges) is not held. These are: forcing or deleting the default branch, deleting or reshaping a repo, and changing its secrets, variables, protection rules, collaborators, hooks or workflows.",
   },
 ];
+
+const REUSED = /^As analyzed before \(check (\d+)\): /;
+
+/**
+ * The note for an action allowed because exactly it was analyzed before. That
+ * earlier check may itself have been a reuse, so its own "As analyzed before"
+ * is taken off and the first analysis is cited: chains such as "check 45: check
+ * 19: check 7: ..." were piling up (seen 2026-12-27 on thread 194).
+ */
+export function reusedNote(before: { id: number; note: string | null }): string {
+  let note = before.note ?? '';
+  let first = before.id;
+  for (let m = REUSED.exec(note); m; m = REUSED.exec(note)) {
+    first = Number(m[1]);
+    note = note.slice(m[0].length);
+  }
+  return `As analyzed before (check ${first}): ${note}`;
+}

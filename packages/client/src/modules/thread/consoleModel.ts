@@ -508,3 +508,64 @@ export function latestPictures(
       for (const path of picturesIn(item.text)) latest.set(pictureKey(path), item.key);
   return latest;
 }
+
+const clockAt = (at: Date | string) =>
+  new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * What a thread is doing and what typing in it will do, in plain words, for
+ * its header and its prompt box. The operator could not tell that thread 194
+ * was stuck, or that a closed thread was no longer listening (2026-12-27).
+ */
+export function conditionOf(
+  thread: Pick<
+    ThreadCard,
+    'state' | 'kind' | 'parentTitle' | 'stoppedAt' | 'mail' | 'workers' | 'blocked' | 'needs'
+  >,
+): { now: string; typing: string } {
+  const mail = thread.mail
+    ? ` ${thread.mail.count === 1 ? '1 message' : `${thread.mail.count} messages`} waiting to reach its session, since ${clockAt(thread.mail.since)}.`
+    : '';
+  const parent = thread.parentTitle ?? null;
+  switch (thread.state) {
+    case 'done':
+      if (thread.kind === 'helper')
+        return {
+          now: 'Finished; its work went back to the session that started it.',
+          typing: 'This helper has finished. Alt ↑ ↓ moves to another thread.',
+        };
+      return parent
+        ? {
+            now: `Closed. Its last report went back to "${parent}".`,
+            typing: `Closed: typing here goes to "${parent}", the thread it came from.`,
+          }
+        : {
+            now: 'Closed. It takes no more prompts.',
+            typing: 'Closed: it takes no more prompts. /reopen opens it again.',
+          };
+    case 'needs_you':
+      return {
+        now: `Waiting on you: ${thread.blocked ?? thread.needs[0]?.reason ?? 'see below'}${mail}`,
+        typing: 'Typing here answers it.',
+      };
+    case 'running': {
+      const doing = thread.workers.find((w) => w.state === 'working')?.command;
+      return {
+        now: `Working${doing ? `: ${doing}.` : '.'}${mail}`,
+        typing: 'Working: what you type goes in when its current turn ends.',
+      };
+    }
+    case 'waiting':
+      return {
+        now: `Waiting for room to start.${mail}`,
+        typing: 'Waiting for room: what you type is sent when it starts.',
+      };
+    case 'unstarted':
+      return { now: `Not started.${mail}`, typing: 'Typing here starts it.' };
+    default:
+      return {
+        now: `${thread.stoppedAt ? `Stopped at ${clockAt(thread.stoppedAt)}` : 'Stopped'}, and still open: nothing is running.${mail}`,
+        typing: 'Nothing is running: typing here starts it again.',
+      };
+  }
+}

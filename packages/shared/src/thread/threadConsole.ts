@@ -107,6 +107,10 @@ export const ThreadCardSchema = ThreadSchema.extend({
   needs: z.array(NeedItemSchema),
   /** Lines queued with /later and not yet sent on. */
   queued: z.number().int(),
+  /** Messages still waiting to reach its sessions, and since when; null when none. */
+  mail: z.object({ count: z.number().int(), since: z.coerce.date() }).nullable().optional(),
+  /** The title of the thread it split out of; null for a thread at the top. */
+  parentTitle: z.string().nullable().optional(),
   /** A prompt that could not be handed to a session yet, in words; null when none. */
   blocked: z.string().nullable(),
   /** The latest of its own activity and its sessions'. */

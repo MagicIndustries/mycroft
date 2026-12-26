@@ -3,6 +3,7 @@ import {
   actionOf,
   covers,
   patternError,
+  reusedNote,
   ruleFor,
   STARTING_RULES,
   type Action,
@@ -204,5 +205,20 @@ describe('an action as rules see it', () => {
   });
   it('is nothing for a shell call with no command', () => {
     expect(actionOf('Bash', {}, null)).toBeNull();
+  });
+});
+
+describe('reusedNote', () => {
+  it('cites the first analysis, not a chain of reuses', () => {
+    expect(reusedNote({ id: 7, note: 'Reads docs only.' })).toBe(
+      'As analyzed before (check 7): Reads docs only.',
+    );
+    expect(
+      reusedNote({
+        id: 45,
+        note: 'As analyzed before (check 19): As analyzed before (check 7): Reads docs only.',
+      }),
+    ).toBe('As analyzed before (check 7): Reads docs only.');
+    expect(reusedNote({ id: 3, note: null })).toBe('As analyzed before (check 3): ');
   });
 });

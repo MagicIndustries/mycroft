@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadCard } from '@app/shared/thread/threadConsole.js';
 import {
+  conditionOf,
   arrangePins,
   latestPictures,
   pictureKey,
@@ -369,5 +370,39 @@ describe('latestPictures', () => {
     expect(latest.get(pictureKey('final/icon.svg'))).toBe('c');
     expect(latest.get('other/one.svg')).toBe('c');
     expect([...latest.values()]).not.toContain('b');
+  });
+});
+
+describe('conditionOf', () => {
+  const base = {
+    kind: 'work',
+    parentTitle: null,
+    stoppedAt: null,
+    mail: null,
+    workers: [],
+    blocked: null,
+    needs: [],
+  } as unknown as Parameters<typeof conditionOf>[0];
+  it('says a closed child sends what is typed to the thread it came from', () => {
+    const c = conditionOf({ ...base, state: 'done', parentTitle: 'rn notes test' });
+    expect(c.now).toBe('Closed. Its last report went back to "rn notes test".');
+    expect(c.typing).toContain('goes to "rn notes test"');
+    expect(conditionOf({ ...base, state: 'done' }).typing).toContain('/reopen');
+  });
+  it('says when nothing is running and that typing starts it again', () => {
+    expect(conditionOf({ ...base, state: 'idle' }).typing).toBe(
+      'Nothing is running: typing here starts it again.',
+    );
+  });
+  it('says what it is running, and mail that has not reached it', () => {
+    const c = conditionOf({
+      ...base,
+      state: 'running',
+      workers: [{ state: 'working', command: 'Bash git status' }],
+      mail: { count: 2, since: new Date('2026-12-27T01:25:00') },
+    } as unknown as Parameters<typeof conditionOf>[0]);
+    expect(c.now).toMatch(
+      /^Working: Bash git status\. 2 messages waiting to reach its session, since /,
+    );
   });
 });

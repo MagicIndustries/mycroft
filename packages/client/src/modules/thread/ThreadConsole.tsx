@@ -33,7 +33,14 @@ import { pullRequestsIn } from '@app/shared/gitLinks.js';
 import { BranchLink, CommitLink, LinkedText } from '../../ui/GitLinks.js';
 import { Markdown, type TextMode } from '../../ui/Markdown.js';
 import { useFinished } from './finished.js';
-import { MediaStrip, OutputMark, ResultsPanel, picturesIn, useOpenFile } from './Results.js';
+import {
+  MediaStrip,
+  OutputLink,
+  OutputMark,
+  ResultsPanel,
+  picturesIn,
+  useOpenFile,
+} from './Results.js';
 import { PathOpenerProvider } from '../../ui/pathOpener.js';
 import { ThreadMap } from './ThreadMap.js';
 import { noteTyped, readTyped } from './typed.js';
@@ -57,6 +64,7 @@ import { useCan } from '../auth/Guarded.js';
 import {
   MAX_PANES,
   STATE_LABEL,
+  conditionOf,
   SUGGEST_PAUSE_MS,
   type ListGroup,
   arrangePins,
@@ -888,6 +896,17 @@ function Rail({
                           {thread.queued > 0 ? (
                             <span className="shrink-0 text-[11px] text-muted-foreground">
                               {thread.queued} queued
+                            </span>
+                          ) : null}
+                          {thread.mail ? (
+                            <span
+                              className="shrink-0 text-[11px] text-warning"
+                              title={`${thread.mail.count} ${thread.mail.count === 1 ? 'message' : 'messages'} waiting to reach its session`}
+                            >
+                              <span aria-hidden="true">✉{thread.mail.count}</span>
+                              <span className="sr-only">
+                                {thread.mail.count} waiting to reach its session
+                              </span>
                             </span>
                           ) : null}
                           {needs ? (
@@ -1790,6 +1809,7 @@ function Pane({
                   </button>
                 </p>
               ) : null}
+              {thread ? <ConditionLine thread={thread} /> : null}
             </header>
             <div
               ref={scroller}
@@ -1887,6 +1907,28 @@ function Pane({
   );
 }
 
+/** What the thread is doing and what typing in it does, under its title; see conditionOf. */
+function ConditionLine({ thread }: { thread: ThreadCard }) {
+  const { now } = conditionOf(thread);
+  const tone =
+    thread.state === 'needs_you' || thread.mail
+      ? 'text-warning'
+      : thread.state === 'running'
+        ? 'text-success'
+        : 'text-muted-foreground';
+  return (
+    <p className={cn('mt-0.5 flex items-baseline gap-2 text-xs', tone)} role="status">
+      <span className="min-w-0 flex-1 truncate" title={now}>
+        {now}
+      </span>
+      <OutputLink thread={thread} />
+    </p>
+  );
+}
+
+/** Asks the side panel to show its Output tab. */
+const SHOW_OUTPUT = 'mycroft:show-output';
+
 type PanelTab = 'thread' | 'output';
 const PANEL_TAB_KEY = 'mycroft.console.panelTab';
 function readPanelTab(): PanelTab {
@@ -1918,14 +1960,20 @@ function Context({
   });
   // Which of the panel's two tabs is showing; kept in this browser.
   const [tab, setTab] = useState<PanelTab>(readPanelTab);
-  const showTab = (next: PanelTab) => {
+  const showTab = useCallback((next: PanelTab) => {
     setTab(next);
     try {
       localStorage.setItem(PANEL_TAB_KEY, next);
     } catch {
       // It still holds for this visit.
     }
-  };
+  }, []);
+  // The condition line under a thread's title can ask for the Output tab.
+  useEffect(() => {
+    const show = () => showTab('output');
+    window.addEventListener(SHOW_OUTPUT, show);
+    return () => window.removeEventListener(SHOW_OUTPUT, show);
+  }, [showTab]);
   const produced =
     thread && transcript.data?.status === 200
       ? pullRequestsIn(
@@ -3166,10 +3214,8 @@ export function ThreadConsole() {
                     ? `Type to reply to "${picked.title}"; it takes you into the thread.`
                     : target === null
                       ? 'What do you want done? A plain line starts a new thread.'
-                      : focused?.state === 'done'
-                        ? focused.kind === 'helper'
-                          ? 'This helper has finished and handed its work back. Alt ↑ ↓ moves to another thread.'
-                          : 'This thread is closed. /reopen opens it again; Alt ↑ ↓ moves to another.'
+                      : focused
+                        ? conditionOf(focused).typing
                         : 'Say something to this thread.'
                 : 'You are not allowed to type here.'
             }
