@@ -412,6 +412,10 @@ export const plansService = {
       kind: 'plan',
       thread_id: thread.id,
       summary: `Plan ${plan.id} laid out by Mycroft from the list in "${thread.title}": ${steps.length} steps (${steps.filter((s) => s.state === 'held').length} held for the operator, ${steps.filter((s) => s.state === 'set_aside').length} set aside)`,
+      detail: {
+        plan_id: plan.id,
+        steps: steps.map((s) => ({ key: s.key, areas: s.areas, ordered: s.ordered })),
+      },
     });
     const held = await advance(plan.id, actor);
     await threadService.announce(thread.id);

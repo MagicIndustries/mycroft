@@ -83,6 +83,24 @@ describe('intake', () => {
     // w changes the same place as x and y, so it waits on both.
     expect(deps['w']).toEqual(['x', 'y']);
     expect(deps['x']).toEqual([]);
+    expect(steps.find((s) => s.key === 'y')?.ordered).toEqual([
+      'after x (packages/scene/src/vendor meets packages/scene)',
+    ]);
+  });
+
+  it('does not order pieces that only share a top-level folder', () => {
+    const steps = planFrom(
+      answer([
+        item({ key: 'catalogue', areas: ['src', 'src/screens/catalogue'] }),
+        item({ key: 'profile', areas: ['src/screens/profile', 'app'] }),
+        item({ key: 'names', areas: ['src/', 'app'] }),
+      ]),
+    );
+    expect(steps.filter((s) => s.key !== 'bring-together').map((s) => s.dependsOn)).toEqual([
+      [],
+      [],
+      [],
+    ]);
   });
 
   it('carries the instruction for every piece into each ask, and names the combined result', () => {
