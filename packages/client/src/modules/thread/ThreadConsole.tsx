@@ -295,6 +295,7 @@ const HELP: [string, string][] = [
   ['/new text', 'a new thread, even with one in focus'],
   ['/note text', 'filed; nothing is started'],
   ['/later text', 'queued; /go sends it on'],
+  ['/interrupt text', 'stop what its session is doing and start it on this'],
   ['@name text', 'send to a thread by a word of its title'],
   ['@name', 'focus that thread (Tab completes)'],
   ['/title text', 'rename the thread'],

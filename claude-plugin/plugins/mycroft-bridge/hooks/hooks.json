@@ -121,6 +121,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" PostToolUse 5",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

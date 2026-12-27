@@ -70,4 +70,13 @@ describe('a line typed at the prompt', () => {
     expect(parseLine('@news /purpose none')).toEqual({ do: 'purpose', text: 'none', to: 'news' });
     expect(parseLine('/purpose')).toMatchObject({ do: 'error' });
   });
+
+  it('interrupts with words to start on, or alone', () => {
+    expect(parseLine('/interrupt stop, use the other API')).toEqual({
+      do: 'interrupt',
+      to: null,
+      text: 'stop, use the other API',
+    });
+    expect(parseLine('@191 /interrupt')).toEqual({ do: 'interrupt', to: '191', text: null });
+  });
 });

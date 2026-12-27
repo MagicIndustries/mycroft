@@ -58,17 +58,21 @@ async function systemActor(): Promise<Actor> {
 // The starting rules are made once, the first time the gate is used. After
 // that they are the operator's: one that was retired or deleted is not made
 // again, because the check is only whether any starting rule was ever made.
+// A rule marked addedLater is the exception: see StartingRule.
 let started: Promise<void> | null = null;
 function ensureStarting(): Promise<void> {
   started ??= (async () => {
     const actor = await systemActor();
     const all = await riskRuleService.findAll();
-    if (all.some((rule) => rule.source === 'seed')) return;
-    for (const rule of STARTING_RULES)
+    const seeded = all.some((rule) => rule.source === 'seed');
+    const named = new Set(all.map((rule) => rule.name));
+    for (const { addedLater, ...rule } of STARTING_RULES) {
+      if (seeded && !(addedLater && !named.has(rule.name))) continue;
       await riskRuleService.create(
         { ...rule, project_id: null, testCommand: null, source: 'seed' },
         actor,
       );
+    }
   })();
   started.catch(() => {
     started = null;

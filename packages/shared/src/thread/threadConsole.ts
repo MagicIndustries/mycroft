@@ -108,7 +108,18 @@ export const ThreadCardSchema = ThreadSchema.extend({
   /** Lines queued with /later and not yet sent on. */
   queued: z.number().int(),
   /** Messages still waiting to reach its sessions, and since when; null when none. */
-  mail: z.object({ count: z.number().int(), since: z.coerce.date() }).nullable().optional(),
+  // `why` is what the operator was told when the oldest was sent (where it is
+  // waiting); `lost` is true once it has waited longer than any turn
+  // plausibly takes (state.ts, STUCK_MAIL_AFTER_MS).
+  mail: z
+    .object({
+      count: z.number().int(),
+      since: z.coerce.date(),
+      why: z.string().nullable().optional(),
+      lost: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
   /** The title of the thread it split out of; null for a thread at the top. */
   parentTitle: z.string().nullable().optional(),
   /** A prompt that could not be handed to a session yet, in words; null when none. */

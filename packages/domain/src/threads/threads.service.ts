@@ -299,9 +299,22 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       (m) => m.toSession_id !== null && sessionIds.has(m.toSession_id),
     );
     const oldest = letters[0];
-    const mail = oldest ? { count: letters.length, since: oldest.createdAt } : null;
     const to = oldest ? mine.find((s) => s.id === oldest.toSession_id) : undefined;
-    const lost = stuckMail(mail, to ? { state: to.state, since: to.stateSince } : null, now);
+    const lost = stuckMail(
+      oldest ? { since: oldest.createdAt } : null,
+      to ? { state: to.state, since: to.stateSince } : null,
+      now,
+    );
+    // Where it waits, as the operator was told when the latest line was sent.
+    const told = typed.findLast((e) => e.kind === 'prompt' && e.session_id === to?.id)?.outcome;
+    const mail = oldest
+      ? {
+          count: letters.length,
+          since: oldest.createdAt,
+          why: told ?? null,
+          lost: lost !== null,
+        }
+      : null;
     const blocked = stuck
       ? (stuck.outcome ?? NOT_HANDED)
       : (row.attention ?? lost ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
@@ -377,6 +390,30 @@ async function touch(threadId: number | null, actor: Actor): Promise<void> {
   await threadService.announce(threadId ?? 0);
 }
 
+// Said to a session with each line the operator types to it, so the operator
+// hears at once, in the session's own words, what is being done about it (the
+// operator's report, 2026-12-27: a line in thread 191 was worked on with
+// nothing to say it had been heard or what was happening).
+const HEARD =
+  '(From the operator. Before anything else, say in a few words what you will do about this with note_progress, so they know it was heard.)';
+
+/**
+ * The job a session left running in the background, as its command, cut
+ * short: the newest shell call it started with run_in_background. A guess
+ * when it started several; null when none is on record.
+ */
+async function backgroundJobOf(sessionId: number): Promise<string | null> {
+  for (const call of await sessionEventService.findCommands(sessionId, '', RECENT)) {
+    const input = (call.payload as Record<string, unknown> | null)?.['tool_input'] as
+      | Record<string, unknown>
+      | undefined;
+    if (input?.['run_in_background'] !== true || typeof input['command'] !== 'string') continue;
+    const command = input['command'].replace(/^cd [^;&]+[;&]+\s*/, '').trim();
+    return `\`${command.length > 80 ? `${command.slice(0, 79)}…` : command}\``;
+  }
+  return null;
+}
+
 /**
  * Hand a prompt to the thread's session, starting one when it has none that is
  * still running. What happened is written on the entry; an entry left without
@@ -407,11 +444,18 @@ async function launch(
     if (live) {
       const sent = await bridgeService.sendFromOperator(
         live.id,
-        [entry.body, ...news].join('\n'),
+        [entry.body, ...news, '', HEARD].join('\n'),
         actor,
       );
       if (sent) {
-        await settle(DELIVERY[sent.how], true, live.id);
+        const job = sent.how === 'background' ? await backgroundJobOf(live.id) : null;
+        await settle(
+          job
+            ? `${DELIVERY.background.replace('a job it started in the background', `a job it started in the background (${job})`)}`
+            : DELIVERY[sent.how],
+          true,
+          live.id,
+        );
         return;
       }
     }
@@ -555,7 +599,7 @@ async function launch(
       );
     else {
       await settle(
-        `Started the session ${started.title} in ${place.cwd}${folder ? `, with ${basename(folder.path)} brought in` : ', with no repo'}.${started.reason ? ` The router chose ${started.model}: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
+        `Got it. I have started a session on this${folder ? ` in ${basename(folder.path)}` : ''}${started.reason ? `, on ${started.model}` : ''}.${started.reason ? ` The router chose it: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
         true,
       );
     }
@@ -1284,7 +1328,12 @@ export const threadsService = {
           key: `o${entry.id}`,
           at: entry.doneAt ?? entry.updatedAt ?? entry.createdAt,
           kind: 'mycroft',
-          voice: voiceOf('mycroft', { general: threadId === undefined }),
+          // What became of a line the operator typed is Mycroft's answer to
+          // it, said to them, not background: it is how they know it was heard.
+          voice:
+            entry.kind === 'prompt'
+              ? 'speaks'
+              : voiceOf('mycroft', { general: threadId === undefined }),
           text: entry.outcome,
           who: null,
         });
@@ -1930,6 +1979,51 @@ export const threadsService = {
       if (!next) return said('error', target.id, `Nothing is waiting on "${target.title}".`);
       void launch(target, next, actor, true);
       return said('sent', target.id, `Sending on: ${firstTitle(next.body)}`);
+    }
+
+    // Stop what the thread's session is doing and start it again on this:
+    // the operator's word goes ahead of whatever it was in the middle of.
+    if (line.do === 'interrupt') {
+      if (!target)
+        return said('error', null, '/interrupt needs a thread: focus one, or use @name.');
+      if (target.closedAt)
+        return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
+      const sessions = await agentSessionService.findForThreads([target.id]);
+      const live = [...sessions].reverse().find((s) => s.state !== 'ended');
+      const entry = line.text
+        ? await addEntry(target.id, 'prompt', line.text, viaGeneral, actor)
+        : null;
+      if (!live) {
+        // Nothing is running to stop: the words go in as any line does.
+        if (!entry) return said('error', target.id, `Nothing is running in "${target.title}".`);
+        void launch(target, entry, actor);
+        return said('sent', target.id, `Nothing was running in "${target.title}"; sent.`);
+      }
+      const how = await bridgeService.interrupt(
+        live.id,
+        actor,
+        line.text ? [line.text, '', HEARD].join('\n') : null,
+      );
+      const outcome = {
+        restarted: line.text
+          ? 'Got it. I stopped what its session was doing and started it again on this.'
+          : 'I stopped what its session was doing and started it again on what was waiting for it.',
+        stopped:
+          'I stopped what its session was doing. It picks up from its own conversation with your next line.',
+        not_ours:
+          'Its session runs in a terminal, so it cannot be stopped from here. Your line goes in with the next prompt typed there.',
+        gone: 'Its session had already ended.',
+        failed:
+          'I stopped its session, but it did not start again. What was waiting is kept for its next turn: say anything here to try again.',
+      }[how];
+      if (entry)
+        await threadEntryService.update(
+          entry.id,
+          { outcome, doneAt: new Date(), session_id: live.id },
+          actor,
+        );
+      await touch(target.id, actor);
+      return said(how === 'failed' || how === 'not_ours' ? 'error' : 'sent', target.id, outcome);
     }
 
     // What is left changes the thread itself, so it needs one.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listed, onTurn } from './listed.js';
+import { listed, OWN_JOB_AFTER_MS, onOwnJob, onTurn } from './listed.js';
 
 const bg = { sessionId: 's', kind: 'background' };
 
@@ -36,5 +36,28 @@ describe('onTurn', () => {
     // As seen 2026-12-27 on thread 194: Stop heard, a shell still running.
     expect(onTurn({ ...bg, pid: 1, status: 'busy', state: 'blocked' }, 'idle')).toBe(false);
     expect(onTurn({ ...bg, pid: 1, status: 'busy', state: 'blocked' }, 'working')).toBe(true);
+  });
+});
+
+describe('onOwnJob', () => {
+  const busy = { sessionId: 's', kind: 'background', pid: 1, status: 'busy', state: 'working' };
+  const now = new Date('2026-12-27T09:00:00Z').getTime();
+  const idleFor = (ms: number) => ({ state: 'idle', since: new Date(now - ms) });
+
+  it('takes a busy listing after a heard turn end for a job left running', () => {
+    expect(onOwnJob(busy as never, idleFor(11 * 60_000), now)).toBe(true);
+  });
+
+  it('takes a record only a moment idle for one that has not caught up', () => {
+    expect(onOwnJob(busy as never, idleFor(500), now)).toBe(false);
+    expect(onOwnJob(busy as never, idleFor(OWN_JOB_AFTER_MS - 1), now)).toBe(false);
+  });
+
+  it('is false for a session at work or not busy', () => {
+    expect(onOwnJob(busy as never, { state: 'working', since: new Date(0) }, now)).toBe(false);
+    expect(onOwnJob({ ...busy, status: 'idle' } as never, idleFor(OWN_JOB_AFTER_MS), now)).toBe(
+      false,
+    );
+    expect(onOwnJob(undefined, idleFor(OWN_JOB_AFTER_MS), now)).toBe(false);
   });
 });

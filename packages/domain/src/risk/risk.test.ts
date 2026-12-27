@@ -128,9 +128,22 @@ describe('the starting rules', () => {
     expect(decided(bash('git push -u origin feat/x'))).toBeNull();
     expect(decided(bash('git push --force-with-lease origin feat/x'))).toBeNull();
     expect(decided(bash('gh pr create --fill'))).toBeNull();
-    expect(decided(bash('gh pr merge 12 --squash'))).toBeNull();
     expect(decided(bash('gh issue comment 4 -b done'))).toBeNull();
-    expect(decided(bash('git push origin main'))).toBeNull();
+    expect(decided(bash('git push -u origin HEAD:refs/heads/mycroft/t360-test-notes'))).toBeNull();
+    expect(decided(bash('git push origin feat/test'))).toBeNull();
+    expect(decided(bash('git push origin test-fix'))).toBeNull();
+  });
+
+  it('hold every merge, and every push to main or a deploy branch', () => {
+    const held = /^operator: Merging/;
+    expect(decided(bash('gh pr merge 12 --squash'))).toMatch(held);
+    expect(decided(bash('gh pr merge 52 --merge --match-head-commit 60bd'))).toMatch(held);
+    expect(decided(bash('gh api repos/o/r/pulls/7/merge -X PUT'))).toMatch(held);
+    expect(decided(bash('git push origin main'))).toMatch(held);
+    expect(decided(bash('git push origin aed8ff17:test 2>&1 | tail -2'))).toMatch(held);
+    expect(decided(bash('git fetch -q; git push origin aed8ff17:prod 2>&1'))).toMatch(held);
+    expect(decided(bash('git push origin fd5623ca:refs/heads/test 2>&1'))).toMatch(held);
+    expect(decided(bash('git push origin HEAD:production'))).toMatch(held);
   });
 
   it('hold the critical GitHub changes', () => {
