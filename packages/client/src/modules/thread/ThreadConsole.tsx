@@ -178,6 +178,7 @@ export const SPLIT_MARK = {
 
 export const GLYPH: Record<ThreadCard['state'], { shape: string; tone: string }> = {
   needs_you: { shape: '!', tone: 'text-warning' },
+  stuck: { shape: '⚠', tone: 'text-destructive' },
   running: { shape: '●', tone: 'text-success' },
   waiting: { shape: '◔', tone: 'text-primary' },
   idle: { shape: '○', tone: 'text-muted-foreground' },
@@ -851,13 +852,10 @@ function Rail({
                             // The thread at the head of a card is drawn as the thing to pick:
                             // taller, tinted, and set apart from what was split out of it.
                             depth === 0 ? 'py-1.5' : 'py-0.5',
-                            picked
-                              ? 'bg-accent'
-                              : needs || below.length > 0
-                                ? 'bg-warning/10'
-                                : depth === 0
-                                  ? 'bg-secondary/70'
-                                  : '',
+                            // Only the picked thread is tinted as picked; a thread that needs
+                            // the operator says so with its chip alone, so it is never taken
+                            // for the one in focus (the operator, 2026-12-28).
+                            picked ? 'bg-accent' : depth === 0 ? 'bg-secondary/70' : '',
                             over === thread.id && dragged !== thread.id
                               ? 'border-t border-t-primary'
                               : '',

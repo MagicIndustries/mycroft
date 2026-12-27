@@ -16,6 +16,8 @@ import { noteOwn } from '../orchestrator/own.js';
 import { threadService } from '../thread/thread.service.js';
 import { plansService } from '../threads/plans.service.js';
 import { onTypedAnswer, splitOff, threadsService } from '../threads/threads.service.js';
+import { onReplyQuestion } from '../handover/handover.service.js';
+import { settledBy, shareAnswer, tellSettled } from './settled.js';
 import { optionsOf } from './view.js';
 
 // A question a session puts to the operator, carried as data. Nothing reads it
@@ -117,6 +119,23 @@ export const questionsService = {
     const session = await agentSessionService.resolveLive(input.from);
     if (!session) return null;
     const actor = await systemActor();
+    // Already answered elsewhere in the chain: it gets his answer, he is not asked again.
+    if (session.thread_id !== null) {
+      const found = await settledBy(session.thread_id, input.question).catch(() => null);
+      if (found) {
+        await tellSettled(
+          { id: session.id, thread_id: session.thread_id },
+          input.question,
+          found,
+          actor,
+          false,
+        );
+        return {
+          ok: true,
+          text: `Not asked: the operator already answered this in "${found.decision.where}": "${found.decision.answer}". ${found.tell} Go on with that; ask again only if your question is truly different, and say how.`,
+        };
+      }
+    }
     const recommended =
       input.recommended !== undefined && input.recommended <= input.options.length
         ? String(input.recommended)
@@ -235,6 +254,7 @@ export const questionsService = {
             : 'Sent to the session that asked.';
       }
     }
+    void shareAnswer(row, answer, actor).catch(() => undefined);
     void noteOwn({
       kind: 'answer_question',
       thread_id: row.thread_id,
@@ -249,6 +269,15 @@ export const questionsService = {
     return { ok: true, message: [outcome, told].filter(Boolean).join(' ') };
   },
 };
+
+// A question in a session's closing words that an earlier answer settles.
+onReplyQuestion(async (session, text, actor) => {
+  if (session.thread_id === null) return false;
+  const found = await settledBy(session.thread_id, text);
+  if (!found) return false;
+  await tellSettled(session, text, found, actor);
+  return true;
+});
 
 // A line typed in the thread answers it as typed words do in the card.
 onTypedAnswer(async (id, option, text, actor) => {

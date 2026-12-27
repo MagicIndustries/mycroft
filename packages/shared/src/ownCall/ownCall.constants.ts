@@ -13,6 +13,8 @@ export const OWN_CALL_JOB = [
   'risk',
   'trial',
   'intake',
+  // Whether a question a session asks is already answered by the operator elsewhere in its chain.
+  'settled',
   'project_areas',
   // The done gate's independent reviewer (threads/reviewer.ts).
   'review',

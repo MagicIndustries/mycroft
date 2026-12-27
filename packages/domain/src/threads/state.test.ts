@@ -26,6 +26,18 @@ const facts = {
 };
 
 describe('the state of a thread', () => {
+  // The operator, 2026-12-28: "needs you" only for a question or a permission.
+  it('needs the operator only for a question or a permission; trouble is stuck', () => {
+    expect(threadState({ ...facts, workers: [{ state: 'idle', needs: 'permission' }] }, now)).toBe(
+      'needs_you',
+    );
+    expect(threadState({ ...facts, workers: [{ state: 'idle', needs: 'failure' }] }, now)).toBe(
+      'stuck',
+    );
+    expect(threadState({ ...facts, trouble: true }, now)).toBe('stuck');
+    expect(threadState({ ...facts, trouble: true, blocked: true }, now)).toBe('needs_you');
+  });
+
   it('is waiting on the operator before it is running', () => {
     const workers = [
       { state: 'working', needs: 'nothing' },

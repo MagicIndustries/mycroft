@@ -18,8 +18,10 @@ export interface StateFacts {
   needs: number;
   /** A prompt is being handed to a session right now. */
   starting: boolean;
-  /** A prompt cannot be handed over until the operator says something. */
+  /** A question or something Mycroft wants looked at waits on the operator. */
   blocked: boolean;
+  /** Something went wrong that is Mycroft's to put right, not the operator's to answer. */
+  trouble?: boolean;
   /** A prompt is held only until there is room for another session; nothing is wanted of the operator. */
   waiting?: boolean;
   /** It has been given at least one prompt. */
@@ -32,8 +34,13 @@ export interface StateFacts {
  */
 export function threadState(facts: StateFacts, now: Date): ThreadState {
   if (facts.closedAt) return 'done';
-  if (facts.blocked || facts.needs > 0 || facts.workers.some((w) => w.needs !== 'nothing'))
+  if (
+    facts.blocked ||
+    facts.needs > 0 ||
+    facts.workers.some((w) => w.needs === 'question' || w.needs === 'permission')
+  )
     return 'needs_you';
+  if (facts.trouble || facts.workers.some((w) => w.needs === 'failure')) return 'stuck';
   if (facts.starting || facts.workers.some((w) => w.state === 'working')) return 'running';
   if (facts.waiting) return 'waiting';
   if (!facts.prompted && facts.workers.length === 0) return 'unstarted';
@@ -55,7 +62,12 @@ export function finishedUnseen(thread: {
   seenAt: Date | null;
 }): boolean {
   if (thread.owner !== 'operator' || thread.kind !== 'work') return false;
-  if (thread.state !== 'idle' && thread.state !== 'needs_you' && thread.state !== 'done')
+  if (
+    thread.state !== 'idle' &&
+    thread.state !== 'needs_you' &&
+    thread.state !== 'stuck' &&
+    thread.state !== 'done'
+  )
     return false;
   if (thread.stoppedAt === null) return false;
   return thread.seenAt === null || thread.stoppedAt.getTime() > thread.seenAt.getTime();

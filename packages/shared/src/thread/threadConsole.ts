@@ -25,8 +25,13 @@ import { FILE_KIND } from './paths.js';
 
 // Most pressing first: this is also the order the console lists them in.
 // `waiting`: it has work to start and is held until there is room for another session.
+// `stuck`: something went wrong that is Mycroft's to put right (a message that
+// has not gone in, a line not handed over, a turn cut short), not a question
+// for the operator. "Needs you" is only for a question or a permission (the
+// operator, 2026-12-28).
 export const THREAD_STATE = [
   'needs_you',
+  'stuck',
   'running',
   'waiting',
   'idle',

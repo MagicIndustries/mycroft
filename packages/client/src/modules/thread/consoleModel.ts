@@ -15,6 +15,7 @@ export const MAX_PANES = 3;
 
 export const STATE_LABEL: Record<ThreadCard['state'], string> = {
   needs_you: 'Needs you',
+  stuck: 'Stuck',
   running: 'Running',
   waiting: 'Waiting for room',
   idle: 'Idle',

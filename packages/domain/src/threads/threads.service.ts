@@ -413,7 +413,11 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
                   workers,
                   needs: needs.length,
                   starting,
-                  blocked: blocked !== null && !waitingForRoom,
+                  // Only a question, or something Mycroft asked to be looked at,
+                  // is the operator's; a line not handed over or a message lost
+                  // is Mycroft's own trouble.
+                  blocked: !stuck && !lost && blocked !== null,
+                  trouble: (stuck !== undefined && !waitingForRoom) || lost !== null,
                   waiting: waitingForRoom,
                   prompted: typed.some((e) => e.kind === 'prompt'),
                 },
@@ -1704,6 +1708,7 @@ export const threadsService = {
       'conflict',
       'risk_check',
       'hold_work',
+      'settled_question',
     ]))
       items.push({
         key: `a${action.id}`,

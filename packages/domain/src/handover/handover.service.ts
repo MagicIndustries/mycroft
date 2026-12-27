@@ -35,6 +35,17 @@ const ASKED_AGAIN_MS = 6 * 60 * 60_000;
  * session is woken for it. Returns false when the operator already answered
  * the same question lately, so nothing is raised again.
  */
+type SettleFirst = (
+  session: { id: number; thread_id: number | null },
+  text: string,
+  actor: Actor,
+) => Promise<boolean>;
+let settleFirst: SettleFirst | null = null;
+/** Who checks a question against what the operator already answered, before it is put to him (questions/settled.ts). */
+export function onReplyQuestion(handler: SettleFirst): void {
+  settleFirst = handler;
+}
+
 async function raiseAsked(
   session: { id: number; thread_id: number | null; title: string },
   text: string,
@@ -52,6 +63,8 @@ async function raiseAsked(
     )
   )
     return false;
+  // Already answered elsewhere in the chain: the session is told, not him.
+  if (settleFirst && (await settleFirst(session, text, actor).catch(() => false))) return false;
   for (const q of rows)
     if (q.status === 'open' && q.session_id === session.id && fromReply(q))
       await operatorQuestionService.update(
@@ -134,7 +147,9 @@ export const handoverService = {
     if (read.needs === 'question' && !input.failed) {
       const text = askedInReply(input.reply);
       if (text) {
-        await raiseAsked(session, text, actor);
+        // The check against earlier answers can take seconds; the turn's
+        // record does not wait on it.
+        void raiseAsked(session, text, actor).catch(() => undefined);
         read = { needs: 'nothing', needsNote: null };
       }
     }

@@ -42,6 +42,7 @@ const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   close_thread: 'arranging',
   hold_work: 'arranging',
   answer_question: 'sessions',
+  settled_question: 'sessions',
   bring_repo: 'arranging',
   relay_merge: 'arranging',
   update_checkout: 'arranging',
