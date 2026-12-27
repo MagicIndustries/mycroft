@@ -18,6 +18,7 @@ import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.se
 import { noteOwn } from '../orchestrator/own.js';
 import { askClaude } from '../ownCall/ask.js';
 import { forThread } from '../ownCall/context.js';
+import { planService } from '../plan/plan.service.js';
 import { planStepService } from '../planStep/planStep.service.js';
 import { resultPacketService } from '../resultPacket/resultPacket.service.js';
 import { threadService } from '../thread/thread.service.js';
@@ -201,17 +202,28 @@ async function factsOf(
 /** Whether this branch goes through the gate itself, or is carried on by other work. */
 async function applies(thread: ThreadRow, worktree: WorktreeRow): Promise<boolean> {
   const step = await planStepService.findByThread(thread.id);
-  const hasDependents = step
-    ? (await planStepService.findForPlan(step.plan_id)).some((s) =>
-        (s.dependsOn ?? []).includes(step.key),
-      )
-    : false;
+  if (step) {
+    // A plan step: carried on by a step that depends on it, or by the plan's
+    // own thread when the plan was drafted as one combined result. Otherwise
+    // each step's work is delivered by itself (trial plan of threads 363 and
+    // 364, 2026-12-27: two separate changes asked for, two pull requests).
+    const plan = await planService.findById(step.plan_id);
+    const hasDependents = (await planStepService.findForPlan(step.plan_id)).some((s) =>
+      (s.dependsOn ?? []).includes(step.key),
+    );
+    return gateApplies({
+      hasDependents: hasDependents || plan?.combined === true,
+      parentCarries: false,
+    });
+  }
+  // A split a session asked for, whose branch started from the waiting
+  // thread's branch of the same repo: that thread carries on with it.
   let parentCarries = false;
   if (thread.parent_id !== null && thread.relation === 'blocking') {
     const theirs = await threadWorktreeService.findInFolder(thread.parent_id, worktree.folder_id);
     parentCarries = theirs !== undefined;
   }
-  return gateApplies({ hasDependents, parentCarries });
+  return gateApplies({ hasDependents: false, parentCarries });
 }
 
 /** What was asked for: the thread's prompts, oldest first. */
