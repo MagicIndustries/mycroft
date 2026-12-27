@@ -88,6 +88,7 @@ import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
+import { type OpenQuestion, routeTyped } from './typedAnswer.js';
 import { replaceService } from './replace.service.js';
 import { CARRIED, splitBackground } from './splitBackground.js';
 import { titleThread } from './titler.js';
@@ -940,7 +941,45 @@ export function onFirstLine(handler: FirstLineHandler): void {
  */
 type CloseHold = (thread: ThreadRow) => Promise<boolean>;
 const closeHolds: CloseHold[] = [];
-type TypedAnswer = (questionId: number, text: string, actor: Actor) => Promise<string>;
+type TypedAnswer = (
+  questionId: number,
+  option: number | undefined,
+  text: string | undefined,
+  actor: Actor,
+) => Promise<string>;
+
+// PLACEHOLDER, not measured: how many levels under a thread its questions are
+// gathered from. A list's step under a thread, and a thread split from that
+// step, are the deepest seen so far.
+const QUESTION_DEPTH = 3;
+
+/**
+ * The questions waiting on the operator in a thread and the threads under it,
+ * oldest first, as the line typed there is routed to them (typedAnswer.ts).
+ */
+async function openQuestionsAround(thread: ThreadRow): Promise<OpenQuestion[]> {
+  const out: (OpenQuestion & { at: number })[] = [];
+  let level: ThreadRow[] = [thread];
+  for (let depth = 0; depth <= QUESTION_DEPTH && level.length > 0; depth++) {
+    const next: ThreadRow[] = [];
+    for (const t of level) {
+      for (const q of await operatorQuestionService.findOpenForThread(t.id)) {
+        const options = (q.options ?? []) as { label: string; action?: { do?: string } }[];
+        out.push({
+          id: q.id,
+          where: t.id === thread.id ? null : t.title,
+          question: q.question,
+          options,
+          settle: options.some((o) => o.action?.do === 'settle_delivery'),
+          at: q.createdAt.getTime(),
+        });
+      }
+      if (depth < QUESTION_DEPTH) next.push(...(await threadService.findChildren(t.id)));
+    }
+    level = next;
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...q }) => q);
+}
 let typedAnswer: TypedAnswer | null = null;
 /** How a line typed in a thread answers a question that carries out an action (questions.service). */
 export function onTypedAnswer(handler: TypedAnswer): void {
@@ -1904,34 +1943,22 @@ export const threadsService = {
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
-      // Built work waiting on the operator in this thread (one or a whole
-      // batch): the line answers that, by number, and goes to the pieces it
-      // names rather than to this thread's session.
-      const open = await operatorQuestionService.findOpenForThread(target.id);
-      const settling = open.find((q) =>
-        (q.options as { action?: { do?: string } }[]).some(
-          (o) => o.action?.do === 'settle_delivery',
-        ),
-      );
-      if (settling && typedAnswer) {
-        const out = await typedAnswer(settling.id, line.text, actor);
+      // Questions waiting on the operator here or in a thread under it: the
+      // line answers them, by number, and Mycroft carries the answer out
+      // (questions.service), rather than handing the words to this thread's
+      // session as a prompt (thread 205, 2026-12-27).
+      const open = await openQuestionsAround(target);
+      if (open.length > 0 && typedAnswer) {
+        const routed = routeTyped(line.text, open);
+        const asked = 'list' in routed ? undefined : open.find((q) => q.id === routed.to);
+        const out =
+          'list' in routed
+            ? routed.list
+            : `Got it: answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${routed.option ? ` with option ${routed.option}` : ''}. ${await typedAnswer(routed.to, routed.option, routed.text, actor)}`;
         await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
         await touch(target.id, actor);
         return said('sent', target.id, out);
       }
-      // Saying something in the thread answers what it asked: the words go to
-      // its session as the prompt itself, so nothing is sent a second time.
-      for (const question of open)
-        await operatorQuestionService.update(
-          question.id,
-          {
-            status: 'answered',
-            answer: line.text,
-            answeredAt: new Date(),
-            outcome: 'Answered by typing in the thread.',
-          },
-          actor,
-        );
       void launch(target, entry, actor);
       return said('sent', target.id, `Sent to "${target.title}".`);
     }

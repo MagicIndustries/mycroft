@@ -28,7 +28,7 @@ export type BridgeDelivery = (typeof BRIDGE_DELIVERY)[number];
 export const DELIVERY_SAID: Record<BridgeDelivery, string> = {
   held: 'Got it. Its session was waiting for your answer and has it now.',
   working: 'Got it. Its session is in the middle of something; this reaches it at its next step.',
-  woken: 'Got it. Its session had stopped, so I have started it again on this.',
+  woken: 'Got it. I have woken its session on this; its first reply takes a few seconds longer.',
   starting: 'Got it. Its session is still starting; this goes in as soon as it is up.',
   queued:
     'Queued: its session runs in a terminal, so this goes in with the next prompt typed there.',
