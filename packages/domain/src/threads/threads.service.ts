@@ -780,7 +780,7 @@ async function launch(
       );
     else {
       await settle(
-        `Got it. I have started a session on this${folder ? ` in ${basename(folder.path)}` : ''}${started.reason ? `, on ${started.model}` : ''}.${started.reason ? ` The router chose it: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
+        `I have started a session on this${folder ? ` in ${basename(folder.path)}` : ''}${started.reason ? `, on ${started.model}` : ''}.${started.reason ? ` The router chose it: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
         true,
       );
     }
@@ -2332,7 +2332,7 @@ export const threadsService = {
               `${answers.length > 1 ? `${n}. ` : ''}Answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${a.option ? ` with option ${a.option}` : ''}. ${await typedAnswer(a.to, a.option, a.text, actor)}`,
             );
           }
-          out = `Got it.${answers.length > 1 ? '\n' : ' '}${lines.join('\n')}`;
+          out = lines.join('\n');
         }
         await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
         await touch(target.id, actor);

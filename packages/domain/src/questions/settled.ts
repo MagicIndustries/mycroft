@@ -182,7 +182,8 @@ export async function shareAnswer(
   const where = chain.find((t) => t.id === row.thread_id)?.title ?? 'a thread';
   const sessions = await agentSessionService.findForThreads(chain.map((t) => t.id));
   for (const s of sessions) {
-    if (s.id === row.session_id) continue;
+    // Only sessions still running hear it: an ended one would only pile it up unread.
+    if (s.id === row.session_id || s.state === 'ended') continue;
     await bridgeService
       .sendFromMycroft(
         s.id,
