@@ -51,6 +51,7 @@ import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 import { jobLeftRunning, listed, onOwnJob, onTurn } from './listed.js';
+import { codeBlock } from '../risk/risk.service.js';
 import { describeAction } from '../risk/riskAnalyzer.js';
 import type { Delivery } from '../messaging/routes.js';
 import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
@@ -896,12 +897,13 @@ export const bridgeService = {
         thread: thread?.title ?? null,
         ask: null,
       }).catch(() => null);
-      const shown = plain ? `${plain}\n${asking}` : asking;
-      if (plain) await agentSessionService.update(session.id, { needsNote: shown }, actor);
+      // The command in a code block, so markdown does not redraw it (risk.service).
+      const note = `${plain ? `${plain}\n` : ''}${codeBlock(asking)}`;
+      await agentSessionService.update(session.id, { needsNote: note }, actor);
       await alerts.send({
         kind: 'permission',
         title: `${session.title} is blocked until you allow something`,
-        body: shown,
+        body: note,
       });
       const approval = await approvalService.open(
         { session_id: session.id, tool, input: body['tool_input'] },
