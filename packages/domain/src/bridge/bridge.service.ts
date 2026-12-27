@@ -147,9 +147,13 @@ function watchForTools(sessionId: number, externalId: string, actor: Actor): voi
 }
 
 // PLACEHOLDER, not measured: how long a session may sit finished, with nothing
-// waiting on it, before Mycroft puts it to sleep. Replace it from how soon
-// after a turn ends more work is usually sent.
-const IDLE_CLOSE_AFTER_MS = 20_000;
+// waiting on it, before Mycroft puts it to sleep. It was 20 seconds, so nearly
+// every line the operator sent found its session asleep and waited for it to
+// be started again (thread 205, 2026-12-27: "I keep waiting on things like
+// this"). Five minutes matches how long the model's prompt cache stays warm,
+// after which a restart costs the same as a reply would. Replace it from how
+// soon after a turn ends the next line usually comes.
+const IDLE_CLOSE_AFTER_MS = 5 * 60_000;
 
 /**
  * Put a finished session to sleep when nothing is holding it for more work.

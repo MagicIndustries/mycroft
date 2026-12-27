@@ -227,7 +227,11 @@ export const questionsService = {
 };
 
 // A line typed in the thread answers it as typed words do in the card.
-onTypedAnswer(async (id, text, actor) => {
-  const done = await questionsService.answer(id, { text }, actor);
+onTypedAnswer(async (id, option, text, actor) => {
+  const done = await questionsService.answer(
+    id,
+    { ...(option ? { option } : {}), ...(text ? { text } : {}) },
+    actor,
+  );
   return done?.ok ? done.message || 'Answered.' : (done?.message ?? 'That question is gone.');
 });
