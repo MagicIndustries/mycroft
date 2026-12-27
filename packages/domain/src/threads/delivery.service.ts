@@ -15,6 +15,7 @@ import { authService } from '../auth/auth.service.js';
 import { decisionsService } from '../decisions/decisions.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
+import { onSettleDelivery } from '../questions/questions.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { askClaude } from '../ownCall/ask.js';
 import { forThread } from '../ownCall/context.js';
@@ -35,6 +36,7 @@ import {
 } from './doneGate.js';
 import { packetText, standingResult } from './packets.js';
 import {
+  adjustmentLines,
   findingLines,
   readReviewAnswer,
   REVIEWER_INSTRUCTIONS,
@@ -44,11 +46,16 @@ import {
 import { tellThread } from './tell.js';
 import {
   classify,
+  needsBlock,
+  needsLine,
+  noteMeans,
+  numbered,
   type ReportItem,
   reportDue,
   reportHeadline,
   reportSignature,
   reportText,
+  splitAnswer,
 } from './deliveryReport.js';
 import { cards, closeThreadBy, holdCloseWhile, onThreadClosed } from './threads.service.js';
 import { baseOf, git, remoteSlug } from './workspace.js';
@@ -64,8 +71,9 @@ import { baseOf, git, remoteSlug } from './workspace.js';
 const run = promisify(execFile);
 const GH_TIMEOUT_MS = 60_000;
 // PLACEHOLDER, not measured: how long one review may take before it is given
-// up as unsure. Replace with the slowest review seen in practice, plus room.
-const REVIEW_TIMEOUT_MS = 6 * 60_000;
+// up as unsure. Doubled from six minutes when the diff it may read grew five
+// times (reviewer.ts, DIFF_CAP). Replace with the slowest review seen, plus room.
+const REVIEW_TIMEOUT_MS = 12 * 60_000;
 // The most steps one look takes before it stops; each step changes the facts,
 // so a branch moves at most push → pull request → checks → review → delivered.
 const MOST_STEPS = 8;
@@ -267,6 +275,20 @@ async function agentReport(threadId: number): Promise<string | null> {
   return p ? packetText({ ...p, details: p.details as PacketDetails | null }, true) : null;
 }
 
+// Files a reviewer is not shown, only listed in the stat: generated, so read
+// by no one. A migration snapshot of 780,000 characters cut a review off before
+// any source code (thread 201, 2026-12-27).
+const UNREVIEWED = [
+  ':(exclude,glob)**/migrations/meta/**',
+  ':(exclude,glob)**/*.gen.ts',
+  ':(exclude,glob)**/*.gen.tsx',
+  ':(exclude,glob)**/openapi.json',
+  ':(exclude,glob)**/pnpm-lock.yaml',
+  ':(exclude,glob)**/package-lock.json',
+  ':(exclude,glob)**/yarn.lock',
+  ':(exclude,glob)**/*.snap',
+];
+
 /** Ask the independent reviewer about the branch as it stands. */
 async function review(
   thread: ThreadRow,
@@ -275,17 +297,36 @@ async function review(
 ): Promise<ReturnType<typeof readReviewAnswer>> {
   const range = `origin/${d.base}...HEAD`;
   await git(d.tree, 'fetch', '--quiet', 'origin', d.base);
+  // The thread's work in its other repos, so a change that spans two repos is
+  // judged whole (threads 201 and 202, 2026-12-27: the reviewer saw only the
+  // core half and asked the operator for the app's).
+  const others: { repo: string; branch: string; stat: string; diff: string }[] = [];
+  for (const w of await threadWorktreeService.findForThread(thread.id)) {
+    if (w.tree === d.tree || w.landedAt !== null || !existsSync(w.tree)) continue;
+    const found = await baseOf(w.tree);
+    const base = found === 'HEAD' ? w.baseSha : found;
+    const otherRange = `${base}...HEAD`;
+    const stat = (await git(w.tree, 'diff', '--stat', otherRange)) ?? '';
+    if (stat.trim() === '') continue;
+    others.push({
+      repo: w.name,
+      branch: w.branch,
+      stat,
+      diff: (await git(w.tree, 'diff', otherRange, '--', '.', ...UNREVIEWED)) ?? '',
+    });
+  }
   const prompt = reviewQuestion({
     thread: thread.title,
     repo: d.repo,
     branch: d.branch,
+    others,
     asks: await asksOf(thread.id),
     rules: await rulesFor(thread),
     instructions: await repoInstructions(d.tree),
     report: await agentReport(thread.id),
     checks,
     stat: (await git(d.tree, 'diff', '--stat', range)) ?? '',
-    diff: (await git(d.tree, 'diff', range)) ?? '',
+    diff: (await git(d.tree, 'diff', range, '--', '.', ...UNREVIEWED)) ?? '',
   });
   const asked = await forThread(thread.id, () =>
     askClaude({
@@ -303,6 +344,8 @@ async function review(
         verdict: 'unsure',
         summary: `The review could not be made: ${asked.out.slice(0, 300)}`,
         findings: [],
+        adjustments: [],
+        unchecked: [],
       };
 }
 
@@ -327,47 +370,199 @@ async function pack(
   );
 }
 
-/** Ask the operator about work that cannot move by itself; their answer goes to the thread's session. */
-async function askOperator(thread: ThreadRow, d: DeliveryRow, why: string, actor: Actor) {
-  const sessions = await agentSessionService.findForThreads([thread.id]);
-  const session = sessions.at(-1);
-  const where = d.prUrl ? `pull request #${d.prNumber} (${d.prUrl})` : `the branch ${d.branch}`;
-  const question = [
-    `The work of "${thread.title}" is built but not delivered: ${why}.`,
-    `It is on ${where} of ${d.repo}.`,
-    ...(d.reviewNotes
-      ? ['', `Review: ${d.reviewNotes.summary}`, ...findingLines(d.reviewNotes)]
-      : []),
-  ].join('\n');
-  if (session) {
-    await operatorQuestionService.create(
-      {
-        session_id: session.id,
-        thread_id: thread.id,
-        question,
-        options: [
-          {
-            label: 'Send it back with my notes',
-            detail: 'Type what should change; the session gets it and carries on.',
-          },
-          { label: 'I will look at it myself', detail: 'The session is told to wait for you.' },
-        ],
-        recommended: null,
-        blocking: false,
-        status: 'open',
-        answer: null,
-        answeredAt: null,
-        outcome: null,
-      },
-      actor,
+/** A thread's pieces as the report reads them: its state, deliveries and standing result. */
+async function itemsOf(threads: ThreadRow[], actor: Actor): Promise<ReportItem[]> {
+  const items: ReportItem[] = [];
+  for (const card of await cards(threads, actor)) {
+    const packets = (await resultPacketService.findForThreads([card.id])).filter(
+      (p) => p.source === 'agent',
     );
+    const standing = standingResult(packets);
+    items.push({
+      thread_id: card.id,
+      title: card.title,
+      state: card.state,
+      closed: card.closedAt !== null,
+      deliveries: (await deliveryService.findForThread(card.id)) as DeliveryRow[],
+      needs: card.state === 'needs_you' ? (card.blocked ?? card.needs[0]?.reason ?? null) : null,
+      result: standing?.summary ?? null,
+      outputs: standing?.details?.outputs ?? [],
+    });
   }
-  await alerts
-    .send({ kind: 'question', title: `Not delivered: ${thread.title}`, body: question })
-    .catch(() => undefined);
-  await pack(thread, 'blocked', `Built, not delivered: ${why}.`, { branch: d.branch }, actor);
-  await threadService.announce(thread.id);
+  return items;
 }
+
+// The reason on a delivery the operator said to hold (deliveryReport.ts shows it).
+const HELD = 'held by the operator';
+
+const isSettle = (q: { options: unknown }) =>
+  (q.options as { action?: { do?: string } }[]).some((o) => o.action?.do === 'settle_delivery');
+
+/**
+ * Ask the operator, in one numbered question on `where`, what to do with built
+ * work the gate could not deliver by itself. Mycroft carries out the answer
+ * itself (settle, below); no session reads it on the way. An older question of
+ * the same kind on that thread is withdrawn, so there is only ever one.
+ */
+async function askSettle(
+  where: ThreadRow,
+  pieces: { n: number; item: ReportItem }[],
+  actor: Actor,
+): Promise<void> {
+  for (const q of await operatorQuestionService.findOpenForThread(where.id))
+    if (isSettle(q))
+      await operatorQuestionService.update(
+        q.id,
+        { status: 'withdrawn', outcome: 'A newer question replaced it.' },
+        actor,
+      );
+  const one = pieces.length === 1;
+  const question = [
+    one
+      ? 'This work is built but not delivered.'
+      : `${pieces.length} pieces of work are built but not delivered.`,
+    '',
+    ...pieces.flatMap((p) => [...needsBlock(p.n, p.item), '']),
+    one
+      ? 'Choose below, or type notes to send it back with them.'
+      : 'Choose below for all of them, or answer by number: a line starting "2:" is for piece 2 alone ("2: deliver it", "2: hold", or notes to send it back with); words without a number go to all of them.',
+  ].join('\n');
+  const items = pieces.map((p) => ({ n: p.n, thread_id: p.item.thread_id }));
+  await operatorQuestionService.create(
+    {
+      session_id: null,
+      thread_id: where.id,
+      question: question.slice(0, 4000),
+      options: [
+        {
+          label: one ? 'Send it back with my notes' : 'Send them back with my notes',
+          detail:
+            'Type what should change; Mycroft gives each piece its notes and the review, and it carries on.',
+          action: { do: 'settle_delivery', how: 'send_back', items },
+        },
+        {
+          label: one ? 'Deliver it as it is' : 'Deliver them as they are',
+          detail: 'Take it as delivered with the review as it stands.',
+          action: { do: 'settle_delivery', how: 'deliver', items },
+        },
+        {
+          label: 'I will look myself',
+          detail: 'Nothing is sent; it waits for you.',
+          action: { do: 'settle_delivery', how: 'look', items },
+        },
+      ],
+      recommended: null,
+      blocking: false,
+      status: 'open',
+      answer: null,
+      answeredAt: null,
+      outcome: null,
+    },
+    actor,
+  );
+  await alerts
+    .send({
+      kind: 'question',
+      title: `Not delivered: ${where.title}`,
+      body: pieces.map((p) => `${p.n}. ${p.item.title}: ${needsLine(p.item)}`).join('\n'),
+    })
+    .catch(() => undefined);
+  await threadService.announce(where.id);
+}
+
+/**
+ * Work that cannot move by itself. A piece of a batch is not asked about on
+ * its own: it waits in the batch's delivery report, which asks once, in the
+ * parent, for every piece that needs the operator (the operator, 2026-12-27:
+ * the same issue asked in two child threads, with nothing to answer in the
+ * parent). Work on its own is asked about in its own thread.
+ */
+async function askOperator(thread: ThreadRow, _d: DeliveryRow, why: string, actor: Actor) {
+  await pack(thread, 'blocked', `Built, not delivered: ${why}.`, {}, actor);
+  const parent = thread.parent_id === null ? null : await threadService.findById(thread.parent_id);
+  if (parent && parent.kind === 'work' && parent.owner === 'operator' && !parent.closedAt) {
+    void reportFor(parent.id).catch(() => undefined);
+    await threadService.announce(thread.id);
+    return;
+  }
+  const [item] = await itemsOf([thread], actor);
+  if (item) await askSettle(thread, [{ n: 1, item }], actor);
+}
+
+/** Carry out the operator's answer on built work: per piece, send it back, deliver it, or hold it. */
+async function settle(
+  action: { how: 'send_back' | 'deliver' | 'look'; items: { n: number; thread_id: number }[] },
+  typed: string | undefined,
+  actor: Actor,
+): Promise<string> {
+  if (action.how === 'look' && !typed) return 'Left for you to look at; nothing was sent.';
+  const { all, each } = splitAnswer(
+    typed ?? '',
+    action.items.map((i) => i.n),
+  );
+  const said: string[] = [];
+  for (const { n, thread_id } of action.items) {
+    const thread = await threadService.findById(thread_id);
+    if (!thread) continue;
+    const note = each.get(n) ?? all;
+    const how = each.has(n) ? noteMeans(note) : action.how === 'look' ? 'hold' : action.how;
+    const rows = ((await deliveryService.findForThread(thread_id)) as DeliveryRow[]).filter(
+      (d) => d.stage === 'stuck' || d.stage === 'review_failed',
+    );
+    if (how === 'hold') {
+      // Not asked about again until something about it changes.
+      for (const d of rows) await deliveryService.update(d.id, { reason: HELD }, actor);
+      said.push(`${n} held`);
+      continue;
+    }
+    if (how === 'deliver') {
+      for (const d of rows)
+        await deliveryService.update(
+          d.id,
+          {
+            stage: 'delivered',
+            deliveredAt: new Date(),
+            reason: 'delivered as it is, by the operator',
+          },
+          actor,
+        );
+      await pack(thread, 'result', 'Delivered as it is, by the operator.', {}, actor);
+      await finished(thread, actor);
+      said.push(`${n} delivered as it is`);
+      continue;
+    }
+    const d = rows[0];
+    await tellThread(
+      thread_id,
+      [
+        'Mycroft: the operator sent this work back before it is delivered.',
+        note ? `Their notes:\n${note}` : '',
+        ...(d?.reviewNotes
+          ? [
+              '',
+              `The review: ${d.reviewNotes.summary}`,
+              ...findingLines(d.reviewNotes),
+              ...adjustmentLines(d.reviewNotes),
+            ]
+          : []),
+        '',
+        'Make the changes, commit, and report_result again, saying what you changed for each point. Do not push: Mycroft pushes and checks again.',
+      ]
+        .filter((l, i, a) => l !== '' || a[i - 1] !== '')
+        .join('\n'),
+      actor,
+      { kind: 'result', asked: true },
+    );
+    for (const r of rows)
+      await deliveryService.update(r.id, { stage: 'built', rounds: 0, reason: null }, actor);
+    said.push(`${n} sent back${note ? ' with your notes' : ''}`);
+  }
+  return said.length > 0
+    ? `Done: ${said.join('; ')}.`
+    : 'None of those pieces is waiting any more.';
+}
+
+onSettleDelivery(settle);
 
 const checkLines = (runs: DeliveryCheckRun[]) =>
   runs.map((r) => `- ${r.name}${r.url ? `: ${r.url}` : ''}`);
@@ -515,7 +710,12 @@ async function take(
         `Reviewing "${thread.title}" (${reviewModel()}): checks ${step.checks === 'none' ? 'none on this repo' : 'passed'}`,
       );
       const answer = await review(thread, d, facts.checks ?? []);
-      const notes = { summary: answer.summary, findings: answer.findings };
+      const notes = {
+        summary: answer.summary,
+        findings: answer.findings,
+        adjustments: answer.adjustments,
+        unchecked: answer.unchecked,
+      };
       await say(
         `Review of "${thread.title}": ${answer.verdict}. ${answer.summary}`,
         answer.verdict !== 'passed',
@@ -766,31 +966,19 @@ async function reportFor(parentId: number): Promise<void> {
   // and what closed since the last report, not everything ever split from it.
   const before = await resultPacketService.findForThreads([parentId]);
   const last = before.filter((p) => p.details?.about?.startsWith(REPORT)).at(-1);
-  const children = (await threadService.findChildren(parentId)).filter(
-    (c) =>
-      c.kind === 'work' &&
-      (c.closedAt === null || !last || c.closedAt.getTime() > last.createdAt.getTime()),
-  );
+  const since = last?.createdAt.getTime() ?? 0;
+  const children: ThreadRow[] = [];
+  for (const c of await threadService.findChildren(parentId)) {
+    if (c.kind !== 'work') continue;
+    if (c.closedAt === null || c.closedAt.getTime() > since) children.push(c);
+    // Closed before the last report, but its delivery has moved since (sent
+    // back and stuck again, or delivered as it is).
+    else if ((await deliveryService.findForThread(c.id)).some((d) => d.updatedAt.getTime() > since))
+      children.push(c);
+  }
   if (children.length === 0) return;
   const actor = await systemActor();
-  const shown = await cards(children, actor);
-  const items: ReportItem[] = [];
-  for (const card of shown) {
-    const packets = (await resultPacketService.findForThreads([card.id])).filter(
-      (p) => p.source === 'agent',
-    );
-    const standing = standingResult(packets);
-    items.push({
-      thread_id: card.id,
-      title: card.title,
-      state: card.state,
-      closed: card.closedAt !== null,
-      deliveries: (await deliveryService.findForThread(card.id)) as DeliveryRow[],
-      needs: card.state === 'needs_you' ? (card.blocked ?? card.needs[0]?.reason ?? null) : null,
-      result: standing?.summary ?? null,
-      outputs: standing?.details?.outputs ?? [],
-    });
-  }
+  const items = await itemsOf(children, actor);
   if (!reportDue(items)) return;
   const about = `${REPORT}${reportSignature(items)}`;
   if (before.some((p) => p.details?.about === about)) return;
@@ -812,9 +1000,17 @@ async function reportFor(parentId: number): Promise<void> {
     thread_id: parentId,
     summary: `Delivery report on "${parent.title}": ${headline}`,
   });
-  await alerts
-    .send({ kind: 'work', title: `Ready for you: ${parent.title}`, body: headline })
-    .catch(() => undefined);
+  // What needs the operator is asked once, here, by the report's numbers.
+  const stuck = numbered(items).filter(
+    (r) =>
+      r.cls === 'needs_you' &&
+      r.item.deliveries.some((d) => d.stage === 'stuck' && d.reason !== HELD),
+  );
+  if (stuck.length > 0) await askSettle(parent, stuck, actor);
+  else
+    await alerts
+      .send({ kind: 'work', title: `Ready for you: ${parent.title}`, body: headline })
+      .catch(() => undefined);
   await threadService.announce(parentId);
 }
 

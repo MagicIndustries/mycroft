@@ -190,6 +190,9 @@ export function deliveredLine(
   const checks =
     d.checks === 'none' ? 'no CI on this repo' : `CI passed (${d.checkRuns?.length ?? 0} checks)`;
   if (d.review === null) return `${pr}, merged`;
+  // The operator took it as it was, with the review not passed.
+  if (d.review !== 'passed')
+    return `${pr}; ${checks}; delivered as it is by you (review ${d.review})`;
   const concerns = d.reviewNotes?.findings.filter((f) => f.severity !== 'nit').length ?? 0;
   return `${pr}; ${checks}; review passed${concerns > 0 ? ` with ${concerns} concern${concerns === 1 ? '' : 's'}` : ''}`;
 }

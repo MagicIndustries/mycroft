@@ -34,6 +34,15 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('release_step'), plan: z.number().int(), step: z.string().min(1) }),
   // Or leave it out of the list.
   z.object({ do: z.literal('cancel_step'), plan: z.number().int(), step: z.string().min(1) }),
+  // Built work the done gate could not deliver by itself: send it back with
+  // the operator's notes, deliver it as it is, or leave it to them. Each
+  // piece carries the number it was shown with, so an answer line that starts
+  // with that number is for that piece alone (threads/delivery.service.ts).
+  z.object({
+    do: z.literal('settle_delivery'),
+    how: z.enum(['send_back', 'deliver', 'look']),
+    items: z.array(z.object({ n: z.number().int(), thread_id: z.number().int() })).min(1),
+  }),
 ]);
 export type QuestionAction = z.infer<typeof QuestionActionSchema>;
 

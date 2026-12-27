@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PacketDetailsSchema } from '@app/shared/resultPacket/resultPacket.schemas.js';
 import { packetText, standingResult } from './packets.js';
-import { DIFF_CAP, readReviewAnswer, reviewQuestion } from './reviewer.js';
+import { adjustmentLines, DIFF_CAP, readReviewAnswer, reviewQuestion } from './reviewer.js';
 
 describe('reading the review', () => {
   it('keeps a well-formed answer', () => {
@@ -23,6 +23,29 @@ describe('reading the review', () => {
       findings: [{ severity: 'blocker', issue: 'x' }],
     });
     expect(a.verdict).toBe('failed');
+  });
+
+  it('keeps adjustments to the request and unchecked things apart from findings', () => {
+    const a = readReviewAnswer({
+      verdict: 'passed',
+      summary: 's',
+      findings: [],
+      adjustments: [{ what: 'Kept news in.', why: 'Dated, not browsed.' }],
+      unchecked: ['speed on the full catalogue'],
+    });
+    expect(a.verdict).toBe('passed');
+    expect(a.adjustments).toEqual([{ what: 'Kept news in.', why: 'Dated, not browsed.' }]);
+    expect(a.unchecked).toEqual(['speed on the full catalogue']);
+    expect(
+      adjustmentLines(
+        {
+          summary: 's',
+          findings: [{ severity: 'concern', issue: 'x' }],
+          adjustments: a.adjustments,
+        },
+        '2.',
+      ),
+    ).toEqual(['2.2. **adjusted**: Kept news in. Why: Dated, not browsed.']);
   });
 
   it('fails closed to unsure on anything it cannot read', () => {
@@ -50,6 +73,24 @@ describe('reading the review', () => {
     });
     expect(q).toContain('cut off here: 10 more characters');
     expect(q).toContain('the repo has no CI checks');
+  });
+
+  it('gives the diff of each repo the work spans', () => {
+    const q = reviewQuestion({
+      thread: 't',
+      repo: 'core',
+      branch: 'b',
+      others: [{ repo: 'app', branch: 'b2', stat: '1 file', diff: '+ app change' }],
+      asks: [],
+      rules: [],
+      instructions: null,
+      report: null,
+      checks: [],
+      stat: '',
+      diff: '+ core change',
+    });
+    expect(q).toContain('<diff repo="core">');
+    expect(q).toContain('<diff repo="app" branch="b2">\n+ app change');
   });
 });
 

@@ -34,4 +34,12 @@ export interface DeliveryCheckRun {
 export interface DeliveryReviewNotes {
   summary: string;
   findings: { severity: 'blocker' | 'concern' | 'nit'; where?: string; issue: string }[];
+  /**
+   * Where the work knowingly does something other than, less than or more
+   * than what was asked, and why. Said to the operator as changes made to
+   * their request, not as concerns (the operator, 2026-12-27).
+   */
+  adjustments?: { what: string; why: string }[];
+  /** What nobody has checked yet that a later stage can (speed on real data, on a device). */
+  unchecked?: string[];
 }
