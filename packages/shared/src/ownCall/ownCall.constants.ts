@@ -15,6 +15,8 @@ export const OWN_CALL_JOB = [
   'intake',
   // Whether a question a session asks is already answered by the operator elsewhere in its chain.
   'settled',
+  // Mycroft's own read of a line typed while a thread's session is busy (threads/frontDesk.ts).
+  'desk',
   'project_areas',
   // The done gate's independent reviewer (threads/reviewer.ts).
   'review',

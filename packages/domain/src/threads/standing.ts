@@ -13,7 +13,7 @@ export type StatusAsk =
   | 'also';
 
 const ASKS =
-  /\b(where are we|where (do|does) (it|this|things) stand|what'?s (happening|going on|the status|the state|left|next)|what is (happening|going on|left)|status|progress|catch me up|update me|how('?s| is| are) (it|this|that|things) going|any news|what did (it|they|you) find)\b/i;
+  /\b(where are we|where (do|does) (it|this|things) stand|what'?s (happening|going on|the status|the state|left|next)|what is (happening|going on|left)|status|progress|catch me up|update me|how('?s| is| are) (it|this|that|things) going|any news|what did (it|they|you) find|what('?s| is| are) (it|they|you|this|that|the session) (doing|up to|working on|on))\b/i;
 // Words that ask for more than an account of where things stand.
 const MORE =
   /\b(recommend\w*|suggest\w*|advice|advise|propose|should (we|i)|what would you|plan out|decide|fix|make|add|change|start|stop|deploy|merge|write|build|do it|go ahead)\b/i;

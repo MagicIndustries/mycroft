@@ -93,6 +93,8 @@ import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
 import { fromReply } from '../handover/handover.service.js';
+import { decisionsAround } from '../questions/settled.js';
+import { readLine } from './frontDesk.js';
 import {
   type AnsweredQuestion,
   alreadyAnswered,
@@ -457,6 +459,112 @@ async function backgroundJobOf(sessionId: number): Promise<string | null> {
     return `\`${command.length > 80 ? `${command.slice(0, 79)}…` : command}\``;
   }
   return null;
+}
+
+/** Stop what a session is doing and start it again on a line, or on what waits for it. */
+async function interruptSession(
+  sessionId: number,
+  entry: ThreadEntryRow | null,
+  text: string | null,
+  actor: Actor,
+  said = '',
+): Promise<{ how: Awaited<ReturnType<typeof bridgeService.interrupt>>; outcome: string }> {
+  const how = await bridgeService.interrupt(
+    sessionId,
+    actor,
+    text ? [text, '', HEARD].join('\n') : null,
+  );
+  const outcome = {
+    restarted: text
+      ? 'I stopped what its session was doing and started it again on this.'
+      : 'I stopped what its session was doing and started it again on what was waiting for it.',
+    stopped:
+      'I stopped what its session was doing. It picks up from its own conversation with your next line.',
+    not_ours:
+      'Its session runs in a terminal, so it cannot be stopped from here. Your line goes in with the next prompt typed there.',
+    gone: 'Its session had already ended.',
+    failed:
+      'I stopped its session, but it did not start again. What was waiting is kept for its next turn: say anything here to try again.',
+  }[how];
+  if (entry)
+    await threadEntryService.update(
+      entry.id,
+      {
+        outcome: said ? `${said}\n\n${outcome}` : outcome,
+        doneAt: new Date(),
+        session_id: sessionId,
+      },
+      actor,
+    );
+  return { how, outcome };
+}
+
+/**
+ * A line for a thread whose session is busy: Mycroft reads it first, says
+ * something back at once, and answers it, passes it on, interrupts the
+ * session with it, or starts it as its own thread (frontDesk.ts). Returns
+ * what to tell the operator; null when the session was not busy and the line
+ * simply went in, as it does.
+ */
+async function viaDesk(
+  thread: ThreadRow,
+  entry: ThreadEntryRow,
+  actor: Actor,
+  open: OpenQuestion[],
+): Promise<string | null> {
+  const sessions = await agentSessionService.findForThreads([thread.id]);
+  const live = [...sessions].reverse().find((x) => x.state !== 'ended' || x.asleep);
+  if (live?.state !== 'working') {
+    void launch(thread, entry, actor);
+    return null;
+  }
+  const [card] = await cards([thread], actor).catch(() => []);
+  const worker = card?.workers.find((w) => w.state === 'working');
+  const call = await readLine({
+    line: entry.body,
+    thread: thread.title,
+    doing: worker?.command ?? null,
+    task: worker?.line ?? null,
+    standing: await standingOf(thread, open, actor).catch(() => ''),
+    decisions: (await decisionsAround(thread.id).catch(() => [])).map((d) => ({
+      question: d.question,
+      answer: d.answer,
+    })),
+  }).catch(() => null);
+  if (!call) {
+    void launch(thread, entry, actor);
+    return null;
+  }
+  if (call.route === 'answer') {
+    await threadEntryService.update(entry.id, { outcome: call.reply, doneAt: new Date() }, actor);
+    await touch(thread.id, actor);
+    return call.reply;
+  }
+  if (call.route === 'interrupt') {
+    const { outcome } = await interruptSession(live.id, entry, entry.body, actor, call.reply);
+    await touch(thread.id, actor);
+    return `${call.reply}\n\n${outcome}`;
+  }
+  if (call.route === 'parallel') {
+    const child = await splitOff(
+      thread,
+      {
+        relation: 'aside',
+        by: 'operator',
+        why: entry.body,
+        title: call.title,
+        prompt: entry.body,
+        carried: [],
+      },
+      actor,
+    );
+    const out = `${call.reply}\n\nStarted as its own thread, "${child.title}", so it does not wait for this session.`;
+    await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+    await touch(thread.id, actor);
+    return out;
+  }
+  void launch(thread, entry, actor, false, call.reply);
+  return call.reply;
 }
 
 /** "Passed to its session", with what it is busy with when that is on record. */
@@ -2205,8 +2313,12 @@ export const threadsService = {
         if ('pass' in routed) {
           // Not an answer: it goes on as it would with nothing open, and the
           // reply says what still waits, so a question is never swallowed.
-          void launch(target, entry, actor);
-          return said('sent', target.id, `Sent to "${target.title}". ${routed.pass}`);
+          const desk = await viaDesk(target, entry, actor, open);
+          return said(
+            'sent',
+            target.id,
+            `${desk ?? `Sent to "${target.title}".`}\n\n${routed.pass}`,
+          );
         }
         let out: string;
         if ('list' in routed) out = routed.list;
@@ -2237,8 +2349,8 @@ export const threadsService = {
           return said('sent', target.id, out);
         }
       }
-      void launch(target, entry, actor);
-      return said('sent', target.id, `Sent to "${target.title}".`);
+      const desk = await viaDesk(target, entry, actor, open);
+      return said('sent', target.id, desk ?? `Sent to "${target.title}".`);
     }
 
     if (line.do === 'split') {
@@ -2338,29 +2450,7 @@ export const threadsService = {
         void launch(target, entry, actor);
         return said('sent', target.id, `Nothing was running in "${target.title}"; sent.`);
       }
-      const how = await bridgeService.interrupt(
-        live.id,
-        actor,
-        line.text ? [line.text, '', HEARD].join('\n') : null,
-      );
-      const outcome = {
-        restarted: line.text
-          ? 'Got it. I stopped what its session was doing and started it again on this.'
-          : 'I stopped what its session was doing and started it again on what was waiting for it.',
-        stopped:
-          'I stopped what its session was doing. It picks up from its own conversation with your next line.',
-        not_ours:
-          'Its session runs in a terminal, so it cannot be stopped from here. Your line goes in with the next prompt typed there.',
-        gone: 'Its session had already ended.',
-        failed:
-          'I stopped its session, but it did not start again. What was waiting is kept for its next turn: say anything here to try again.',
-      }[how];
-      if (entry)
-        await threadEntryService.update(
-          entry.id,
-          { outcome, doneAt: new Date(), session_id: live.id },
-          actor,
-        );
+      const { how, outcome } = await interruptSession(live.id, entry, line.text || null, actor);
       await touch(target.id, actor);
       return said(how === 'failed' || how === 'not_ours' ? 'error' : 'sent', target.id, outcome);
     }

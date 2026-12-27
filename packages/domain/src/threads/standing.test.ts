@@ -7,6 +7,8 @@ describe('where things stand', () => {
       'only',
     );
     expect(asksForStatus('status?')).toBe('only');
+    expect(asksForStatus('what is it doing right now?')).toBe('only');
+    expect(asksForStatus("what's it working on")).toBe('only');
     expect(
       asksForStatus(
         'where are we one the release pipeline stuff, whatsh appening, i was expecting to get your recommendations',
