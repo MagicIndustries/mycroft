@@ -121,6 +121,14 @@ export const capabilityGrants: CapabilityGrants = {
     'plan-step:create',
     'plan-step:update',
     'plan-step:delete',
+    'result-packet:read',
+    'result-packet:create',
+    'result-packet:update',
+    'result-packet:delete',
+    'delivery:read',
+    'delivery:create',
+    'delivery:update',
+    'delivery:delete',
   ],
 };
 

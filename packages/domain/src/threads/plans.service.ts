@@ -258,6 +258,7 @@ export const plansService = {
         status: 'running',
         note: input.reason,
         finishedAt: null,
+        combined: input.combined === true,
       },
       actor,
     );
@@ -386,7 +387,16 @@ export const plansService = {
     model: string | null = null,
   ): Promise<{ plan: PlanRow; held: string | null }> {
     const plan = await planService.create(
-      { thread_id: thread.id, draftedBy_id: null, status: 'running', note, finishedAt: null },
+      // An intake's pieces are put together by its bring-together step, which
+      // depends on them, so the gate already gives them no pull requests.
+      {
+        thread_id: thread.id,
+        draftedBy_id: null,
+        status: 'running',
+        note,
+        finishedAt: null,
+        combined: false,
+      },
       actor,
     );
     for (const [position, s] of steps.entries())

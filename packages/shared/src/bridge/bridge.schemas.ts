@@ -150,6 +150,8 @@ export const BridgePlanProposeSchema = z.object({
   /** Why the work is split this way, in a sentence the operator will read. */
   reason: z.string().trim().min(1).max(1000),
   steps: z.array(BridgePlanStepSchema).min(1).max(50),
+  /** The thread that holds the plan puts the steps' work together into one result (one pull request). */
+  combined: z.boolean().optional(),
 });
 export type BridgePlanPropose = z.infer<typeof BridgePlanProposeSchema>;
 

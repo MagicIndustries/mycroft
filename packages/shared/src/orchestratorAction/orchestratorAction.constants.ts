@@ -28,6 +28,9 @@ export const ORCHESTRATOR_ACTION_KIND = [
   'plan',
   // Areas of a project were proposed, or a thread joined a project by the files it changed.
   'project_areas',
+  // The done gate moved a thread's work on: pushed it, opened its pull request,
+  // read its checks, had it reviewed, or found it delivered (threads/delivery.service.ts).
+  'delivery',
   'other',
 ] as const;
 export type OrchestratorActionKind = (typeof ORCHESTRATOR_ACTION_KIND)[number];

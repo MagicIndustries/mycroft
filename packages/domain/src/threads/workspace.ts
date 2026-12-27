@@ -188,7 +188,7 @@ const HOW_IT_SHOWS =
 // by name until one is looked up. Told to every thread the operator starts;
 // a step or split-out thread was given one piece already.
 const IN_PARTS =
-  "When the work is several pieces that can be done apart (several tickets, issues or separate changes), do not do them one after another here: lay them out with Mycroft's propose_plan tool (look up its description first), one step per piece, so each runs in a thread of its own at the same time. A piece that needs another's result names it in depends_on. When one combined result is asked for, such as a single pull request, say so in the plan's reason: when every step is done you are woken once, and then you put the parts together (each step's work is on its own branch of the same clone) and deliver it.";
+  "When the work is several pieces that can be done apart (several tickets, issues or separate changes), do not do them one after another here: lay them out with Mycroft's propose_plan tool (look up its description first), one step per piece, so each runs in a thread of its own at the same time. A piece that needs another's result names it in depends_on. When one combined result is asked for, such as a single pull request, set combined to true in propose_plan and say so in its reason: when every step is done you are woken once, and then you put the parts together (each step's work is on its own branch of the same clone), commit them on your branch and report_result: Mycroft pushes it, opens the one pull request and has it checked. Steps whose work you take in are not given pull requests of their own.";
 
 const MORE_REPOS =
   "If the work needs another repo or folder from this machine, call list_repos and then bring_repo: Mycroft puts a worktree of it in this folder. Do not clone repos yourself and do not work in the operator's own checkouts.";
@@ -251,7 +251,7 @@ export async function addRepo(
             `That branch starts from ${from}, the branch of the thread this work split out of, as it was committed. Work not yet committed there is not here.`,
           ]
         : []),
-      'Commit your work on that branch. Do not push, merge or open a pull request unless you are asked to.',
+      'Commit your work on that branch, then report it with report_result. Do not push, merge or open a pull request yourself: when you report a result, Mycroft pushes the branch, opens the pull request, waits for CI and has the work reviewed by another model, and sends you anything that needs fixing. The work is delivered only when all of that has passed.',
     ],
   };
 }

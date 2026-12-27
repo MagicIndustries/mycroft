@@ -5,6 +5,7 @@ import { authContract } from '@app/shared/auth/auth.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { connectionContract } from '@app/shared/connection/connection.contract.js';
 import { decisionContract } from '@app/shared/decision/decision.contract.js';
+import { deliveryContract } from '@app/shared/delivery/delivery.contract.js';
 import { deploymentContract } from '@app/shared/deployment/deployment.contract.js';
 import { deployTargetContract } from '@app/shared/deployTarget/deployTarget.contract.js';
 import { environmentContract } from '@app/shared/environment/environment.contract.js';
@@ -31,6 +32,7 @@ import { projectRepoContract } from '@app/shared/projectRepo/projectRepo.contrac
 import { quotaReadingContract } from '@app/shared/quotaReading/quotaReading.contract.js';
 import { repoContract } from '@app/shared/repo/repo.contract.js';
 import { repoNeedContract } from '@app/shared/repoNeed/repoNeed.contract.js';
+import { resultPacketContract } from '@app/shared/resultPacket/resultPacket.contract.js';
 import { riskCheckContract } from '@app/shared/riskCheck/riskCheck.contract.js';
 import { riskRuleContract } from '@app/shared/riskRule/riskRule.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
@@ -57,6 +59,7 @@ export const modulesContract = {
   busMessages: busMessageContract,
   connections: connectionContract,
   decisions: decisionContract,
+  deliveries: deliveryContract,
   deployments: deploymentContract,
   deployTargets: deployTargetContract,
   environments: environmentContract,
@@ -83,6 +86,7 @@ export const modulesContract = {
   quotaReadings: quotaReadingContract,
   repos: repoContract,
   repoNeeds: repoNeedContract,
+  resultPackets: resultPacketContract,
   riskChecks: riskCheckContract,
   riskRules: riskRuleContract,
   roles: roleContract,

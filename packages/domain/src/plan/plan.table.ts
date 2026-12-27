@@ -1,4 +1,4 @@
-import { pgTable, bigint, integer, text, timestamp, varchar } from 'drizzle-orm/pg-core';
+import { boolean, pgTable, bigint, integer, text, timestamp, varchar } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { agentSession } from '../agentSession/agentSession.table.js';
 import { thread } from '../thread/thread.table.js';
@@ -17,6 +17,12 @@ export const plan = pgTable('plan', {
   note: text('note'),
   finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --
+  /**
+   * The steps' work is to be put together into one result by the thread that
+   * holds the plan (one pull request): the done gate then gives the steps no
+   * pull requests of their own (threads/delivery.service.ts).
+   */
+  combined: boolean('combined').notNull().default(false),
   ...auditColumns({ user: () => user.id }),
 });
 

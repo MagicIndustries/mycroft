@@ -14,5 +14,7 @@ export const OWN_CALL_JOB = [
   'trial',
   'intake',
   'project_areas',
+  // The done gate's independent reviewer (threads/reviewer.ts).
+  'review',
 ] as const;
 export type OwnCallJob = (typeof OWN_CALL_JOB)[number];
