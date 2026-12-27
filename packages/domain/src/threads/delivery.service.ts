@@ -1,0 +1,768 @@
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { createSystemActor, type Actor } from '@hodor/core';
+import type { DeliveryCheckRun } from '@app/shared/delivery/delivery.constants.js';
+import type { Delivery as DeliveryRow } from '@app/shared/delivery/delivery.schemas.js';
+import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
+import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
+import type { ThreadWorktree as WorktreeRow } from '@app/shared/threadWorktree/threadWorktree.schemas.js';
+import { alerts } from '#providers';
+import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { authService } from '../auth/auth.service.js';
+import { decisionsService } from '../decisions/decisions.service.js';
+import { deliveryService } from '../delivery/delivery.service.js';
+import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
+import { noteOwn } from '../orchestrator/own.js';
+import { askClaude } from '../ownCall/ask.js';
+import { forThread } from '../ownCall/context.js';
+import { planStepService } from '../planStep/planStep.service.js';
+import { resultPacketService } from '../resultPacket/resultPacket.service.js';
+import { threadService } from '../thread/thread.service.js';
+import { threadEntryService } from '../threadEntry/threadEntry.service.js';
+import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
+import {
+  checkRunState,
+  deliveredLine,
+  gateApplies,
+  type GateFacts,
+  type GateStep,
+  nextStep,
+  stageAfter,
+} from './doneGate.js';
+import { packetText, standingResult } from './packets.js';
+import {
+  findingLines,
+  readReviewAnswer,
+  REVIEWER_INSTRUCTIONS,
+  REVIEWER_SCHEMA,
+  reviewQuestion,
+} from './reviewer.js';
+import { tellThread } from './tell.js';
+import { closeThreadBy, holdCloseWhile } from './threads.service.js';
+import { baseOf, git, remoteSlug } from './workspace.js';
+
+// The done gate's effects (the rules are doneGate.ts). For each branch a
+// thread worked on, when its session has finished: push it, open its pull
+// request, wait for CI, have an independent reviewer check it, and only then
+// call it delivered. A failure goes back to the session that did the work, to
+// fix; the operator is asked only when the work cannot move by itself.
+// Every step is recorded as a background line on the thread
+// ('Delivering finished work'), and the outcome as a result packet.
+
+const run = promisify(execFile);
+const GH_TIMEOUT_MS = 60_000;
+// PLACEHOLDER, not measured: how long one review may take before it is given
+// up as unsure. Replace with the slowest review seen in practice, plus room.
+const REVIEW_TIMEOUT_MS = 6 * 60_000;
+// The most steps one look takes before it stops; each step changes the facts,
+// so a branch moves at most push → pull request → checks → review → delivered.
+const MOST_STEPS = 8;
+
+export const reviewModel = () => process.env['MYCROFT_REVIEW_MODEL'] || 'opus';
+
+let system: Actor | null = null;
+async function systemActor(): Promise<Actor> {
+  if (!system) system = createSystemActor((await authService.seedSystem()).user_id);
+  return system;
+}
+
+async function gh(tree: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await run('gh', args, {
+      cwd: tree,
+      timeout: GH_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+async function slugOf(tree: string): Promise<string | null> {
+  const remote = await git(tree, 'remote', 'get-url', 'origin');
+  return remote ? remoteSlug(remote) : null;
+}
+
+/** The open, closed or merged pull request whose head is this branch, newest first. */
+async function prFor(
+  tree: string,
+  slug: string,
+  branch: string,
+): Promise<GateFacts['pr'] | undefined> {
+  const out = await gh(tree, [
+    'pr',
+    'list',
+    '-R',
+    slug,
+    '--head',
+    branch,
+    '--state',
+    'all',
+    '--limit',
+    '5',
+    '--json',
+    'number,url,state',
+  ]);
+  if (out === null) return undefined;
+  const list = JSON.parse(out) as { number: number; url: string; state: string }[];
+  const pick = list.find((p) => p.state === 'OPEN') ?? list[0];
+  return pick
+    ? { number: pick.number, url: pick.url, state: pick.state as 'OPEN' | 'CLOSED' | 'MERGED' }
+    : null;
+}
+
+/** The check runs and commit statuses GitHub has on one commit; null when they could not be read. */
+async function checksOn(
+  tree: string,
+  slug: string,
+  sha: string,
+): Promise<DeliveryCheckRun[] | null> {
+  const runs = await gh(tree, [
+    'api',
+    `repos/${slug}/commits/${sha}/check-runs?per_page=100`,
+    '--jq',
+    '[.check_runs[] | {name, status, conclusion, url: .html_url}]',
+  ]);
+  const statuses = await gh(tree, [
+    'api',
+    `repos/${slug}/commits/${sha}/status`,
+    '--jq',
+    '[.statuses[] | {name: .context, state, url: .target_url}]',
+  ]);
+  if (runs === null) return null;
+  const all = [
+    ...(JSON.parse(runs) as {
+      name: string;
+      status: string;
+      conclusion: string | null;
+      url: string;
+    }[]),
+    ...((statuses ? JSON.parse(statuses) : []) as {
+      name: string;
+      state: string;
+      url: string | null;
+    }[]),
+  ];
+  return all.map((r) => ({
+    name: r.name,
+    state: checkRunState(r),
+    ...(r.url ? { url: r.url } : {}),
+  }));
+}
+
+/** What the gate needs to know of one branch now. */
+async function factsOf(
+  tree: string,
+  slug: string,
+  branch: string,
+  baseSha: string,
+  delivery: DeliveryRow | null,
+): Promise<GateFacts | null> {
+  const head = await git(tree, 'rev-parse', 'HEAD');
+  if (!head) return null;
+  await git(tree, 'fetch', '--quiet', 'origin', branch);
+  const remoteHead = await git(
+    tree,
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    `refs/remotes/origin/${branch}`,
+  );
+  const ahead = Number(await git(tree, 'rev-list', '--count', `${baseSha}..HEAD`)) || 0;
+  const status = await git(tree, 'status', '--porcelain');
+  const pr = await prFor(tree, slug, branch);
+  if (pr === undefined) return null;
+  const checks = remoteHead === head && pr ? await checksOn(tree, slug, head) : null;
+  return {
+    uncommitted: status ? status.split('\n').filter(Boolean).length : 0,
+    ahead,
+    head,
+    remoteHead,
+    pr,
+    checks,
+    delivery: delivery
+      ? {
+          stage: delivery.stage,
+          headSha: delivery.headSha,
+          pushedAt: delivery.pushedAt,
+          reviewSha: delivery.reviewSha,
+          review: delivery.review,
+          rounds: delivery.rounds,
+        }
+      : null,
+    now: new Date(),
+  };
+}
+
+/** Whether this branch goes through the gate itself, or is carried on by other work. */
+async function applies(thread: ThreadRow, worktree: WorktreeRow): Promise<boolean> {
+  const step = await planStepService.findByThread(thread.id);
+  const hasDependents = step
+    ? (await planStepService.findForPlan(step.plan_id)).some((s) =>
+        (s.dependsOn ?? []).includes(step.key),
+      )
+    : false;
+  let parentCarries = false;
+  if (thread.parent_id !== null && thread.relation === 'blocking') {
+    const theirs = await threadWorktreeService.findInFolder(thread.parent_id, worktree.folder_id);
+    parentCarries = theirs !== undefined;
+  }
+  return gateApplies({ hasDependents, parentCarries });
+}
+
+/** What was asked for: the thread's prompts, oldest first. */
+async function asksOf(threadId: number): Promise<string[]> {
+  return (await threadEntryService.findForThreads([threadId]))
+    .filter((e) => e.kind === 'prompt')
+    .map((e) => e.body);
+}
+
+async function rulesFor(thread: ThreadRow): Promise<string[]> {
+  const rows = await decisionsService.applying([
+    { thread_id: thread.id, project_id: thread.project_id },
+  ]);
+  return rows
+    .filter((r) => r.review !== 'wrong' && r.review !== 'superseded')
+    .map((r) => `${r.title}: ${r.decision}`);
+}
+
+async function repoInstructions(tree: string): Promise<string | null> {
+  for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+    const path = join(tree, name);
+    if (existsSync(path)) return readFile(path, 'utf8').catch(() => null);
+  }
+  return null;
+}
+
+/** The agent's own standing result, as text. */
+async function agentReport(threadId: number): Promise<string | null> {
+  const packets = (await resultPacketService.findForThreads([threadId])).filter(
+    (p) => p.source === 'agent',
+  );
+  const p = standingResult(packets);
+  return p ? packetText({ ...p, details: p.details as PacketDetails | null }, true) : null;
+}
+
+/** Ask the independent reviewer about the branch as it stands. */
+async function review(
+  thread: ThreadRow,
+  d: DeliveryRow,
+  checks: DeliveryCheckRun[],
+): Promise<ReturnType<typeof readReviewAnswer>> {
+  const range = `origin/${d.base}...HEAD`;
+  await git(d.tree, 'fetch', '--quiet', 'origin', d.base);
+  const prompt = reviewQuestion({
+    thread: thread.title,
+    repo: d.repo,
+    branch: d.branch,
+    asks: await asksOf(thread.id),
+    rules: await rulesFor(thread),
+    instructions: await repoInstructions(d.tree),
+    report: await agentReport(thread.id),
+    checks,
+    stat: (await git(d.tree, 'diff', '--stat', range)) ?? '',
+    diff: (await git(d.tree, 'diff', range)) ?? '',
+  });
+  const asked = await forThread(thread.id, () =>
+    askClaude({
+      job: 'review',
+      model: reviewModel(),
+      system: REVIEWER_INSTRUCTIONS,
+      prompt,
+      schema: REVIEWER_SCHEMA,
+      timeoutMs: REVIEW_TIMEOUT_MS,
+    }),
+  );
+  return asked.ok
+    ? readReviewAnswer(asked.answer)
+    : {
+        verdict: 'unsure',
+        summary: `The review could not be made: ${asked.out.slice(0, 300)}`,
+        findings: [],
+      };
+}
+
+async function pack(
+  thread: ThreadRow,
+  kind: 'result' | 'progress' | 'blocked' | 'error',
+  summary: string,
+  details: PacketDetails,
+  actor: Actor,
+): Promise<void> {
+  await resultPacketService.record(
+    {
+      thread_id: thread.id,
+      session_id: null,
+      kind,
+      source: 'code',
+      summary,
+      body: null,
+      details: { ...details, about: 'delivery' },
+    },
+    actor,
+  );
+}
+
+/** Ask the operator about work that cannot move by itself; their answer goes to the thread's session. */
+async function askOperator(thread: ThreadRow, d: DeliveryRow, why: string, actor: Actor) {
+  const sessions = await agentSessionService.findForThreads([thread.id]);
+  const session = sessions.at(-1);
+  const where = d.prUrl ? `pull request #${d.prNumber} (${d.prUrl})` : `the branch ${d.branch}`;
+  const question = [
+    `The work of "${thread.title}" is built but not delivered: ${why}.`,
+    `It is on ${where} of ${d.repo}.`,
+    ...(d.reviewNotes
+      ? ['', `Review: ${d.reviewNotes.summary}`, ...findingLines(d.reviewNotes)]
+      : []),
+  ].join('\n');
+  if (session) {
+    await operatorQuestionService.create(
+      {
+        session_id: session.id,
+        thread_id: thread.id,
+        question,
+        options: [
+          {
+            label: 'Send it back with my notes',
+            detail: 'Type what should change; the session gets it and carries on.',
+          },
+          { label: 'I will look at it myself', detail: 'The session is told to wait for you.' },
+        ],
+        recommended: null,
+        blocking: false,
+        status: 'open',
+        answer: null,
+        answeredAt: null,
+        outcome: null,
+      },
+      actor,
+    );
+  }
+  await alerts
+    .send({ kind: 'question', title: `Not delivered: ${thread.title}`, body: question })
+    .catch(() => undefined);
+  await pack(thread, 'blocked', `Built, not delivered: ${why}.`, { branch: d.branch }, actor);
+  await threadService.announce(thread.id);
+}
+
+const checkLines = (runs: DeliveryCheckRun[]) =>
+  runs.map((r) => `- ${r.name}${r.url ? `: ${r.url}` : ''}`);
+
+/** Take one step for a branch, recording it. Returns the delivery as it now stands. */
+async function take(
+  step: GateStep,
+  facts: GateFacts,
+  thread: ThreadRow,
+  d: DeliveryRow,
+  actor: Actor,
+): Promise<DeliveryRow> {
+  const say = (summary: string, failed = false) =>
+    noteOwn({
+      kind: 'delivery',
+      thread_id: thread.id,
+      summary,
+      failed,
+      detail: { step: step.do, branch: d.branch },
+    });
+  const stage = stageAfter(step);
+  const patch: Parameters<typeof deliveryService.update>[1] = stage ? { stage } : {};
+  switch (step.do) {
+    case 'commit_first': {
+      await tellThread(
+        thread.id,
+        `Mycroft: your work in ${d.repo} has changes that are not committed. Commit what belongs to the work on ${d.branch} (leave out anything that does not), then report_result again. Do not push: Mycroft pushes it, opens the pull request and has it checked.`,
+        actor,
+        { kind: 'result', asked: true },
+      );
+      patch.headSha = facts.head;
+      patch.rounds = d.rounds + 1;
+      await say(`Sent "${thread.title}" back to commit its work on ${d.branch}`);
+      break;
+    }
+    case 'push': {
+      const pushed = await git(
+        d.tree,
+        'push',
+        '--quiet',
+        '-u',
+        'origin',
+        `HEAD:refs/heads/${d.branch}`,
+      );
+      if (pushed === null) {
+        patch.stage = 'stuck';
+        patch.reason = 'git push failed';
+        await say(`Could not push ${d.branch} of ${d.repo}`, true);
+        const after = await deliveryService.update(d.id, patch, actor);
+        await askOperator(
+          thread,
+          after as DeliveryRow,
+          `Mycroft could not push ${d.branch}`,
+          actor,
+        );
+        return after as DeliveryRow;
+      }
+      patch.headSha = facts.head;
+      patch.pushedAt = new Date();
+      patch.checks = 'pending';
+      patch.checkRuns = null;
+      await say(`Pushed ${d.branch} of ${d.repo} (${facts.head.slice(0, 7)})`);
+      break;
+    }
+    case 'open_pr': {
+      const slug = await slugOf(d.tree);
+      const report = await agentReport(thread.id);
+      const body = [
+        report ?? `Work of the Mycroft thread "${thread.title}".`,
+        '',
+        `Opened by Mycroft for thread ${thread.id} ("${thread.title}") once its work was finished. It is delivered when CI passes and an independent review has checked it.`,
+      ].join('\n');
+      const out = slug
+        ? await gh(d.tree, [
+            'pr',
+            'create',
+            '-R',
+            slug,
+            '--head',
+            d.branch,
+            '--base',
+            d.base,
+            '--title',
+            thread.title.slice(0, 200),
+            '--body',
+            body,
+          ])
+        : null;
+      const url = out?.split('\n').find((l) => l.startsWith('https://')) ?? null;
+      const number = url ? Number(url.split('/').pop()) : null;
+      if (!url || !number) {
+        patch.stage = 'stuck';
+        patch.reason = 'gh pr create failed';
+        await say(`Could not open a pull request for ${d.branch}`, true);
+        const after = await deliveryService.update(d.id, patch, actor);
+        await askOperator(
+          thread,
+          after as DeliveryRow,
+          `Mycroft could not open a pull request for ${d.branch}`,
+          actor,
+        );
+        return after as DeliveryRow;
+      }
+      patch.prNumber = number;
+      patch.prUrl = url;
+      await say(`Opened pull request #${number} for "${thread.title}": ${url}`);
+      await pack(
+        thread,
+        'progress',
+        `Pull request #${number} opened; waiting for CI.`,
+        { branch: d.branch, pr: { number, url } },
+        actor,
+      );
+      break;
+    }
+    case 'wait_checks':
+      patch.checks = 'pending';
+      patch.checkRuns = facts.checks;
+      break;
+    case 'fix_checks': {
+      await tellThread(
+        thread.id,
+        [
+          `Mycroft: CI failed on ${d.branch}${d.prNumber ? ` (pull request #${d.prNumber})` : ''}. Failed checks:`,
+          ...checkLines(step.failed),
+          'Read the failures (`gh run view --log-failed`, or the links), fix them, commit, and report_result again. Do not push: Mycroft pushes and checks again.',
+        ].join('\n'),
+        actor,
+        { kind: 'result', asked: true },
+      );
+      patch.checks = 'failed';
+      patch.checkRuns = facts.checks;
+      patch.headSha = facts.head;
+      patch.rounds = d.rounds + 1;
+      await say(
+        `CI failed on ${d.branch} (${step.failed.map((r) => r.name).join(', ')}); sent back to fix`,
+      );
+      break;
+    }
+    case 'review': {
+      patch.checks = step.checks;
+      patch.checkRuns = facts.checks;
+      await deliveryService.update(d.id, patch, actor);
+      await say(
+        `Reviewing "${thread.title}" (${reviewModel()}): checks ${step.checks === 'none' ? 'none on this repo' : 'passed'}`,
+      );
+      const answer = await review(thread, d, facts.checks ?? []);
+      const notes = { summary: answer.summary, findings: answer.findings };
+      await say(
+        `Review of "${thread.title}": ${answer.verdict}. ${answer.summary}`,
+        answer.verdict !== 'passed',
+      );
+      return (await deliveryService.update(
+        d.id,
+        { reviewSha: facts.head, review: answer.verdict, reviewNotes: notes },
+        actor,
+      )) as DeliveryRow;
+    }
+    case 'fix_review': {
+      await tellThread(
+        thread.id,
+        [
+          `Mycroft: an independent review of ${d.branch} found problems to fix before it is delivered.`,
+          d.reviewNotes?.summary ?? '',
+          ...(d.reviewNotes ? findingLines(d.reviewNotes) : []),
+          'Fix the blockers, commit, and report_result again. If a finding is wrong, say why in your report and change nothing: the operator decides. Do not push: Mycroft pushes and checks again.',
+        ].join('\n'),
+        actor,
+        { kind: 'result', asked: true },
+      );
+      patch.rounds = d.rounds + 1;
+      await say(`Sent "${thread.title}" back with the review's findings`);
+      break;
+    }
+    case 'ask_operator': {
+      patch.reason = step.why;
+      const after = (await deliveryService.update(d.id, patch, actor)) as DeliveryRow;
+      await say(`Asked the operator about "${thread.title}": ${step.why}`, true);
+      await askOperator(thread, after, step.why, actor);
+      return after;
+    }
+    case 'delivered': {
+      patch.deliveredAt = new Date();
+      patch.reason = null;
+      const after = (await deliveryService.update(d.id, patch, actor)) as DeliveryRow;
+      const line = deliveredLine(after);
+      await say(`Delivered "${thread.title}": ${line}`);
+      await pack(
+        thread,
+        'result',
+        `Delivered: ${line}`,
+        {
+          branch: d.branch,
+          ...(after.prNumber && after.prUrl
+            ? { pr: { number: after.prNumber, url: after.prUrl } }
+            : {}),
+          ...(after.checkRuns?.length
+            ? {
+                checks: after.checkRuns.map((r) => ({
+                  name: r.name,
+                  state: r.state,
+                  ...(r.url ? { url: r.url } : {}),
+                })),
+              }
+            : {}),
+          ...(after.reviewNotes?.findings.length
+            ? { findings: findingLines(after.reviewNotes).map((l) => l.replace(/^- /, '')) }
+            : {}),
+        },
+        actor,
+      );
+      return after;
+    }
+    case 'nothing':
+      return d;
+  }
+  return (await deliveryService.update(d.id, patch, actor)) as DeliveryRow;
+}
+
+/** Find or start the gate's record for one branch. */
+async function recordFor(
+  thread: ThreadRow,
+  w: WorktreeRow,
+  actor: Actor,
+): Promise<DeliveryRow | null> {
+  const found = await deliveryService.findForBranch(thread.id, w.branch);
+  if (found) return found as DeliveryRow;
+  const base = (await baseOf(w.tree)).replace(/^origin\//, '');
+  if (base === 'HEAD') return null;
+  return (await deliveryService.create(
+    {
+      thread_id: thread.id,
+      repo: w.name,
+      tree: w.tree,
+      branch: w.branch,
+      base,
+      stage: 'built',
+      headSha: null,
+      prNumber: null,
+      prUrl: null,
+      checks: null,
+      checkRuns: null,
+      reviewSha: null,
+      review: null,
+      reviewNotes: null,
+      rounds: 0,
+      reason: null,
+      deliveredAt: null,
+      pushedAt: null,
+    },
+    actor,
+  )) as DeliveryRow;
+}
+
+export type GateOutcome = 'none' | 'moving' | 'delivered';
+
+/** Move one branch as far as it will go now. */
+async function moveBranch(
+  thread: ThreadRow,
+  w: WorktreeRow,
+  how: 'finished' | 'watch',
+  actor: Actor,
+): Promise<GateOutcome> {
+  if (!existsSync(w.tree)) return 'none';
+  const slug = await slugOf(w.tree);
+  if (!slug) return 'none';
+  let d =
+    ((await deliveryService.findForBranch(thread.id, w.branch)) as DeliveryRow | undefined) ?? null;
+  if (d?.stage === 'delivered') {
+    // Delivered, then worked on again: the new commits go through the gate afresh.
+    const head = await git(w.tree, 'rev-parse', 'HEAD');
+    if (head === d.reviewSha) return 'delivered';
+  }
+  // The session finished again after the operator was asked: their answer
+  // reached it, so its rounds start over.
+  if (d && how === 'finished' && (d.stage === 'stuck' || d.stage === 'delivered'))
+    d = (await deliveryService.update(
+      d.id,
+      { stage: 'built', rounds: 0, reason: null, deliveredAt: null },
+      actor,
+    )) as DeliveryRow;
+  for (let i = 0; i < MOST_STEPS; i++) {
+    const facts = await factsOf(w.tree, slug, w.branch, w.baseSha, d);
+    if (!facts) return 'moving';
+    const step = nextStep(facts);
+    if (step.do === 'nothing') return 'none';
+    if (!d) d = await recordFor(thread, w, actor);
+    if (!d) return 'none';
+    d = await take(step, facts, thread, d, actor);
+    if (d.stage === 'delivered') return 'delivered';
+    // Waiting on someone else: CI, the session, or the operator.
+    if (
+      ['wait_checks', 'commit_first', 'fix_checks', 'fix_review', 'ask_operator'].includes(step.do)
+    )
+      return 'moving';
+    if (d.stage === 'stuck') return 'moving';
+  }
+  return 'moving';
+}
+
+// One look at a thread at a time: a session finishing and the watch job can
+// both arrive for the same branch.
+const looking = new Map<number, Promise<GateOutcome>>();
+
+async function lookAt(thread: ThreadRow, how: 'finished' | 'watch'): Promise<GateOutcome> {
+  const before = looking.get(thread.id) ?? Promise.resolve<GateOutcome>('none');
+  const next = before
+    .catch(() => 'none' as GateOutcome)
+    .then(async () => {
+      const actor = await systemActor();
+      let outcome: GateOutcome = 'none';
+      for (const w of await threadWorktreeService.findForThread(thread.id)) {
+        if (w.landedAt !== null || !(await applies(thread, w))) continue;
+        const moved = await moveBranch(thread, w, how, actor).catch(async (error: unknown) => {
+          await noteOwn({
+            kind: 'delivery',
+            thread_id: thread.id,
+            summary: `The done gate failed on ${w.branch}: ${error instanceof Error ? error.message : String(error)}`,
+            failed: true,
+          });
+          return 'moving' as GateOutcome;
+        });
+        if (moved === 'moving') outcome = 'moving';
+        else if (moved === 'delivered' && outcome === 'none') outcome = 'delivered';
+      }
+      if (outcome === 'delivered') await finished(thread, actor);
+      await threadService.announce(thread.id);
+      return outcome;
+    });
+  looking.set(thread.id, next);
+  try {
+    return await next;
+  } finally {
+    if (looking.get(thread.id) === next) looking.delete(thread.id);
+  }
+}
+
+/** Every branch of the thread is delivered: close a session's split; tell an operator's thread. */
+async function finished(thread: ThreadRow, actor: Actor): Promise<void> {
+  const now = await threadService.findById(thread.id);
+  if (!now || now.closedAt) return;
+  const lines = (await deliveryService.findForThread(thread.id))
+    .filter((d) => d.stage === 'delivered')
+    .map((d) => `- ${d.repo}: ${deliveredLine(d as DeliveryRow)}`);
+  if (now.owner === 'operator' && now.splitBy === 'session') {
+    await closeThreadBy(now, actor, 'Mycroft, because its work was delivered');
+    return;
+  }
+  await tellThread(
+    thread.id,
+    ['Mycroft: this thread’s work is delivered.', ...lines].join('\n'),
+    actor,
+    {
+      kind: 'notice',
+    },
+  ).catch(() => undefined);
+}
+
+/** Whether the thread has a branch with work that goes through the gate. */
+async function hasGatedWork(thread: ThreadRow): Promise<boolean> {
+  for (const w of await threadWorktreeService.findForThread(thread.id)) {
+    if (w.landedAt !== null || !existsSync(w.tree) || !(await applies(thread, w))) continue;
+    const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
+    const status = await git(w.tree, 'status', '--porcelain');
+    if (ahead > 0 || (status ?? '') !== '') {
+      const d = await deliveryService.findForBranch(thread.id, w.branch);
+      const head = await git(w.tree, 'rev-parse', 'HEAD');
+      if (d?.stage === 'delivered' && head === d.reviewSha && !status) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+export const deliveryGateService = {
+  /** Look at a thread's branches now (a session finished, or the operator asked). */
+  look: (thread: ThreadRow) => lookAt(thread, 'finished'),
+  /** Move on every branch waiting for CI. Run by the watch job. */
+  async watch(): Promise<{ looked: number }> {
+    const rows = await deliveryService.findAtStages(['checks_running', 'pushed']);
+    const threads = new Set(rows.map((r) => r.thread_id));
+    for (const id of threads) {
+      const thread = await threadService.findById(id);
+      if (thread && !thread.closedAt) await lookAt(thread, 'watch').catch(() => undefined);
+    }
+    return { looked: threads.size };
+  },
+  hasGatedWork,
+};
+
+// A session's split finished: it is not closed while its branch goes through
+// the gate. The gate closes it once delivered (finished above).
+holdCloseWhile(async (thread) => {
+  if (!(await hasGatedWork(thread))) return false;
+  void lookAt(thread, 'finished').catch(() => undefined);
+  return true;
+});
+
+// Any other thread (the operator's own, or one they took from a suggestion) is
+// never closed by Mycroft, but its work is delivered the same way: when its
+// session reports a result and its turn ends with a branch holding work.
+// (Such a session goes idle at its turn's end and is not put to sleep, so the
+// turn's end is the signal, not sleep: trial thread 360, 2026-12-27.)
+agentSessionService.onStoppedWorking((threadId) => {
+  if (threadId === null) return;
+  void (async () => {
+    const thread = await threadService.findById(threadId);
+    if (!thread || thread.closedAt || thread.kind !== 'work') return;
+    if (thread.owner === 'operator' && thread.splitBy === 'session') return;
+    const latest = await resultPacketService.latestFor(thread.id, ['result']);
+    if (latest?.source !== 'agent') return;
+    // Only a report made since the gate last looked at this thread.
+    const deliveries = await deliveryService.findForThread(thread.id);
+    const lastLook = Math.max(0, ...deliveries.map((d) => d.updatedAt.getTime()));
+    if (latest.createdAt.getTime() <= lastLook) return;
+    if (await hasGatedWork(thread)) await lookAt(thread, 'finished');
+  })().catch(() => undefined);
+});

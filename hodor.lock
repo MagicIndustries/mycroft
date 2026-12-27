@@ -269,6 +269,16 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "ResultPacket": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "Delivery": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

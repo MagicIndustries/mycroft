@@ -32,6 +32,8 @@ import { secretAccessService } from '../secretAccess/secretAccess.service.js';
 import { conflictsService } from '../threads/conflicts.service.js';
 import { threadNudgesService } from '../threads/threadNudges.service.js';
 import { plansService } from '../threads/plans.service.js';
+import { packetsService } from '../threads/packets.service.js';
+import type { PacketRead, PacketReport } from '@app/shared/resultPacket/resultPacket.schemas.js';
 import { threadReposService } from '../threads/threadRepos.service.js';
 import { bridgeService as service } from './bridge.service.js';
 
@@ -40,6 +42,8 @@ export const bridgeController = {
     service.hook(event, body, gone),
   send: (input: BridgeSend) => service.send(input),
   report: (input: BridgeReport) => service.report(input),
+  packet: (input: PacketReport) => packetsService.report(input),
+  packetsRead: (input: PacketRead) => packetsService.read(input),
   note: (input: BridgeNote) => service.note(input),
   hello: (sessionId: string) => service.hello(sessionId),
   sessions: () => service.sessions(),

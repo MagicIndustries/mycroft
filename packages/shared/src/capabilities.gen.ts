@@ -7,6 +7,7 @@ import { approvalCapabilities } from './approval/approval.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { connectionCapabilities } from './connection/connection.capabilities.js';
 import { decisionCapabilities } from './decision/decision.capabilities.js';
+import { deliveryCapabilities } from './delivery/delivery.capabilities.js';
 import { deployTargetCapabilities } from './deployTarget/deployTarget.capabilities.js';
 import { deploymentCapabilities } from './deployment/deployment.capabilities.js';
 import { environmentCapabilities } from './environment/environment.capabilities.js';
@@ -36,6 +37,7 @@ import { quotaReadingCapabilities } from './quotaReading/quotaReading.capabiliti
 import { repoCapabilities } from './repo/repo.capabilities.js';
 import { repoNeedCapabilities } from './repoNeed/repoNeed.capabilities.js';
 import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
+import { resultPacketCapabilities } from './resultPacket/resultPacket.capabilities.js';
 import { riskCheckCapabilities } from './riskCheck/riskCheck.capabilities.js';
 import { riskRuleCapabilities } from './riskRule/riskRule.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
@@ -67,6 +69,7 @@ export const capabilityGroups = [
   busMessageCapabilities.$group,
   connectionCapabilities.$group,
   decisionCapabilities.$group,
+  deliveryCapabilities.$group,
   deployTargetCapabilities.$group,
   deploymentCapabilities.$group,
   environmentCapabilities.$group,
@@ -96,6 +99,7 @@ export const capabilityGroups = [
   repoCapabilities.$group,
   repoNeedCapabilities.$group,
   repoRefCapabilities.$group,
+  resultPacketCapabilities.$group,
   riskCheckCapabilities.$group,
   riskRuleCapabilities.$group,
   roleCapabilities.$group,

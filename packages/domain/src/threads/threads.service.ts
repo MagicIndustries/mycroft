@@ -61,6 +61,12 @@ import { namedProject } from './namedProject.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
+import { deliveryService } from '../delivery/delivery.service.js';
+import { resultPacketService } from '../resultPacket/resultPacket.service.js';
+import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
+import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
+import { deliveredLine } from './doneGate.js';
+import { packetText, standingResult } from './packets.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
@@ -840,8 +846,23 @@ export async function splitOff(
   return child;
 }
 
-/** What the sessions of a thread last reported, for the thread that waits on it. */
+/**
+ * What a thread last reported, for the thread that waits on it: its standing
+ * result packet, with how its work was delivered when it went through the
+ * gate; else, for sessions that never used a packet, their last report or
+ * message.
+ */
 async function resultOf(threadId: number): Promise<string | null> {
+  const packets = await resultPacketService.findForThreads([threadId]);
+  const own = standingResult(packets.filter((p) => p.source === 'agent'));
+  const delivered = (await deliveryService.findForThread(threadId))
+    .filter((d) => d.stage === 'delivered')
+    .map((d) => `Delivered (${d.repo}): ${deliveredLine(d as Delivery)}`);
+  if (own)
+    return [
+      packetText({ ...own, details: own.details as PacketDetails | null }),
+      ...delivered,
+    ].join('\n');
   const sessions = await agentSessionService.findForThreads([threadId]);
   for (const session of [...sessions].reverse()) {
     const timeline = await bridgeService.timeline(session.id, RECENT);
@@ -866,6 +887,17 @@ type FirstLineHandler = (thread: ThreadRow, text: string, actor: Actor) => Promi
 const firstLineHandlers: FirstLineHandler[] = [];
 export function onFirstLine(handler: FirstLineHandler): void {
   firstLineHandlers.push(handler);
+}
+
+/**
+ * Something that may keep a session's finished split open (the done gate,
+ * threads/delivery.service.ts): true when it holds the thread, which it then
+ * closes itself when it is ready.
+ */
+type CloseHold = (thread: ThreadRow) => Promise<boolean>;
+const closeHolds: CloseHold[] = [];
+export function holdCloseWhile(hold: CloseHold): void {
+  closeHolds.push(hold);
 }
 
 type ClosedHandler = (closed: ThreadRow, result: string | null, actor: Actor) => Promise<void>;
@@ -997,6 +1029,7 @@ bridgeService.onSleep(async (session) => {
     reported.length > 0
       ? 'its session reported its result and finished'
       : 'its session finished without reporting, so its last message was taken as the result';
+  for (const hold of closeHolds) if (await hold(thread).catch(() => false)) return;
   const actor = await systemActorOf();
   await closeThread(thread, actor, `Mycroft, because ${how}`);
   void noteOwn({

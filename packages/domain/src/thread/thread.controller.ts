@@ -2,6 +2,8 @@ import type { QuestionAnswer } from '@app/shared/operatorQuestion/question.js';
 import { plansService } from '../threads/plans.service.js';
 // Takes the first line of a thread that holds a list of work (registers itself).
 import '../threads/intake.service.js';
+// The done gate holds finished work until it is delivered (registers itself).
+import '../threads/delivery.service.js';
 import { questionsService } from '../questions/questions.service.js';
 import type { Actor } from '@hodor/core';
 import type {

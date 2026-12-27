@@ -5,6 +5,7 @@ import { authRoutes } from './modules/auth/auth.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { connectionRoutes } from './modules/connection/connection.routes.js';
 import { decisionRoutes } from './modules/decision/decision.routes.js';
+import { deliveryRoutes } from './modules/delivery/delivery.routes.js';
 import { deployTargetRoutes } from './modules/deployTarget/deployTarget.routes.js';
 import { deploymentRoutes } from './modules/deployment/deployment.routes.js';
 import { environmentRoutes } from './modules/environment/environment.routes.js';
@@ -31,6 +32,7 @@ import { projectRepoRoutes } from './modules/projectRepo/projectRepo.routes.js';
 import { quotaReadingRoutes } from './modules/quotaReading/quotaReading.routes.js';
 import { repoRoutes } from './modules/repo/repo.routes.js';
 import { repoNeedRoutes } from './modules/repoNeed/repoNeed.routes.js';
+import { resultPacketRoutes } from './modules/resultPacket/resultPacket.routes.js';
 import { riskCheckRoutes } from './modules/riskCheck/riskCheck.routes.js';
 import { riskRuleRoutes } from './modules/riskRule/riskRule.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
@@ -57,6 +59,7 @@ export const moduleRoutes = [
   ...busMessageRoutes,
   ...connectionRoutes,
   ...decisionRoutes,
+  ...deliveryRoutes,
   ...deployTargetRoutes,
   ...deploymentRoutes,
   ...environmentRoutes,
@@ -83,6 +86,7 @@ export const moduleRoutes = [
   ...quotaReadingRoutes,
   ...repoRoutes,
   ...repoNeedRoutes,
+  ...resultPacketRoutes,
   ...riskCheckRoutes,
   ...riskRuleRoutes,
   ...roleRoutes,

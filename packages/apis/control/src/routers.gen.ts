@@ -8,6 +8,7 @@ import { authRouter } from './routers/auth.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
 import { connectionRouter } from './routers/connection.router.js';
 import { decisionRouter } from './routers/decision.router.js';
+import { deliveryRouter } from './routers/delivery.router.js';
 import { deployTargetRouter } from './routers/deployTarget.router.js';
 import { deploymentRouter } from './routers/deployment.router.js';
 import { environmentRouter } from './routers/environment.router.js';
@@ -37,6 +38,7 @@ import { quotaReadingRouter } from './routers/quotaReading.router.js';
 import { repoRouter } from './routers/repo.router.js';
 import { repoNeedRouter } from './routers/repoNeed.router.js';
 import { repoRefRouter } from './routers/repoRef.router.js';
+import { resultPacketRouter } from './routers/resultPacket.router.js';
 import { riskCheckRouter } from './routers/riskCheck.router.js';
 import { riskRuleRouter } from './routers/riskRule.router.js';
 import { roleRouter } from './routers/role.router.js';
@@ -69,6 +71,7 @@ export const routers = [
   busMessageRouter,
   connectionRouter,
   decisionRouter,
+  deliveryRouter,
   deployTargetRouter,
   deploymentRouter,
   environmentRouter,
@@ -98,6 +101,7 @@ export const routers = [
   repoRouter,
   repoNeedRouter,
   repoRefRouter,
+  resultPacketRouter,
   riskCheckRouter,
   riskRuleRouter,
   roleRouter,
