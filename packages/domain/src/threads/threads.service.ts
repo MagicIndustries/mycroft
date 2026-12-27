@@ -92,7 +92,14 @@ import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
-import { type OpenQuestion, routeTyped } from './typedAnswer.js';
+import { fromReply } from '../handover/handover.service.js';
+import {
+  type AnsweredQuestion,
+  alreadyAnswered,
+  looksLikeAnswers,
+  type OpenQuestion,
+  routeTyped,
+} from './typedAnswer.js';
 import { jobLeftRunning } from '../bridge/listed.js';
 import { asksForStatus, type StandingPiece, standingText } from './standing.js';
 import { replaceService } from './replace.service.js';
@@ -448,6 +455,16 @@ async function backgroundJobOf(sessionId: number): Promise<string | null> {
   return null;
 }
 
+/** "Passed to its session", with what it is busy with when that is on record. */
+async function busyWith(thread: ThreadRow, actor: Actor): Promise<string> {
+  const [card] = await cards([thread], actor).catch(() => []);
+  const w = card?.workers.find((x) => x.state === 'working');
+  const doing = w?.line ?? w?.command;
+  if (!doing) return DELIVERY.working;
+  const short = doing.length > 120 ? `${doing.slice(0, 119)}…` : doing;
+  return DELIVERY.working.replace('It is busy,', `It is busy (${short}),`);
+}
+
 /**
  * Hand a prompt to the thread's session, starting one when it has none that is
  * still running. What happened is written on the entry; an entry left without
@@ -482,6 +499,16 @@ async function launch(
       ? ['', 'Mycroft: while this session was asleep:', ...untold.split('\n').map((l) => `- ${l}`)]
       : [];
     if (live) {
+      // The operator is talking to the session now: a question it put in its
+      // closing words is taken as answered by this, or asked afresh at the end
+      // of the turn this starts, so its card is not left raised meanwhile.
+      for (const q of await operatorQuestionService.findOpenForThread(thread.id))
+        if (fromReply(q))
+          await operatorQuestionService.update(
+            q.id,
+            { status: 'withdrawn', outcome: 'You wrote to its session instead.' },
+            actor,
+          );
       const sent = await bridgeService.sendFromOperator(
         live.id,
         [entry.body, ...news, '', HEARD].join('\n'),
@@ -492,7 +519,9 @@ async function launch(
         await settle(
           job
             ? `${DELIVERY.background.replace('a job it started in the background', `a job it started in the background (${job})`)}`
-            : DELIVERY[sent.how],
+            : sent.how === 'working'
+              ? await busyWith(thread, actor)
+              : DELIVERY[sent.how],
           true,
           live.id,
         );
@@ -1018,6 +1047,35 @@ async function openQuestionsAround(thread: ThreadRow): Promise<OpenQuestion[]> {
     level = next;
   }
   return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...q }) => q);
+}
+
+// PLACEHOLDER, not measured: how far back answered questions count as the ones
+// a line of numbers was typed for, long enough to cover an old list on screen.
+const ANSWERED_LOOKBACK_MS = 2 * 60 * 60_000;
+
+/** The questions answered lately in a thread and the threads under it, oldest first. */
+async function answeredAround(thread: ThreadRow): Promise<AnsweredQuestion[]> {
+  const since = Date.now() - ANSWERED_LOOKBACK_MS;
+  const titles = new Map<number, string>();
+  let level: ThreadRow[] = [thread];
+  for (let depth = 0; depth <= QUESTION_DEPTH && level.length > 0; depth++) {
+    const next: ThreadRow[] = [];
+    for (const t of level) {
+      titles.set(t.id, t.title);
+      if (depth < QUESTION_DEPTH) next.push(...(await threadService.findChildren(t.id)));
+    }
+    level = next;
+  }
+  const rows = await operatorQuestionService.findForThreads([...titles.keys()]);
+  return rows
+    .filter((q) => q.status === 'answered' && q.answeredAt && q.answeredAt.getTime() >= since)
+    .sort((a, b) => (a.answeredAt?.getTime() ?? 0) - (b.answeredAt?.getTime() ?? 0))
+    .map((q) => ({
+      where: q.thread_id === thread.id ? null : (titles.get(q.thread_id ?? 0) ?? null),
+      question: q.question,
+      answer: String(q.answer ?? ''),
+      at: clock(q.answeredAt as Date),
+    }));
 }
 
 // PLACEHOLDER, not measured: how long a finished operation stays in the strip,
@@ -1766,7 +1824,20 @@ export const threadsService = {
       routesService.ruleFor('question'),
     ]);
     const nameOf = (t: ThreadRow) => ({ thread_id: t.id, title: t.title, purpose: t.purpose });
+    // The questions are those a line typed here answers (openQuestionsAround):
+    // this thread's and those of every thread under it, so none is answered
+    // from a list the operator cannot see on screen.
+    const deeper: ThreadRow[] = [];
+    let level = children;
+    for (let depth = 1; depth < QUESTION_DEPTH && level.length > 0; depth++) {
+      const next: ThreadRow[] = [];
+      for (const t of level) next.push(...(await threadService.findChildren(t.id)));
+      deeper.push(...next);
+      level = next;
+    }
     const near = [{ t: row, own: true }, ...children.map((t) => ({ t, own: false }))];
+    const deep = new Set(deeper.map((t) => t.id));
+    near.push(...deeper.map((t) => ({ t, own: false })));
     const show = (rule: Parameters<typeof shownIn>[0], own: boolean) =>
       own ? shownIn(rule).thread : shownIn(rule).parent;
     for (const { t, own } of near) {
@@ -1782,7 +1853,7 @@ export const threadsService = {
             from: nameOf(t),
             question: questionView(q),
           });
-      if (show(progressRule, own)) {
+      if (show(progressRule, own) && !deep.has(t.id)) {
         const ids = (await agentSessionService.findForThreads([t.id])).map((s) => s.id);
         for (const line of await busMessageService.findOfKindFrom(ids, 'progress'))
           items.push({
@@ -2126,14 +2197,40 @@ export const threadsService = {
       }
       if (open.length > 0 && typedAnswer) {
         const routed = routeTyped(line.text, open);
-        const asked = 'list' in routed ? undefined : open.find((q) => q.id === routed.to);
-        const out =
-          'list' in routed
-            ? routed.list
-            : `Got it: answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${routed.option ? ` with option ${routed.option}` : ''}. ${await typedAnswer(routed.to, routed.option, routed.text, actor)}`;
+        if ('pass' in routed) {
+          // Not an answer: it goes on as it would with nothing open, and the
+          // reply says what still waits, so a question is never swallowed.
+          void launch(target, entry, actor);
+          return said('sent', target.id, `Sent to "${target.title}". ${routed.pass}`);
+        }
+        let out: string;
+        if ('list' in routed) out = routed.list;
+        else {
+          const answers = 'many' in routed ? routed.many : [routed];
+          const lines: string[] = [];
+          for (const a of answers) {
+            const asked = open.find((q) => q.id === a.to);
+            const n = open.findIndex((q) => q.id === a.to) + 1;
+            lines.push(
+              `${answers.length > 1 ? `${n}. ` : ''}Answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${a.option ? ` with option ${a.option}` : ''}. ${await typedAnswer(a.to, a.option, a.text, actor)}`,
+            );
+          }
+          out = `Got it.${answers.length > 1 ? '\n' : ' '}${lines.join('\n')}`;
+        }
         await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
         await touch(target.id, actor);
         return said('sent', target.id, out);
+      }
+      // Answers by number with nothing left open: typed from an older list,
+      // after the cards were answered. Say they are done; do not pass them on.
+      if (looksLikeAnswers(line.text)) {
+        const done = await answeredAround(target);
+        if (done.length > 0) {
+          const out = alreadyAnswered(done);
+          await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+          await touch(target.id, actor);
+          return said('sent', target.id, out);
+        }
       }
       void launch(target, entry, actor);
       return said('sent', target.id, `Sent to "${target.title}".`);

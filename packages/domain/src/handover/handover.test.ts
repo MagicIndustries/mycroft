@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstLine, needsFrom } from './handover.js';
+import { askedInReply, firstLine, needsFrom, sameQuestion } from './handover.js';
 
 describe('needsFrom', () => {
   it('needs nothing when the turn ends on a statement', () => {
@@ -53,5 +53,24 @@ describe('firstLine', () => {
   it('is null for nothing', () => {
     expect(firstLine('')).toBeNull();
     expect(firstLine(null)).toBeNull();
+  });
+});
+
+// Thread 205, 2026-12-28: "needs you" showed with no question on screen.
+describe('askedInReply', () => {
+  it('gives the closing question with the list it reads off', () => {
+    const reply =
+      'Combined the branches locally.\n\n**A.** One command tool\n**B.** Two tools\n**C.** Keep scripts\n\n**Which do you want: A, B or C?** Nothing is pushed until you say.';
+    const asked = askedInReply(reply);
+    expect(asked).toContain('**A.** One command tool');
+    expect(asked).toContain('Which do you want: A, B or C?');
+    expect(asked).not.toContain('Combined the branches');
+  });
+  it('is null when the turn asks nothing', () => {
+    expect(askedInReply('Done. Tests pass.')).toBeNull();
+  });
+  it('knows the same question asked again', () => {
+    expect(sameQuestion('**Which do you want?**', 'which  do you want?')).toBe(true);
+    expect(sameQuestion('Which do you want?', 'Ship it?')).toBe(false);
   });
 });

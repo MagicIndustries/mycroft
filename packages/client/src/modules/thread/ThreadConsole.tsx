@@ -85,6 +85,7 @@ import {
   latestPictures,
   pictureKey,
   mailInLine,
+  chainOf,
   waitingBelow,
   statusOf,
   type StatusTone,
@@ -2684,6 +2685,15 @@ export function ThreadConsole() {
     () => (overview.data?.status === 200 ? (overview.data.body.threads as ThreadCard[]) : []),
     [overview.data],
   );
+  // With a thread open, what waits on the operator is counted for its chain
+  // only: the thread it sits under at the top, and everything below that. The
+  // operator, 2026-12-28: needs from thread 191 showed while working in 205.
+  const chainNeeds = useMemo(() => {
+    const open = targetOf(selection);
+    if (open === null || needsView) return null;
+    const ids = chainOf(everyThread, open);
+    return needItems.filter((item) => item.thread_id !== null && ids.has(item.thread_id)).length;
+  }, [selection, needsView, everyThread, needItems]);
   const listed = useMemo(
     () =>
       listThreads(
@@ -3133,8 +3143,20 @@ export function ThreadConsole() {
             needsView ? 'font-semibold underline' : '',
           )}
         >
-          {needItems.length} need{needItems.length === 1 ? 's' : ''} you
+          {chainNeeds === null
+            ? `${needItems.length} need${needItems.length === 1 ? 's' : ''} you`
+            : `${chainNeeds} need${chainNeeds === 1 ? 's' : ''} you here`}
         </button>
+        {chainNeeds !== null && needItems.length > chainNeeds ? (
+          <button
+            type="button"
+            onClick={openNeeds}
+            title="Waiting on you in other threads (Alt N lists them all)"
+            className="text-muted-foreground hover:underline"
+          >
+            {needItems.length - chainNeeds} elsewhere
+          </button>
+        ) : null}
         <span className="text-muted-foreground">{running} running</span>
         {capacity ? (
           <Link

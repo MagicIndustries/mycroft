@@ -26,13 +26,15 @@ export type BridgeDelivery = (typeof BRIDGE_DELIVERY)[number];
 
 /** What the operator is told after sending, by how the message will arrive. Plain: whether it is in, and if not, when it will be. */
 export const DELIVERY_SAID: Record<BridgeDelivery, string> = {
-  held: 'Got it. Its session was waiting for your answer and has it now.',
-  working: 'Got it. Its session is in the middle of something; this reaches it at its next step.',
-  woken: 'Got it. I have woken its session on this; its first reply takes a few seconds longer.',
-  starting: 'Got it. Its session is still starting; this goes in as soon as it is up.',
+  held: 'Passed to its session, which was waiting for your answer and has it now.',
+  working:
+    'Passed to its session. It is busy, so it reads this between steps, usually within seconds, and answers you here.',
+  woken:
+    'Passed to its session, which was asleep: I have woken it, so its first reply takes a few seconds longer.',
+  starting: 'Its session is still starting; this is passed to it as soon as it is up.',
   queued:
     'Queued: its session runs in a terminal, so this goes in with the next prompt typed there.',
   kept: 'Kept: its session gets this with its next turn.',
   background:
-    'Got it, but its session is waiting on a job it started in the background, and this goes in when that job ends. Say /interrupt to have it start on this now.',
+    'Not passed on yet: its session is waiting on a job it started in the background, and this goes in when that job ends. Say /interrupt to have it start on this now.',
 };

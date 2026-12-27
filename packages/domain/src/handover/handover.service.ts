@@ -4,13 +4,89 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { promptKind } from '../bridge/promptKind.js';
-import { clipLine, firstLine, gitFacts, needsFrom, type HandoverFacts } from './handover.js';
+import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
+import { threadService } from '../thread/thread.service.js';
+import {
+  askedInReply,
+  clipLine,
+  firstLine,
+  gitFacts,
+  needsFrom,
+  sameQuestion,
+  type HandoverFacts,
+} from './handover.js';
 
 // PLACEHOLDER, not measured: how far back in a session's log to look for the
 // last thing a person asked it. Enough to cover a turn with many tool calls.
 const LOOK_BACK = 100;
 
 const PROMPT_EVENTS = new Set(['hook.UserPromptSubmit', 'harness.prompt']);
+
+// PLACEHOLDER, not measured: how long an answered question counts as answered
+// when a session asks it again in the same words; long enough to cover the
+// turns that follow an answer.
+const ASKED_AGAIN_MS = 6 * 60 * 60_000;
+
+/**
+ * A question a session put in its closing words, made a card the operator can
+ * see and answer, here or in the thread above (the operator, 2026-12-28: "need
+ * you" kept showing with no question on screen, and came back for questions
+ * already answered). Its options are empty: the answer is in words, and the
+ * session is woken for it. Returns false when the operator already answered
+ * the same question lately, so nothing is raised again.
+ */
+async function raiseAsked(
+  session: { id: number; thread_id: number | null; title: string },
+  text: string,
+  actor: Actor,
+): Promise<boolean> {
+  if (session.thread_id === null) return false;
+  const rows = await operatorQuestionService.findForThreads([session.thread_id]);
+  const since = Date.now() - ASKED_AGAIN_MS;
+  if (
+    rows.some(
+      (q) =>
+        q.status === 'answered' &&
+        (q.answeredAt?.getTime() ?? 0) >= since &&
+        sameQuestion(q.question, text),
+    )
+  )
+    return false;
+  for (const q of rows)
+    if (q.status === 'open' && q.session_id === session.id && fromReply(q))
+      await operatorQuestionService.update(
+        q.id,
+        {
+          status: 'withdrawn',
+          outcome: 'Its session asked again; the newer question replaced it.',
+        },
+        actor,
+      );
+  await operatorQuestionService.create(
+    {
+      session_id: session.id,
+      thread_id: session.thread_id,
+      question: text,
+      options: [],
+      recommended: null,
+      blocking: true,
+      status: 'open',
+      answer: null,
+      answeredAt: null,
+      outcome: null,
+    },
+    actor,
+  );
+  await threadService.announce(session.thread_id);
+  const thread = await threadService.findById(session.thread_id);
+  if (thread?.parent_id) await threadService.announce(thread.parent_id);
+  return true;
+}
+
+/** A card made from a session's closing words, not asked through the question tool (which always gives options). */
+export function fromReply(q: { session_id: number | null; options: unknown }): boolean {
+  return q.session_id !== null && Array.isArray(q.options) && q.options.length === 0;
+}
 
 export const handoverService = {
   /**
@@ -51,6 +127,16 @@ export const handoverService = {
             `Conflict #${waiting.id}: which side gives way? ${(waiting.asked ?? '').split('\n')[0]}`,
           ),
         };
+    }
+    // A question in its closing words becomes a card, so what it asks is on
+    // screen and answered like any other; the card, not the session, is then
+    // what waits on the operator.
+    if (read.needs === 'question' && !input.failed) {
+      const text = askedInReply(input.reply);
+      if (text) {
+        await raiseAsked(session, text, actor);
+        read = { needs: 'nothing', needsNote: null };
+      }
     }
     await agentSessionService.update(
       sessionId,

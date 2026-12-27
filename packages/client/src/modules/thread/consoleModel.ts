@@ -529,6 +529,29 @@ export function mailInLine(thread: Pick<ThreadCard, 'state' | 'mail'>): boolean 
  * operator worked in the one it came from, and was missed (thread 194,
  * 2026-12-27): the thread it came from shows them too.
  */
+/** A thread's whole chain: the top thread it sits under, and every thread below that. */
+export function chainOf(threads: Pick<ThreadCard, 'id' | 'parent_id'>[], id: number): Set<number> {
+  const parent = new Map(threads.map((t) => [t.id, t.parent_id ?? null]));
+  let top = id;
+  for (let hops = 0; hops < 50; hops++) {
+    const up = parent.get(top);
+    if (up === null || up === undefined) break;
+    top = up;
+  }
+  const under = new Map<number, number[]>();
+  for (const t of threads)
+    if (t.parent_id != null) under.set(t.parent_id, [...(under.get(t.parent_id) ?? []), t.id]);
+  const found = new Set<number>([top, id]);
+  const queue = [...(under.get(top) ?? [])];
+  while (queue.length > 0) {
+    const next = queue.shift() as number;
+    if (found.has(next)) continue;
+    found.add(next);
+    queue.push(...(under.get(next) ?? []));
+  }
+  return found;
+}
+
 export function waitingBelow(
   threads: Pick<ThreadCard, 'id' | 'parent_id' | 'state'>[],
   id: number,
