@@ -1538,6 +1538,18 @@ export const threadsService = {
         who: null,
       });
     }
+    // Delivery reports Mycroft made on this thread for the batch split out of
+    // it: said to the operator, whole (deliveryReport.ts).
+    for (const packet of await resultPacketService.findForThreads([threadId]))
+      if (packet.source === 'code' && packet.details?.about?.startsWith('delivery_report:'))
+        items.push({
+          key: `r${packet.id}`,
+          at: packet.createdAt,
+          kind: 'report',
+          voice: 'speaks',
+          text: packet.body ?? packet.summary,
+          who: 'Delivery report',
+        });
     // The operator's own lines are already in the list as entries; a session's
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());
