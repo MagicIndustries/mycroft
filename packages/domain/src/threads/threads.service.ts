@@ -62,6 +62,8 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
+import { planService } from '../plan/plan.service.js';
+import { planStepService } from '../planStep/planStep.service.js';
 import { resultPacketService } from '../resultPacket/resultPacket.service.js';
 import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
 import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
@@ -89,6 +91,7 @@ import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
 import { type OpenQuestion, routeTyped } from './typedAnswer.js';
+import { asksForStatus, type StandingPiece, standingText } from './standing.js';
 import { replaceService } from './replace.service.js';
 import { CARRIED, splitBackground } from './splitBackground.js';
 import { titleThread } from './titler.js';
@@ -426,12 +429,18 @@ async function launch(
   actor: Actor,
   // The operator said /go: start it whatever the limits say.
   anyway = false,
+  // What Mycroft already said back to the line, kept ahead of what became of it.
+  said = '',
 ): Promise<void> {
   launching.add(entry.id);
   const settle = (outcome: string, done: boolean, session_id: number | null = null) =>
     threadEntryService.update(
       entry.id,
-      { outcome, doneAt: done ? new Date() : null, ...(session_id ? { session_id } : {}) },
+      {
+        outcome: said ? `${said}\n\n${outcome}` : outcome,
+        doneAt: done ? new Date() : null,
+        ...(session_id ? { session_id } : {}),
+      },
       actor,
     );
   try {
@@ -979,6 +988,83 @@ async function openQuestionsAround(thread: ThreadRow): Promise<OpenQuestion[]> {
     level = next;
   }
   return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...q }) => q);
+}
+
+const clock = (at: Date) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** The facts for "where are we", from Mycroft's own records only (standing.ts). */
+async function standingOf(thread: ThreadRow, open: OpenQuestion[], actor: Actor): Promise<string> {
+  const [card] = await cards([thread], actor);
+  const worker = card?.workers.find((w) => w.state === 'working');
+  const now =
+    card?.state === 'running'
+      ? `its session is working${worker?.line || worker?.command ? `: ${worker.line ?? worker.command}` : ''}.`
+      : card?.state === 'needs_you'
+        ? 'it is waiting on you.'
+        : card?.state === 'waiting'
+          ? `waiting to start: ${card.blocked ?? 'for room'}.`
+          : card?.state === 'done'
+            ? 'it is closed.'
+            : 'nothing is running in it right now.';
+  const standingResult = async (threadId: number | null) => {
+    if (threadId === null) return null;
+    const packets = (await resultPacketService.findForThreads([threadId])).filter(
+      (p) => p.source === 'agent' && p.kind !== 'progress',
+    );
+    return packets.at(-1)?.summary ?? null;
+  };
+  const pieces: StandingPiece[] = [];
+  const [plan] = await planService.findLatestForThreads([thread.id]);
+  const inPlan = new Set<number>();
+  if (plan)
+    for (const step of await planStepService.findForPlan(plan.id)) {
+      if (step.thread_id !== null) inPlan.add(step.thread_id);
+      const child = step.thread_id === null ? null : await threadService.findById(step.thread_id);
+      pieces.push({
+        title: step.title,
+        state: step.state,
+        result:
+          step.state === 'done' ? ((await standingResult(step.thread_id)) ?? step.result) : null,
+        reason: step.state === 'set_aside' || step.state === 'held' ? step.result : null,
+      });
+      if (child && step.state === 'started' && child.closedAt) inPlan.add(child.id);
+    }
+  const children = (await threadService.findChildren(thread.id)).filter(
+    (c) => c.kind === 'work' && !inPlan.has(c.id),
+  );
+  for (const c of await cards(children, actor))
+    pieces.push({
+      title: c.title,
+      state: c.state,
+      result: c.state === 'done' ? await standingResult(c.id) : null,
+      reason: c.state === 'needs_you' ? c.blocked : null,
+    });
+  const delivered: string[] = [];
+  for (const t of [thread, ...children])
+    for (const d of (await deliveryService.findForThread(t.id)) as Delivery[])
+      if (d.prUrl)
+        delivered.push(`${t.title}: #${d.prNumber} ${d.prUrl} (${d.stage.replace('_', ' ')})`);
+  const sessions = await agentSessionService.findForThreads([thread.id]);
+  const progress = (
+    await busMessageService.findOfKindFrom(
+      sessions.map((s) => s.id),
+      'progress',
+    )
+  ).at(-1);
+  const last = sessions.at(-1);
+  const latest = progress
+    ? { text: progress.body, at: clock(progress.createdAt) }
+    : last?.lastMessage
+      ? { text: last.lastMessage, at: clock(last.stateSince ?? last.updatedAt) }
+      : null;
+  return standingText({
+    title: thread.title,
+    now,
+    pieces,
+    questions: open.map((q) => ({ where: q.where, question: q.question })),
+    delivered,
+    latest,
+  });
 }
 let typedAnswer: TypedAnswer | null = null;
 /** How a line typed in a thread answers a question that carries out an action (questions.service). */
@@ -1948,6 +2034,32 @@ export const threadsService = {
       // (questions.service), rather than handing the words to this thread's
       // session as a prompt (thread 205, 2026-12-27).
       const open = await openQuestionsAround(target);
+      // Asked where things stand: Mycroft says so itself, at once, from what it
+      // has on record (standing.ts). Only what needs the session as well (advice,
+      // more work) is passed on, after that answer.
+      const statusAsk = asksForStatus(line.text);
+      if (statusAsk) {
+        // Settled first, so the line itself reads neither as waiting on the
+        // operator nor as starting a session in its own answer.
+        await threadEntryService.update(entry.id, { doneAt: new Date() }, actor);
+        const standing = await standingOf(target, open, actor);
+        if (statusAsk === 'only') {
+          await threadEntryService.update(
+            entry.id,
+            { outcome: standing, doneAt: new Date() },
+            actor,
+          );
+          await touch(target.id, actor);
+          return said('sent', target.id, `Where "${target.title}" stands is in the thread.`);
+        }
+        await threadEntryService.update(entry.id, { outcome: standing }, actor);
+        void launch(target, entry, actor, false, `${standing}\n\nThe rest I have passed on:`);
+        return said(
+          'sent',
+          target.id,
+          `Where "${target.title}" stands is in the thread; the rest is passed on.`,
+        );
+      }
       if (open.length > 0 && typedAnswer) {
         const routed = routeTyped(line.text, open);
         const asked = 'list' in routed ? undefined : open.find((q) => q.id === routed.to);
