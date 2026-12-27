@@ -88,9 +88,8 @@ export function standingText(f: StandingFacts): string {
   }
   if (f.questions.length > 0) {
     out.push('', `Waiting on you (${f.questions.length}):`);
-    f.questions.forEach((q, i) =>
-      out.push(`${i + 1}. ${q.where ? `(in "${q.where}") ` : ''}${line1(q.question, 160)}`),
-    );
+    for (const [i, q] of f.questions.entries())
+      out.push(`${i + 1}. ${q.where ? `(in "${q.where}") ` : ''}${line1(q.question, 160)}`);
   }
   if (f.delivered.length > 0) out.push('', 'Pull requests:', ...f.delivered.map((d) => `- ${d}`));
   if (f.latest)
