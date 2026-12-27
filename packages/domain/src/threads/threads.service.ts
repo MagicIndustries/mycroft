@@ -48,7 +48,7 @@ import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/thre
 import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/threadNudge.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
-import { bridgeService } from '../bridge/bridge.service.js';
+import { bridgeService, JOB_EVENTS } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
 import { machineService } from '../machine/machine.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
@@ -91,6 +91,7 @@ import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
 import { type OpenQuestion, routeTyped } from './typedAnswer.js';
+import { jobLeftRunning } from '../bridge/listed.js';
 import { asksForStatus, type StandingPiece, standingText } from './standing.js';
 import { replaceService } from './replace.service.js';
 import { CARRIED, splitBackground } from './splitBackground.js';
@@ -235,6 +236,17 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       const parent = await threadService.findById(id);
       if (parent) titleOfThread.set(id, parent.title);
     }
+  // Threads whose session finished a turn but left a job running.
+  const waitingOn = new Map<number, { job: string; said: string | null }>();
+  for (const s of sessions) {
+    if (s.state !== 'idle' || s.thread_id === null) continue;
+    const job = jobLeftRunning(await sessionEventService.findLatestForSession(s.id, JOB_EVENTS));
+    if (job)
+      waitingOn.set(s.thread_id, {
+        job: job.command.length > 100 ? `${job.command.slice(0, 99)}…` : job.command,
+        said: s.lastMessage ? brief(s.lastMessage) : null,
+      });
+  }
   const now = new Date();
   return rows.map((row) => {
     // Every session it has had, ended and archived ones too: a finished
@@ -359,6 +371,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       ]),
       originSession:
         row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
+      waitingOn: waitingOn.get(row.id) ?? null,
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'
@@ -1005,7 +1018,9 @@ async function standingOf(thread: ThreadRow, open: OpenQuestion[], actor: Actor)
           ? `waiting to start: ${card.blocked ?? 'for room'}.`
           : card?.state === 'done'
             ? 'it is closed.'
-            : 'nothing is running in it right now.';
+            : card?.waitingOn
+              ? `waiting on a job its session started (\`${card.waitingOn.job}\`)${card.waitingOn.said ? `. It said: ${card.waitingOn.said}` : '.'} It picks up by itself when the job ends.`
+              : 'nothing is running in it right now.';
   const standingResult = async (threadId: number | null) => {
     if (threadId === null) return null;
     const packets = (await resultPacketService.findForThreads([threadId])).filter(

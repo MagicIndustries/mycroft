@@ -76,3 +76,26 @@ export function onOwnJob(
   if (agent?.status !== 'busy' || recorded?.state !== 'idle' || !recorded.since) return false;
   return now - recorded.since.getTime() >= OWN_JOB_AFTER_MS;
 }
+
+/**
+ * The job a session left running when its turn ended: a shell command it
+ * started in the background in its latest turn, with no turn since (when such
+ * a job ends, Claude Code starts a turn to tell the session). Read from its
+ * events, newest first. Null when there is none. Seen 2026-12-27 on thread
+ * 191: "stopped" while it watched a deploy to test, which is what the operator
+ * needed to be told.
+ */
+export function jobLeftRunning(
+  events: { type: string; payload: unknown }[],
+): { command: string } | null {
+  for (const e of events) {
+    if (e.type === 'hook.UserPromptSubmit' || e.type === 'hook.SessionStart') return null;
+    if (e.type !== 'hook.PreToolUse') continue;
+    const input = ((e.payload ?? {}) as Record<string, unknown>)['tool_input'] as
+      | Record<string, unknown>
+      | undefined;
+    if (input?.['run_in_background'] === true && typeof input['command'] === 'string')
+      return { command: input['command'].replace(/^cd [^;&]+[;&]+\s*/, '').trim() };
+  }
+  return null;
+}

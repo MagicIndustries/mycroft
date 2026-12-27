@@ -558,7 +558,15 @@ export function waitingBelow(
 export function conditionOf(
   thread: Pick<
     ThreadCard,
-    'state' | 'kind' | 'parentTitle' | 'stoppedAt' | 'mail' | 'workers' | 'blocked' | 'needs'
+    | 'state'
+    | 'kind'
+    | 'parentTitle'
+    | 'stoppedAt'
+    | 'mail'
+    | 'workers'
+    | 'blocked'
+    | 'needs'
+    | 'waitingOn'
   >,
 ): { now: string; typing: string } {
   const mail = !thread.mail
@@ -603,6 +611,11 @@ export function conditionOf(
     case 'unstarted':
       return { now: `Not started.${mail}`, typing: 'Typing here starts it.' };
     default:
+      if (thread.waitingOn)
+        return {
+          now: `Waiting on a job it started: ${thread.waitingOn.said ?? thread.waitingOn.job}${mail}`,
+          typing: 'It picks up by itself when the job ends; type here meanwhile.',
+        };
       return {
         now: `${thread.stoppedAt ? `Stopped at ${clockAt(thread.stoppedAt)}` : 'Stopped'}, and still open: nothing is running.${mail}`,
         typing: 'Nothing is running: typing here starts it again.',
@@ -658,6 +671,7 @@ type StatusThread = Pick<
   | 'workers'
   | 'blocked'
   | 'needs'
+  | 'waitingOn'
 >;
 
 /**
@@ -770,6 +784,15 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
     case 'unstarted':
       return said('stopped', 'Not started', 'Typing here starts it.');
     default:
+      // Its turn is over but a job it started is still going (a deploy, a test
+      // run): that is what the operator needs to know, not that it "stopped"
+      // (thread 191, 2026-12-27).
+      if (thread.waitingOn)
+        return said(
+          'working',
+          'Waiting on a job it started',
+          `${thread.waitingOn.said ? `${thread.waitingOn.said} ` : ''}(${thread.waitingOn.job}) It picks up by itself when the job ends; you can type here meanwhile.`,
+        );
       return said(
         'stopped',
         thread.stoppedAt ? `Stopped at ${clockAt(thread.stoppedAt)}` : 'Stopped',

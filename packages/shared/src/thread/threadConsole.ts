@@ -150,6 +150,9 @@ export const ThreadCardSchema = ThreadSchema.extend({
   conflicts: z.array(ConflictViewSchema),
   /** Its work stopped and the operator has not looked at it since. */
   unseen: z.boolean(),
+  // Its session's turn is over, but a job it started (a deploy being watched,
+  // a test run) is still going: what the job is, and what the session said.
+  waitingOn: z.object({ job: z.string(), said: z.string().nullable() }).nullable().optional(),
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 

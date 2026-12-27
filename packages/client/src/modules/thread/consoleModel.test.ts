@@ -490,6 +490,16 @@ describe('statusOf', () => {
     expect(s.headline).toBe('Your message is waiting');
     expect(s.detail).toBe(why);
   });
+  it('says what a stopped turn is waiting on, not that it stopped', () => {
+    const waitingOn = {
+      job: 'gh run watch 52 --exit-status',
+      said: 'The deploy to test is still going.',
+    };
+    const s = statusOf(t(191, null, 'idle', { waitingOn }), []);
+    expect(s.headline).toBe('Waiting on a job it started');
+    expect(s.detail).toContain('The deploy to test is still going.');
+    expect(s.tone).toBe('working');
+  });
   it('says done, where its report went, and what under it is still open', () => {
     const done = t(195, 191, 'done');
     const s = statusOf(done, [done, t(199, 195, 'running')]);
