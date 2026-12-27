@@ -940,6 +940,13 @@ export function onFirstLine(handler: FirstLineHandler): void {
  */
 type CloseHold = (thread: ThreadRow) => Promise<boolean>;
 const closeHolds: CloseHold[] = [];
+type TypedAnswer = (questionId: number, text: string, actor: Actor) => Promise<string>;
+let typedAnswer: TypedAnswer | null = null;
+/** How a line typed in a thread answers a question that carries out an action (questions.service). */
+export function onTypedAnswer(handler: TypedAnswer): void {
+  typedAnswer = handler;
+}
+
 export function holdCloseWhile(hold: CloseHold): void {
   closeHolds.push(hold);
 }
@@ -1897,9 +1904,24 @@ export const threadsService = {
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
+      // Built work waiting on the operator in this thread (one or a whole
+      // batch): the line answers that, by number, and goes to the pieces it
+      // names rather than to this thread's session.
+      const open = await operatorQuestionService.findOpenForThread(target.id);
+      const settling = open.find((q) =>
+        (q.options as { action?: { do?: string } }[]).some(
+          (o) => o.action?.do === 'settle_delivery',
+        ),
+      );
+      if (settling && typedAnswer) {
+        const out = await typedAnswer(settling.id, line.text, actor);
+        await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+        await touch(target.id, actor);
+        return said('sent', target.id, out);
+      }
       // Saying something in the thread answers what it asked: the words go to
       // its session as the prompt itself, so nothing is sent a second time.
-      for (const question of await operatorQuestionService.findOpenForThread(target.id))
+      for (const question of open)
         await operatorQuestionService.update(
           question.id,
           {

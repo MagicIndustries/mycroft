@@ -15,7 +15,7 @@ import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.se
 import { noteOwn } from '../orchestrator/own.js';
 import { threadService } from '../thread/thread.service.js';
 import { plansService } from '../threads/plans.service.js';
-import { splitOff, threadsService } from '../threads/threads.service.js';
+import { onTypedAnswer, splitOff, threadsService } from '../threads/threads.service.js';
 import { optionsOf } from './view.js';
 
 // A question a session puts to the operator, carried as data. Nothing reads it
@@ -26,6 +26,14 @@ import { optionsOf } from './view.js';
 // (the "answer" routing rule), otherwise it gets it with its next turn.
 
 type Row = NonNullable<Awaited<ReturnType<typeof operatorQuestionService.findById>>>;
+
+type SettleAction = Extract<QuestionAction, { do: 'settle_delivery' }>;
+type Settler = (action: SettleAction, typed: string | undefined, actor: Actor) => Promise<string>;
+let settler: Settler | null = null;
+/** The done gate says how built work is sent back or delivered when the operator answers. */
+export function onSettleDelivery(handler: Settler): void {
+  settler = handler;
+}
 
 let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
@@ -38,8 +46,12 @@ async function carryOut(
   action: QuestionAction | undefined,
   row: Row,
   actor: Actor,
+  // The operator's own words, apart from the option's label.
+  typed?: string,
 ): Promise<string | null> {
   if (!action || action.do === 'reply') return null;
+  if (action.do === 'settle_delivery')
+    return settler ? settler(action, typed, actor) : 'Nothing is set up to carry this out.';
   const asking = row.thread_id === null ? undefined : await threadService.findById(row.thread_id);
   if (action.do === 'start_thread') {
     if (!asking) return 'Could not start the thread: the question belongs to no thread.';
@@ -153,10 +165,18 @@ export const questionsService = {
       actor,
     );
     // Words alone, on a question that holds a piece of a list: they release it.
+    // On built work waiting to be delivered: they send it back with those notes,
+    // or, line by line, do what each numbered line says.
     const action =
       chosen?.action ??
-      (input.text ? options.find((o) => o.action?.do === 'release_step')?.action : undefined);
-    const outcome = await carryOut(action, { ...row, answer }, actor).catch(
+      (input.text
+        ? options.find(
+            (o) =>
+              o.action?.do === 'release_step' ||
+              (o.action?.do === 'settle_delivery' && o.action.how === 'send_back'),
+          )?.action
+        : undefined);
+    const outcome = await carryOut(action, { ...row, answer }, actor, input.text).catch(
       (error: unknown) =>
         `Could not carry it out: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -205,3 +225,9 @@ export const questionsService = {
     return { ok: true, message: [outcome, told].filter(Boolean).join(' ') };
   },
 };
+
+// A line typed in the thread answers it as typed words do in the card.
+onTypedAnswer(async (id, text, actor) => {
+  const done = await questionsService.answer(id, { text }, actor);
+  return done?.ok ? done.message || 'Answered.' : (done?.message ?? 'That question is gone.');
+});

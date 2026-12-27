@@ -30,6 +30,8 @@ export const DeliveryReviewNotesSchema = z.object({
       issue: z.string(),
     }),
   ),
+  adjustments: z.array(z.object({ what: z.string(), why: z.string() })).optional(),
+  unchecked: z.array(z.string()).optional(),
 });
 
 const own = {

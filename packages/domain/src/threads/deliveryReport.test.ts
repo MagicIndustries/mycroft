@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   classify,
+  noteMeans,
   type ReportDelivery,
   type ReportItem,
   reportDue,
   reportHeadline,
   reportSignature,
   reportText,
+  splitAnswer,
 } from './deliveryReport.js';
 
 const delivered: ReportDelivery = {
@@ -72,27 +74,64 @@ describe('the delivery report', () => {
     );
   });
 
-  it('leads with what to review, its PR, concerns and things to look at, then what needs the operator', () => {
+  it('numbers every piece and point: what needs the operator first, then what to review', () => {
     const text = reportText('rn notes test', [
       item({ outputs: [{ label: 'web build', at: 'http://localhost:8081' }] }),
       item({
         thread_id: 2,
         title: 'Parts popup',
         state: 'idle',
-        deliveries: [{ ...delivered, stage: 'stuck', reason: 'the review failed twice' }],
+        deliveries: [
+          {
+            ...delivered,
+            stage: 'stuck',
+            reason: 'the reviewer could not tell whether the work is right',
+            reviewNotes: {
+              summary: 'Unsure.',
+              findings: [{ severity: 'concern', issue: 'search speed not measured' }],
+              adjustments: [
+                { what: 'Kept marks in news and calendars.', why: 'They are dated, not browsed.' },
+              ],
+              unchecked: ['on a device'],
+            },
+          },
+        ],
       }),
       item({ thread_id: 3, title: 'Research', deliveries: [], result: 'Found the cause.' }),
     ]);
     expect(text).toContain(
       '"rn notes test": 1 ready to review, 1 needs you, 1 done with nothing to review.',
     );
-    expect(text.indexOf('Ready for you to review')).toBeLessThan(text.indexOf('Needs you'));
+    expect(text.indexOf('Needs you')).toBeLessThan(text.indexOf('Ready for you to review'));
+    expect(text).toContain('1. **Parts popup** (thread 2): built, not delivered');
+    expect(text).toContain('1.1 concern: search speed not measured');
+    expect(text).toContain(
+      '1.2 adjusted from your request: Kept marks in news and calendars. Why: They are dated, not browsed.',
+    );
+    expect(text).toContain('Not checked yet: on a device');
+    expect(text).toContain('2. **Library button** (thread 1)');
     expect(text).toContain('pull request #12 into main (https://github.com/o/r/pull/12)');
-    expect(text).toContain('concern (Form.tsx): no empty state');
+    expect(text).toContain('2.1 concern (Form.tsx): no empty state');
     expect(text).not.toContain('naming');
     expect(text).toContain('To look at: web build: http://localhost:8081');
-    expect(text).toContain('built, not delivered: the review failed twice');
-    expect(text).toContain('Next: review it, then say here which to merge');
+    expect(text).toContain('3. **Research** (thread 3)');
+  });
+
+  it('splits a numbered answer into notes for each piece, the rest for all', () => {
+    const { all, each } = splitAnswer(
+      '1: deliver it\n2.1 measure it on the full catalogue\n2) and keep news out\nthanks',
+      [1, 2],
+    );
+    expect(each.get(1)).toBe('deliver it');
+    expect(each.get(2)).toBe('measure it on the full catalogue\nand keep news out');
+    expect(all).toBe('thanks');
+    expect(splitAnswer('7: x', [1, 2]).all).toBe('7: x');
+  });
+
+  it('reads deliver, hold, or notes to send back', () => {
+    expect(noteMeans('deliver it')).toBe('deliver');
+    expect(noteMeans('hold for now')).toBe('hold');
+    expect(noteMeans('keep news out')).toBe('send_back');
   });
 
   it('says what needs the operator in the headline', () => {

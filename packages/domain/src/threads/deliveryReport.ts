@@ -100,60 +100,132 @@ export function reportHeadline(title: string, items: ReportItem[]): string {
   return `"${title}": ${parts.join(', ')}.`;
 }
 
-function findingsOf(d: ReportDelivery): string[] {
-  return (d.reviewNotes?.findings ?? [])
-    .filter((f) => f.severity !== 'nit')
-    .map((f) => `    - ${f.severity}${f.where ? ` (${f.where})` : ''}: ${f.issue}`);
+const ORDER: ItemClass[] = ['needs_you', 'delivered', 'stopped', 'done'];
+
+/**
+ * The pieces in the order the report shows them, each with the number the
+ * operator answers by: what needs them first, then what is ready to review.
+ * The operator, 2026-12-27: anything shown for a response is numbered.
+ */
+export function numbered(items: ReportItem[]): { n: number; item: ReportItem; cls: ItemClass }[] {
+  const out: { n: number; item: ReportItem; cls: ItemClass }[] = [];
+  for (const cls of ORDER)
+    for (const item of items)
+      if (classify(item) === cls) out.push({ n: out.length + 1, item, cls });
+  return out;
 }
 
-/** The report itself, in markdown: what to review first, then what needs the operator. */
-export function reportText(title: string, items: ReportItem[]): string {
-  const of = (c: ItemClass) => items.filter((i) => classify(i) === c);
-  const link = (i: ReportItem) => `**${i.title}** (thread ${i.thread_id})`;
-  const lines: string[] = [`## Delivery report: ${title}`, '', reportHeadline(title, items)];
+/** A piece's review points, numbered under it (2.1, 2.2): concerns and blockers, then adjustments. */
+function pointsOf(n: number, d: ReportDelivery): string[] {
+  const notes = d.reviewNotes;
+  if (!notes) return [];
+  const points = [
+    ...notes.findings
+      .filter((f) => f.severity !== 'nit')
+      .map((f) => `${f.severity}${f.where ? ` (${f.where})` : ''}: ${f.issue}`),
+    ...(notes.adjustments ?? []).map(
+      (x) => `adjusted from your request: ${x.what}${x.why ? ` Why: ${x.why}` : ''}`,
+    ),
+  ];
+  return [
+    ...points.map((p, i) => `    ${n}.${i + 1} ${p}`),
+    ...(notes.unchecked?.length ? [`    Not checked yet: ${notes.unchecked.join('; ')}`] : []),
+  ];
+}
 
-  const delivered = of('delivered');
-  if (delivered.length > 0) {
-    lines.push('', '### Ready for you to review');
-    for (const i of delivered) {
-      lines.push(`- ${link(i)}${i.result ? `: ${i.result}` : ''}`);
-      for (const d of i.deliveries) {
-        lines.push(`  - ${d.repo}: ${deliveredLine(d)}`);
-        lines.push(...findingsOf(d));
-      }
-      for (const o of i.outputs) lines.push(`  - To look at: ${o.label}: ${o.at}`);
-    }
+const link = (i: ReportItem) => `**${i.title}** (thread ${i.thread_id})`;
+
+/** Why a piece needs the operator, in a line. */
+export function needsLine(i: ReportItem): string {
+  const stuck = i.deliveries.find((d) => d.stage === 'stuck');
+  return (
+    i.needs ??
+    (stuck?.reason === 'held by the operator'
+      ? 'built, not delivered: you said to hold it'
+      : stuck
+        ? `built, not delivered: ${stuck.reason ?? 'the gate stopped'}`
+        : 'it is waiting on you')
+  );
+}
+
+/** One piece that needs the operator, numbered, with its PR, the review and its points. */
+export function needsBlock(n: number, i: ReportItem): string[] {
+  const lines = [`${n}. ${link(i)}: ${needsLine(i)}`];
+  for (const d of i.deliveries.filter((x) => x.stage === 'stuck')) {
+    if (d.prUrl) lines.push(`    ${d.repo}: pull request #${d.prNumber} (${d.prUrl})`);
+    if (d.reviewNotes?.summary) lines.push(`    Review: ${d.reviewNotes.summary}`);
+    lines.push(...pointsOf(n, d));
   }
-  const needs = of('needs_you');
-  if (needs.length > 0) {
-    lines.push('', '### Needs you');
-    for (const i of needs) {
-      const stuck = i.deliveries.find((d) => d.stage === 'stuck');
-      lines.push(
-        `- ${link(i)}: ${i.needs ?? (stuck ? `built, not delivered: ${stuck.reason ?? 'the gate stopped'}` : 'it is waiting on you')}`,
-      );
-      if (stuck?.prUrl)
-        lines.push(`  - ${stuck.repo}: pull request #${stuck.prNumber} (${stuck.prUrl})`);
-    }
-  }
-  const stopped = of('stopped');
-  if (stopped.length > 0) {
-    lines.push('', '### Stopped without delivering');
-    for (const i of stopped)
-      lines.push(
-        `- ${link(i)}: ${i.result ?? 'its session stopped without a result or a branch to deliver.'}`,
-      );
-  }
-  const done = of('done');
-  if (done.length > 0) {
-    lines.push('', '### Done, nothing to review');
-    for (const i of done) lines.push(`- ${link(i)}${i.result ? `: ${i.result}` : ''}`);
-  }
-  if (delivered.length > 0)
+  return lines;
+}
+
+/** The report itself, in markdown: what needs the operator, then what to review, numbered throughout. */
+export function reportText(title: string, items: ReportItem[]): string {
+  const rows = numbered(items);
+  const lines: string[] = [`## Delivery report: ${title}`, '', reportHeadline(title, items)];
+  const section = (
+    cls: ItemClass,
+    heading: string,
+    body: (n: number, i: ReportItem) => string[],
+  ) => {
+    const these = rows.filter((r) => r.cls === cls);
+    if (these.length === 0) return;
+    lines.push('', `### ${heading}`);
+    for (const r of these) lines.push(...body(r.n, r.item));
+  };
+  section('needs_you', 'Needs you', needsBlock);
+  section('delivered', 'Ready for you to review', (n, i) => [
+    `${n}. ${link(i)}${i.result ? `: ${i.result}` : ''}`,
+    ...i.deliveries.flatMap((d) => [`    ${d.repo}: ${deliveredLine(d)}`, ...pointsOf(n, d)]),
+    ...i.outputs.map((o) => `    To look at: ${o.label}: ${o.at}`),
+  ]);
+  section('stopped', 'Stopped without delivering', (n, i) => [
+    `${n}. ${link(i)}: ${i.result ?? 'its session stopped without a result or a branch to deliver.'}`,
+  ]);
+  section('done', 'Done, nothing to review', (n, i) => [
+    `${n}. ${link(i)}${i.result ? `: ${i.result}` : ''}`,
+  ]);
+  // Only pieces the operator has not already said to hold are asked about.
+  const needs = rows.some(
+    (r) =>
+      r.cls === 'needs_you' && !r.item.deliveries.some((d) => d.reason === 'held by the operator'),
+  );
+  const ready = rows.filter((r) => r.cls === 'delivered').length;
+  if (needs) lines.push('', 'Answer what needs you in the question below, by number.');
+  if (ready > 0)
     lines.push(
       '',
-      `Next: review ${delivered.length === 1 ? 'it' : 'them'}, then say here which to merge, which to hold, and what to send back.`,
+      `Next: review ${ready === 1 ? 'it' : 'them'}, then say here which to merge, which to hold, and what to send back, by number.`,
     );
-  else if (needs.length > 0) lines.push('', 'Next: answer what needs you above.');
   return lines.join('\n');
+}
+
+/**
+ * Split an answer to a numbered question into notes for each item. A line
+ * that starts with an item's number ("2: ...", "2. ...", "2) ...", or a
+ * point under it, "2.1 ...") is for that item; anything else is for all.
+ */
+export function splitAnswer(
+  text: string,
+  numbers: number[],
+): { all: string; each: Map<number, string> } {
+  const each = new Map<number, string>();
+  const all: string[] = [];
+  for (const line of text.split('\n')) {
+    // "2: x", "2. x", "2) x", "2 - x"; a point under it, "2.1 x" or "2.1: x".
+    const m = /^\s*(\d+)(?:\.\d+[.:)]?\s+|\s*[:.)\-–]\s*)(.*)$/.exec(line);
+    const n = m ? Number(m[1]) : Number.NaN;
+    if (m && numbers.includes(n)) {
+      const note = (m[2] ?? '').trim();
+      each.set(n, [each.get(n), note].filter(Boolean).join('\n'));
+    } else if (line.trim()) all.push(line.trim());
+  }
+  return { all: all.join('\n'), each };
+}
+
+/** What the operator's note for one piece asks: deliver it as it is, hold it, or send it back. */
+export function noteMeans(note: string): 'deliver' | 'hold' | 'send_back' {
+  if (/^\s*(deliver|ship|accept)\b/i.test(note)) return 'deliver';
+  if (/^\s*(hold|leave|skip|wait)\b/i.test(note)) return 'hold';
+  return 'send_back';
 }

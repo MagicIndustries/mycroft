@@ -21,6 +21,12 @@ function willDo(option: QuestionOption): string | null {
   if (action.do === 'start_thread') return `starts the thread "${action.title}"`;
   if (action.do === 'release_step') return 'lets this piece go ahead';
   if (action.do === 'cancel_step') return 'leaves this piece out';
+  if (action.do === 'settle_delivery')
+    return action.how === 'send_back'
+      ? 'sends each piece back with your notes'
+      : action.how === 'deliver'
+        ? 'takes it as delivered'
+        : 'sends nothing';
   return `says it in thread ${action.thread}`;
 }
 
@@ -68,7 +74,11 @@ export function QuestionCard({ item, time }: { item: TranscriptItem; time: strin
               key={option.label}
               type="button"
               disabled={!open || answer.isPending}
-              onClick={() => send({ option: number })}
+              // Words typed in the box go with the choice: "send it back" with
+              // the notes written above it.
+              onClick={() =>
+                send({ option: number, ...(text.trim() ? { text: text.trim() } : {}) })
+              }
               title={[option.detail, does ? `Choosing it ${does}.` : null]
                 .filter(Boolean)
                 .join('\n')}
@@ -79,7 +89,10 @@ export function QuestionCard({ item, time }: { item: TranscriptItem; time: strin
                 chosen ? 'border-success bg-success/10 opacity-100' : '',
               )}
             >
-              <span className="font-medium">{option.label}</span>
+              {/* Numbered, as everything shown for an answer is (the operator, 2026-12-27). */}
+              <span className="font-medium">
+                {number}. {option.label}
+              </span>
               {recommended ? (
                 <span className="ml-1.5 text-[10px] text-primary">recommended</span>
               ) : null}
