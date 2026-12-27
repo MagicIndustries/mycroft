@@ -51,6 +51,7 @@ import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
 import { listed, onOwnJob, onTurn } from './listed.js';
+import { describeAction } from '../risk/riskAnalyzer.js';
 import type { Delivery } from '../messaging/routes.js';
 import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
 import { harnessNotice, promptKind } from './promptKind.js';
@@ -874,10 +875,22 @@ export const bridgeService = {
         actor,
       );
       if (session.launch !== 'background') return {};
+      // What it is trying to do, in plain English, ahead of the command
+      // (the operator, 2026-12-27).
+      const thread =
+        session.thread_id === null ? null : await threadService.findById(session.thread_id);
+      const plain = await describeAction({
+        tool,
+        action: asking,
+        thread: thread?.title ?? null,
+        ask: null,
+      }).catch(() => null);
+      const shown = plain ? `${plain}\n${asking}` : asking;
+      if (plain) await agentSessionService.update(session.id, { needsNote: shown }, actor);
       await alerts.send({
         kind: 'permission',
         title: `${session.title} is blocked until you allow something`,
-        body: asking,
+        body: shown,
       });
       const approval = await approvalService.open(
         { session_id: session.id, tool, input: body['tool_input'] },

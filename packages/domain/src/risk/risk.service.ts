@@ -17,7 +17,13 @@ import { riskRuleService } from '../riskRule/riskRule.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { actionOf, reusedNote, ruleFor, STARTING_RULES, type Action } from './risk.js';
-import { analyzeRisk, reviewAction, suggestRule, type Surroundings } from './riskAnalyzer.js';
+import {
+  analyzeRisk,
+  describeAction,
+  reviewAction,
+  suggestRule,
+  type Surroundings,
+} from './riskAnalyzer.js';
 import { forThread } from '../ownCall/context.js';
 
 // The gate in front of risky actions.
@@ -318,8 +324,28 @@ async function check(
   }
 
   // The operator decides. The request is held open the way a permission
-  // request is, and answered from the same place in the console.
-  const note = `High risk (${rule.name}): ${asking}${why ? ` — ${why}` : ''}`;
+  // request is, and answered from the same place in the console. It leads
+  // with what the action is trying to do, in plain English: the analyzer's
+  // reason when it gave one, else a short description asked for now.
+  const described =
+    why ||
+    (await forThread(session.thread_id, async () => {
+      const thread =
+        session.thread_id === null ? null : await threadService.findById(session.thread_id);
+      const asks =
+        session.thread_id === null
+          ? []
+          : (await threadEntryService.findForThreads([session.thread_id])).filter(
+              (e) => e.kind === 'prompt',
+            );
+      return describeAction({
+        tool: action.tool,
+        action: action.text,
+        thread: thread?.title ?? null,
+        ask: asks.at(-1)?.body ?? null,
+      });
+    }).catch(() => null));
+  const note = `${described ? `${described}\n` : ''}High risk (${rule.name}): ${asking}`;
   await agentSessionService.update(session.id, { needs: 'permission', needsNote: note }, actor);
   await alerts.send({
     kind: 'permission',
