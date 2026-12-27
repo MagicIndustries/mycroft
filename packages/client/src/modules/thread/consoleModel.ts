@@ -609,3 +609,161 @@ export function conditionOf(
       };
   }
 }
+
+/** The threads under this one, at any depth, nearest first. */
+export function threadsBelow<T extends Pick<ThreadCard, 'id' | 'parent_id'>>(
+  threads: T[],
+  id: number,
+): T[] {
+  const under = new Map<number, T[]>();
+  for (const t of threads)
+    if (t.parent_id != null) under.set(t.parent_id, [...(under.get(t.parent_id) ?? []), t]);
+  const found: T[] = [];
+  const seen = new Set<number>([id]);
+  const queue = [...(under.get(id) ?? [])];
+  while (queue.length > 0) {
+    const next = queue.shift() as T;
+    if (seen.has(next.id)) continue;
+    seen.add(next.id);
+    found.push(next);
+    queue.push(...(under.get(next.id) ?? []));
+  }
+  return found;
+}
+
+export type StatusTone = 'you' | 'stuck' | 'working' | 'queued' | 'stopped' | 'done';
+
+export interface ThreadStatus {
+  tone: StatusTone;
+  /** What it is doing, in a few words, drawn large. */
+  headline: string;
+  /** What that means for the operator: what they need do, or that they need do nothing. */
+  detail: string;
+  /** Mail in line behind the turn under way, said on its own line so it is not missed. */
+  queued: string | null;
+  /** What the threads under it are doing, most pressing first; empty when it has none. */
+  below: { tone: StatusTone; label: string; ids: number[] }[];
+}
+
+type StatusThread = Pick<
+  ThreadCard,
+  | 'id'
+  | 'parent_id'
+  | 'title'
+  | 'state'
+  | 'kind'
+  | 'parentTitle'
+  | 'stoppedAt'
+  | 'mail'
+  | 'workers'
+  | 'blocked'
+  | 'needs'
+>;
+
+/**
+ * The one thing the operator reads on opening a thread: whether it is done,
+ * working, waiting on something, waiting on them, or stuck, with what the
+ * threads under it are doing. The operator came back to "rn notes test" and
+ * could not tell any of that from the small grey line under the title, nor
+ * that a question was waiting in a thread under it (2026-12-27).
+ */
+export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadStatus {
+  const under = threadsBelow(threads, thread.id);
+  const asking = under.filter((t) => t.state === 'needs_you');
+  const count = (tone: StatusTone, label: string, list: StatusThread[]) =>
+    list.length === 0
+      ? []
+      : [{ tone, label: `${list.length} ${label}`, ids: list.map((t) => t.id) }];
+  const below = [
+    ...count('you', 'waiting on you', asking),
+    ...count(
+      'working',
+      'working',
+      under.filter((t) => t.state === 'running' || t.state === 'waiting'),
+    ),
+    ...count(
+      'stopped',
+      'stopped, still open',
+      under.filter((t) => t.state === 'idle' || t.state === 'stale' || t.state === 'unstarted'),
+    ),
+    ...count(
+      'done',
+      'done',
+      under.filter((t) => t.state === 'done'),
+    ),
+  ];
+  const mail = thread.mail ?? null;
+  const yours = mail
+    ? `${mail.count === 1 ? 'Your message' : `${mail.count} of your messages`} from ${clockAt(mail.since)}`
+    : '';
+  const queued =
+    mail && thread.state === 'running'
+      ? `${yours} ${mail.count === 1 ? 'is' : 'are'} queued: ${mail.count === 1 ? 'it goes' : 'they go'} in when this turn ends.`
+      : null;
+  const said = (tone: StatusTone, headline: string, detail: string): ThreadStatus => ({
+    tone,
+    headline,
+    detail,
+    queued,
+    below,
+  });
+  if (thread.state === 'needs_you')
+    return said(
+      'you',
+      'Waiting on you',
+      `${thread.blocked ?? thread.needs[0]?.reason ?? 'See the box below.'} Answer in the box below, or type here.`,
+    );
+  if (asking.length > 0)
+    return said(
+      'you',
+      asking.length === 1
+        ? `Waiting on you in "${asking[0]?.title}"`
+        : `${asking.length} threads under this one are waiting on you`,
+      'Answer in the box below without leaving this thread.',
+    );
+  if (mail && thread.state !== 'running')
+    return said(
+      'stuck',
+      'Stuck: your message has not gone in',
+      `${yours} has not reached its session. Mycroft retries every two minutes; typing again does not help.`,
+    );
+  switch (thread.state) {
+    case 'running': {
+      const worker = thread.workers.find((w) => w.state === 'working') ?? thread.workers[0];
+      const doing = worker?.line ?? worker?.command ?? null;
+      return said(
+        'working',
+        'Working',
+        doing ? `Now: ${doing}` : 'Its session is taking a turn. Nothing is needed from you.',
+      );
+    }
+    case 'waiting':
+      return said(
+        'queued',
+        'Queued: waiting for room to start',
+        `${thread.blocked ?? 'Other work is using the room it needs.'} It starts by itself; nothing is needed from you.`,
+      );
+    case 'done': {
+      const open = under.filter((t) => t.state !== 'done').length;
+      return said(
+        'done',
+        'Done and closed',
+        `${
+          thread.kind === 'helper'
+            ? 'Its work went back to the session that started it.'
+            : thread.parentTitle
+              ? `Its report went back to "${thread.parentTitle}". Typing here goes there too.`
+              : 'It takes no more prompts; /reopen opens it again.'
+        }${open > 0 ? ` ${open} ${open === 1 ? 'thread' : 'threads'} under it ${open === 1 ? 'is' : 'are'} still open.` : ''}`,
+      );
+    }
+    case 'unstarted':
+      return said('stopped', 'Not started', 'Typing here starts it.');
+    default:
+      return said(
+        'stopped',
+        thread.stoppedAt ? `Stopped at ${clockAt(thread.stoppedAt)}` : 'Stopped',
+        'Nothing is running and nothing is waiting. It is still open: typing here starts it again.',
+      );
+  }
+}

@@ -18,6 +18,7 @@ import {
   stepRail,
   mailInLine,
   waitingBelow,
+  statusOf,
 } from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
@@ -439,5 +440,53 @@ describe('waitingBelow', () => {
   });
   it('does not loop on a thread listed under itself', () => {
     expect(waitingBelow([t(1, 2, 'needs_you'), t(2, 1, 'needs_you')], 1)).toEqual([2]);
+  });
+});
+
+describe('statusOf', () => {
+  const t = (id: number, parent_id: number | null, state: ThreadCard['state'], more = {}) =>
+    ({
+      id,
+      parent_id,
+      title: `t${id}`,
+      state,
+      kind: 'work',
+      parentTitle: parent_id ? `t${parent_id}` : null,
+      stoppedAt: null,
+      mail: null,
+      workers: [],
+      blocked: null,
+      needs: [],
+      ...more,
+    }) as unknown as Parameters<typeof statusOf>[0];
+  it('says a question under the thread is waiting on the operator, as seen on "rn notes test"', () => {
+    const parent = t(191, null, 'running');
+    const all = [parent, t(194, 191, 'needs_you'), t(192, 191, 'done'), t(193, 191, 'done')];
+    const s = statusOf(parent, all);
+    expect(s.tone).toBe('you');
+    expect(s.headline).toBe('Waiting on you in "t194"');
+    expect(s.below.map((b) => b.label)).toEqual(['1 waiting on you', '2 done']);
+  });
+  it('says a message queued behind a turn on a line of its own', () => {
+    const s = statusOf(
+      t(191, null, 'running', { mail: { count: 1, since: new Date('2026-12-27T03:59:00') } }),
+      [],
+    );
+    expect(s.tone).toBe('working');
+    expect(s.queued).toMatch(/^Your message from .* is queued: it goes in when this turn ends\.$/);
+  });
+  it('calls mail with no turn under way stuck', () => {
+    const s = statusOf(
+      t(194, null, 'idle', { mail: { count: 1, since: new Date('2026-12-27T01:25:00') } }),
+      [],
+    );
+    expect(s.tone).toBe('stuck');
+  });
+  it('says done, where its report went, and what under it is still open', () => {
+    const done = t(195, 191, 'done');
+    const s = statusOf(done, [done, t(199, 195, 'running')]);
+    expect(s.headline).toBe('Done and closed');
+    expect(s.detail).toContain('report went back to "t191"');
+    expect(s.detail).toContain('1 thread under it is still open');
   });
 });
