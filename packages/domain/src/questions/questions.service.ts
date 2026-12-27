@@ -27,12 +27,29 @@ import { optionsOf } from './view.js';
 
 type Row = NonNullable<Awaited<ReturnType<typeof operatorQuestionService.findById>>>;
 
-type SettleAction = Extract<QuestionAction, { do: 'settle_delivery' }>;
-type Settler = (action: SettleAction, typed: string | undefined, actor: Actor) => Promise<string>;
-let settler: Settler | null = null;
+type Carried = Extract<QuestionAction, { do: 'settle_delivery' | 'release_batch' | 'deploy_to' }>;
+type Carrier = (action: Carried, typed: string | undefined, actor: Actor) => Promise<string>;
+const carriers = new Map<Carried['do'], Carrier>();
+/** Who carries out an action whose work lives elsewhere (the done gate, a batch's release). */
+export function onQuestionAction<D extends Carried['do']>(
+  what: D,
+  handler: (
+    action: Extract<Carried, { do: D }>,
+    typed: string | undefined,
+    actor: Actor,
+  ) => Promise<string>,
+): void {
+  carriers.set(what, handler as Carrier);
+}
 /** The done gate says how built work is sent back or delivered when the operator answers. */
-export function onSettleDelivery(handler: Settler): void {
-  settler = handler;
+export function onSettleDelivery(
+  handler: (
+    action: Extract<Carried, { do: 'settle_delivery' }>,
+    typed: string | undefined,
+    actor: Actor,
+  ) => Promise<string>,
+): void {
+  onQuestionAction('settle_delivery', handler);
 }
 
 let system: Actor | null = null;
@@ -50,8 +67,14 @@ async function carryOut(
   typed?: string,
 ): Promise<string | null> {
   if (!action || action.do === 'reply') return null;
-  if (action.do === 'settle_delivery')
-    return settler ? settler(action, typed, actor) : 'Nothing is set up to carry this out.';
+  if (
+    action.do === 'settle_delivery' ||
+    action.do === 'release_batch' ||
+    action.do === 'deploy_to'
+  ) {
+    const carry = carriers.get(action.do);
+    return carry ? carry(action, typed, actor) : 'Nothing is set up to carry this out.';
+  }
   const asking = row.thread_id === null ? undefined : await threadService.findById(row.thread_id);
   if (action.do === 'start_thread') {
     if (!asking) return 'Could not start the thread: the question belongs to no thread.';
@@ -173,7 +196,8 @@ export const questionsService = {
         ? options.find(
             (o) =>
               o.action?.do === 'release_step' ||
-              (o.action?.do === 'settle_delivery' && o.action.how === 'send_back'),
+              (o.action?.do === 'settle_delivery' && o.action.how === 'send_back') ||
+              (o.action?.do === 'release_batch' && o.action.how === 'merge_deploy'),
           )?.action
         : undefined);
     const outcome = await carryOut(action, { ...row, answer }, actor, input.text).catch(

@@ -15,7 +15,8 @@ import { authService } from '../auth/auth.service.js';
 import { decisionsService } from '../decisions/decisions.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
-import { onSettleDelivery } from '../questions/questions.service.js';
+import { onQuestionAction, onSettleDelivery } from '../questions/questions.service.js';
+import { deploymentsService, onDeploymentFinished } from '../deploy/deployments.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { askClaude } from '../ownCall/ask.js';
 import { forThread } from '../ownCall/context.js';
@@ -1007,7 +1008,12 @@ async function reportFor(parentId: number): Promise<void> {
       r.item.deliveries.some((d) => d.stage === 'stuck' && d.reason !== HELD),
   );
   if (stuck.length > 0) await askSettle(parent, stuck, actor);
-  else
+  // What is delivered is asked about once too: merge it and deploy it to test.
+  const ready = numbered(items).filter(
+    (r) => r.cls === 'delivered' && r.item.deliveries.some((d) => d.prNumber && d.review !== null),
+  );
+  if (ready.length > 0) await askRelease(parent, ready, actor);
+  if (stuck.length === 0)
     await alerts
       .send({ kind: 'work', title: `Ready for you: ${parent.title}`, body: headline })
       .catch(() => undefined);
@@ -1079,3 +1085,232 @@ agentSessionService.onStoppedWorking((threadId) => {
 onThreadClosed(async (closed) => {
   if (closed.parent_id !== null) void reportFor(closed.parent_id).catch(() => undefined);
 });
+
+// ---- Step 3: from delivered to deployed -------------------------------------
+//
+// The operator, 2026-12-27: review what is delivered, say go ahead, and
+// Mycroft merges it, tests it together, asks about test, deploys and checks it
+// there, then asks about production. One decision per batch, by number, and
+// Mycroft deploys everything that is ready at once (deployments.service joins
+// a deploy of the same ref that is already waiting).
+
+const isRelease = (q: { options: unknown }) =>
+  (q.options as { action?: { do?: string } }[]).some((o) => o.action?.do === 'release_batch');
+
+/** Ask once, in the batch's parent, whether to merge what is delivered and deploy it to test. */
+async function askRelease(
+  where: ThreadRow,
+  pieces: { n: number; item: ReportItem }[],
+  actor: Actor,
+): Promise<void> {
+  for (const q of await operatorQuestionService.findOpenForThread(where.id))
+    if (isRelease(q))
+      await operatorQuestionService.update(
+        q.id,
+        { status: 'withdrawn', outcome: 'A newer question replaced it.' },
+        actor,
+      );
+  const items = pieces.map((p) => ({ n: p.n, thread_id: p.item.thread_id }));
+  const one = pieces.length === 1;
+  await operatorQuestionService.create(
+    {
+      session_id: null,
+      thread_id: where.id,
+      question: [
+        one
+          ? 'This is delivered and ready to merge:'
+          : `${pieces.length} pieces are delivered and ready to merge:`,
+        ...pieces.map(
+          (p) =>
+            `${p.n}. ${p.item.title}: ${p.item.deliveries
+              .filter((d) => d.prNumber)
+              .map((d) => `${d.repo} #${d.prNumber}`)
+              .join(', ')}`,
+        ),
+        '',
+        one
+          ? 'Choose below.'
+          : 'Choose below for all of them, or by number: "2: hold" keeps piece 2 back.',
+      ].join('\n'),
+      options: [
+        {
+          label: 'Merge and deploy to test',
+          detail:
+            'Mycroft merges the pull requests, waits for the checks on the merged code, deploys each repo to test once, checks its health, then asks you about production.',
+          action: { do: 'release_batch', how: 'merge_deploy', items },
+        },
+        {
+          label: 'Merge, do not deploy yet',
+          detail: 'The pull requests are merged; nothing is deployed.',
+          action: { do: 'release_batch', how: 'merge', items },
+        },
+        {
+          label: 'Not yet',
+          detail: 'Nothing is merged; it waits for you.',
+          action: { do: 'release_batch', how: 'look', items },
+        },
+      ],
+      recommended: '1',
+      blocking: false,
+      status: 'open',
+      answer: null,
+      answeredAt: null,
+      outcome: null,
+    },
+    actor,
+  );
+}
+
+/** Merge the batch's delivered pull requests, and deploy what was merged to test. */
+async function release(
+  action: { how: 'merge_deploy' | 'merge' | 'look'; items: { n: number; thread_id: number }[] },
+  typed: string | undefined,
+  actor: Actor,
+): Promise<string> {
+  if (action.how === 'look' && !typed) return 'Nothing was merged; it waits for you.';
+  const { all, each } = splitAnswer(
+    typed ?? '',
+    action.items.map((i) => i.n),
+  );
+  const said: string[] = [];
+  const merged = new Map<string, { base: string; thread_id: number }>();
+  let parent: number | null = null;
+  for (const { n, thread_id } of action.items) {
+    const thread = await threadService.findById(thread_id);
+    if (!thread) continue;
+    parent ??= thread.parent_id ?? thread.id;
+    const note = each.get(n) ?? all;
+    if (noteMeans(note) === 'hold' || (action.how === 'look' && !each.has(n))) {
+      said.push(`${n} held`);
+      continue;
+    }
+    for (const d of (await deliveryService.findForThread(thread_id)) as DeliveryRow[]) {
+      if (d.stage !== 'delivered' || !d.prNumber) continue;
+      const slug = await slugOf(d.tree);
+      if (!slug) continue;
+      const out = await gh(d.tree, ['pr', 'merge', String(d.prNumber), '-R', slug, '--merge']);
+      const state = await gh(d.tree, [
+        'pr',
+        'view',
+        String(d.prNumber),
+        '-R',
+        slug,
+        '--json',
+        'state',
+        '--jq',
+        '.state',
+      ]);
+      if (state?.trim() === 'MERGED') {
+        merged.set(slug, { base: d.base, thread_id: parent });
+        said.push(`${n} merged (${d.repo} #${d.prNumber})`);
+        continue;
+      }
+      // Most often a conflict with work merged before it: its session brings
+      // the branch up to date and the gate takes it round again.
+      await tellThread(
+        thread_id,
+        `Mycroft: pull request #${d.prNumber} could not be merged into ${d.base}${out ? `: ${out.slice(0, 500)}` : ''}. Bring your branch up to date with ${d.base} (merge it in), resolve any conflicts, run the checks, commit, and report_result again. Do not push: Mycroft pushes and checks again.`,
+        actor,
+        { kind: 'result', asked: true },
+      );
+      await deliveryService.update(d.id, { stage: 'built', rounds: 0, reason: null }, actor);
+      said.push(`${n} could not be merged and went back to its session`);
+    }
+  }
+  if (action.how === 'merge_deploy' && parent !== null)
+    for (const [slug, { base, thread_id }] of merged) {
+      const targets = await deploymentsService.targetsForRepo(slug, 'test');
+      if (targets.length === 0) {
+        said.push(`no test target is set up for ${slug}, so it was not deployed`);
+        continue;
+      }
+      for (const target of targets) {
+        const d = await deploymentsService.deployFor(
+          target.id,
+          base,
+          { thread_id, reason: `The batch's merged work (${slug} ${base}).` },
+          actor,
+        );
+        if (d)
+          said.push(`${d.joined ? 'joined' : 'started'} deployment #${d.id} of ${slug} to test`);
+      }
+    }
+  if (parent !== null) await threadService.announce(parent);
+  return said.length > 0
+    ? `Done: ${said.join('; ')}.${action.how === 'merge_deploy' && merged.size > 0 ? ' I will tell you when test is deployed, then ask about production.' : ''}`
+    : 'None of those pieces had a pull request ready to merge.';
+}
+
+/** Once test is deployed and healthy, ask about production, in the thread it was for. */
+async function afterDeploy(
+  deployment: { id: number; ref: string; state: string; thread_id: number | null },
+  target: { id: number; name: string; project_id: number },
+  summary: string,
+): Promise<void> {
+  if (deployment.thread_id === null) return;
+  const actor = await systemActor();
+  const thread = await threadService.findById(deployment.thread_id);
+  if (!thread) return;
+  await noteOwn({
+    kind: 'delivery',
+    thread_id: thread.id,
+    summary,
+    failed: deployment.state !== 'done',
+  });
+  if (deployment.state !== 'done') return;
+  const repo = await deploymentsService.repoSlugOf(target.project_id);
+  const prod = repo ? await deploymentsService.targetsForRepo(repo, 'production') : [];
+  const fromTest = (await deploymentsService.targetsForRepo(repo ?? '', 'test')).some(
+    (t) => t.id === target.id,
+  );
+  if (!fromTest || prod.length === 0) return;
+  await operatorQuestionService.create(
+    {
+      session_id: null,
+      thread_id: thread.id,
+      question: `${summary} Its checks passed and it answers its health check on test. Deploy ${deployment.ref} of ${repo} to production?`,
+      options: [
+        {
+          label: 'Deploy to production',
+          detail: prod.map((t) => t.name).join(', '),
+          action: {
+            do: 'deploy_to',
+            target_ids: prod.map((t) => t.id),
+            ref: deployment.ref,
+            thread_id: thread.id,
+          },
+        },
+        { label: 'Not yet', detail: 'Nothing is deployed; ask again when you are ready.' },
+      ],
+      recommended: null,
+      blocking: false,
+      status: 'open',
+      answer: null,
+      answeredAt: null,
+      outcome: null,
+    },
+    actor,
+  );
+  await alerts
+    .send({ kind: 'deploy', title: `Ready for production: ${thread.title}`, body: summary })
+    .catch(() => undefined);
+  await threadService.announce(thread.id);
+}
+
+onQuestionAction('release_batch', release);
+onQuestionAction('deploy_to', async (action, _typed, actor) => {
+  const said: string[] = [];
+  for (const id of action.target_ids) {
+    const d = await deploymentsService.deployFor(
+      id,
+      action.ref,
+      { thread_id: action.thread_id, reason: 'The operator said to deploy it.' },
+      actor,
+    );
+    if (d) said.push(`${d.joined ? 'joined' : 'started'} deployment #${d.id}`);
+  }
+  return said.length > 0
+    ? `Done: ${said.join('; ')}. I will tell you when it is deployed.`
+    : 'There was nothing to deploy to.';
+});
+onDeploymentFinished(afterDeploy);

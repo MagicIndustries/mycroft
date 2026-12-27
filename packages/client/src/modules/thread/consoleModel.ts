@@ -567,6 +567,7 @@ export function conditionOf(
     | 'blocked'
     | 'needs'
     | 'waitingOn'
+    | 'deploying'
   >,
 ): { now: string; typing: string } {
   const mail = !thread.mail
@@ -672,6 +673,7 @@ type StatusThread = Pick<
   | 'blocked'
   | 'needs'
   | 'waitingOn'
+  | 'deploying'
 >;
 
 /**
@@ -734,6 +736,14 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
         ? `Waiting on you in "${asking[0]?.title}"`
         : `${asking.length} threads under this one are waiting on you`,
       'Answer in the box below without leaving this thread.',
+    );
+  // A deployment for it is under way: that is what it is doing, whatever its
+  // session is (thread 191, 2026-12-27).
+  if (thread.deploying)
+    return said(
+      'working',
+      `${thread.deploying.state === 'running' ? 'Deploying' : thread.deploying.state === 'held' ? 'Waiting for your yes to deploy' : 'Queued to deploy'} ${thread.deploying.project} to ${thread.deploying.environment}`,
+      `Deployment #${thread.deploying.id}. I will tell you when it is done; you can type here meanwhile.`,
     );
   // Stuck only once it has waited longer than any turn plausibly takes (the
   // server decides: mail.lost). Before that it is waiting on something, and
@@ -799,4 +809,36 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
         'Nothing is running and nothing is waiting. It is still open: typing here starts it again.',
       );
   }
+}
+
+const OPERATION_WORDS: Record<string, string> = {
+  held: 'waiting for your yes',
+  queued: 'queued',
+  running: 'deploying',
+  done: 'deployed',
+  failed: 'failed',
+  declined: 'declined',
+};
+
+/**
+ * One operation on an environment, as the top bar shows it: what goes where,
+ * how it stands, and for how long. "⟳ emagineer-core → test · deploying · 3 min".
+ */
+export function operationLine(
+  op: {
+    project: string;
+    environment: string;
+    state: string;
+    startedAt: Date | string | null;
+    finishedAt: Date | string | null;
+  },
+  now: Date,
+): string {
+  const mark = op.state === 'done' ? '✓' : op.state === 'failed' ? '✗' : '⟳';
+  const from = op.finishedAt ?? op.startedAt;
+  const mins = from
+    ? Math.max(0, Math.round((now.getTime() - new Date(from).getTime()) / 60_000))
+    : null;
+  const when = mins === null ? '' : op.finishedAt ? ` · ${mins} min ago` : ` · ${mins} min`;
+  return `${mark} ${op.project} → ${op.environment} · ${OPERATION_WORDS[op.state] ?? op.state}${when}`;
 }

@@ -22,6 +22,10 @@ export const deployment = pgTable('deployment', {
   startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }),
   finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --
+  /** The thread the deployment is for, so it shows there (operations, 2026-12-27). */
+  thread_id: integer('thread_id'),
+  /** Where its run can be watched (a GitHub Actions run), once known. */
+  url: text('url'),
   ...auditColumns({ user: () => user.id }),
 });
 

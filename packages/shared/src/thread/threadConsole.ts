@@ -153,6 +153,17 @@ export const ThreadCardSchema = ThreadSchema.extend({
   // Its session's turn is over, but a job it started (a deploy being watched,
   // a test run) is still going: what the job is, and what the session said.
   waitingOn: z.object({ job: z.string(), said: z.string().nullable() }).nullable().optional(),
+  // A deployment for this thread that is not over: what goes where, and how it stands.
+  deploying: z
+    .object({
+      id: z.number().int(),
+      project: z.string(),
+      environment: z.string(),
+      state: z.string(),
+      url: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 
@@ -215,6 +226,27 @@ export const ThreadsOverviewSchema = z.object({
   quotas: z.array(AccountQuotaSchema),
   /** Each node and how busy it was when last read. */
   nodes: z.array(NodeLoadViewSchema),
+  /**
+   * Operations on environments (deploys) not over, and those that ended
+   * lately: always in view, whichever thread is open (the operator,
+   * 2026-12-27: "emagineer-core deploying to hubtest, with a status").
+   */
+  operations: z
+    .array(
+      z.object({
+        id: z.number().int(),
+        project: z.string(),
+        environment: z.string(),
+        target: z.string(),
+        ref: z.string(),
+        state: z.string(),
+        startedAt: z.coerce.date().nullable(),
+        finishedAt: z.coerce.date().nullable(),
+        thread_id: z.number().int().nullable(),
+        url: z.string().nullable(),
+      }),
+    )
+    .default([]),
 });
 export type ThreadsOverview = z.infer<typeof ThreadsOverviewSchema>;
 
