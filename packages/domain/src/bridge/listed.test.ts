@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listed, OWN_JOB_AFTER_MS, onOwnJob, onTurn } from './listed.js';
+import { jobLeftRunning, listed, OWN_JOB_AFTER_MS, onOwnJob, onTurn } from './listed.js';
 
 const bg = { sessionId: 's', kind: 'background' };
 
@@ -59,5 +59,31 @@ describe('onOwnJob', () => {
       false,
     );
     expect(onOwnJob(undefined, idleFor(OWN_JOB_AFTER_MS), now)).toBe(false);
+  });
+});
+
+describe('jobLeftRunning', () => {
+  const pre = (command: string, bg: boolean) => ({
+    type: 'hook.PreToolUse',
+    payload: { tool_input: { command, run_in_background: bg } },
+  });
+  it('finds a background command of the latest turn', () => {
+    expect(
+      jobLeftRunning([
+        { type: 'hook.Stop', payload: {} },
+        pre('grep x', false),
+        pre('cd /w; gh run watch 52 --exit-status', true),
+        { type: 'hook.UserPromptSubmit', payload: {} },
+      ]),
+    ).toEqual({ command: 'gh run watch 52 --exit-status' });
+  });
+  it('is none once a turn has started since', () => {
+    expect(
+      jobLeftRunning([
+        { type: 'hook.Stop', payload: {} },
+        { type: 'hook.UserPromptSubmit', payload: {} },
+        pre('gh run watch 52', true),
+      ]),
+    ).toBeNull();
   });
 });

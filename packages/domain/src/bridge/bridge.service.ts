@@ -50,7 +50,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
-import { listed, onOwnJob, onTurn } from './listed.js';
+import { jobLeftRunning, listed, onOwnJob, onTurn } from './listed.js';
 import { describeAction } from '../risk/riskAnalyzer.js';
 import type { Delivery } from '../messaging/routes.js';
 import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
@@ -252,12 +252,19 @@ async function nothingHolds(session: Session) {
   return thread;
 }
 
+// A display choice, not a measurement: how many of a session's newest events
+// are read for a job left running; a turn's own calls come well within it.
+export const JOB_EVENTS = 80;
+
 async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
   const session = await agentSessionService.findById(sessionId);
   if (session?.state !== 'idle' || Date.now() - (session.stateSince?.getTime() ?? 0) < idleFor)
     return;
   const thread = await nothingHolds(session);
   if (!thread) return;
+  // Not while it waits on a job it started: stopped, it would never hear the
+  // job end (its shell outlives the stop; the turn that reports it does not).
+  if (jobLeftRunning(await sessionEventService.findLatestForSession(sessionId, JOB_EVENTS))) return;
   if (!(await claudeCode.stop(session.externalId, await quotaService.folderOf(session)))) return;
   await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
   await agentSessionService.announce(sessionId);
