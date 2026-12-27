@@ -48,3 +48,5 @@ the password:
 ```
 pnpm exec tsx --env-file-if-exists=.env packages/domain/scripts/reset-admin-password.ts <email>
 ```
+
+Admins can be listed at `/users`.
