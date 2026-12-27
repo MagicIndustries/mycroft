@@ -63,6 +63,7 @@ import { agentSessionApi } from '../agentSession/agentSession.api.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
 import { useCan } from '../auth/Guarded.js';
 import {
+  operationLine,
   MAX_PANES,
   STATE_LABEL,
   conditionOf,
@@ -3082,6 +3083,7 @@ export function ThreadConsole() {
   const capacity = overview.data?.status === 200 ? overview.data.body.capacity : null;
   const quotas = overview.data?.status === 200 ? overview.data.body.quotas : [];
   const nodes = overview.data?.status === 200 ? overview.data.body.nodes : [];
+  const operations = overview.data?.status === 200 ? overview.data.body.operations : [];
   const backlog = overview.data?.status === 200 ? overview.data.body.backlog : null;
   const room = capacity ? placesFree(capacity) : 0;
   const kept = backlog ? backlogLine(backlog) : null;
@@ -3178,6 +3180,40 @@ export function ThreadConsole() {
             no room now
           </span>
         ) : null}
+        {operations.map((op) => {
+          const line = operationLine(op, now);
+          const tone =
+            op.state === 'failed'
+              ? 'text-destructive'
+              : op.state === 'done'
+                ? 'text-success'
+                : op.state === 'running'
+                  ? 'text-primary'
+                  : 'text-muted-foreground';
+          const title = `Deployment #${op.id}: ${op.ref} to ${op.target}${op.url ? '. Opens the run.' : op.thread_id !== null ? '. Opens its thread.' : ''}`;
+          return op.url ? (
+            <a
+              key={`op${op.id}`}
+              href={op.url}
+              target="_blank"
+              rel="noreferrer"
+              className={cn('hover:underline', tone)}
+              title={title}
+            >
+              {line}
+            </a>
+          ) : (
+            <button
+              key={`op${op.id}`}
+              type="button"
+              onClick={() => (op.thread_id !== null ? select([op.thread_id]) : undefined)}
+              className={cn('hover:underline', tone)}
+              title={title}
+            >
+              {line}
+            </button>
+          );
+        })}
         {quotas.map((quota) => {
           const line = quotaLine(quota, now);
           const full = quota.windows.some(

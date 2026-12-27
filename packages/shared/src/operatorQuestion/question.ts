@@ -38,6 +38,20 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
   // the operator's notes, deliver it as it is, or leave it to them. Each
   // piece carries the number it was shown with, so an answer line that starts
   // with that number is for that piece alone (threads/delivery.service.ts).
+  // A batch's delivered work: merge it (and deploy it to test), or not yet.
+  // Each piece carries its number, as settle_delivery's do.
+  z.object({
+    do: z.literal('release_batch'),
+    how: z.enum(['merge_deploy', 'merge', 'look']),
+    items: z.array(z.object({ n: z.number().int(), thread_id: z.number().int() })).min(1),
+  }),
+  // Deploy a ref to these targets (the next environment up), for a thread.
+  z.object({
+    do: z.literal('deploy_to'),
+    target_ids: z.array(z.number().int()).min(1),
+    ref: z.string().min(1),
+    thread_id: z.number().int(),
+  }),
   z.object({
     do: z.literal('settle_delivery'),
     how: z.enum(['send_back', 'deliver', 'look']),

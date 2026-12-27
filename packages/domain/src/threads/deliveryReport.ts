@@ -128,8 +128,8 @@ function pointsOf(n: number, d: ReportDelivery): string[] {
     ),
   ];
   return [
-    ...points.map((p, i) => `    ${n}.${i + 1} ${p}`),
-    ...(notes.unchecked?.length ? [`    Not checked yet: ${notes.unchecked.join('; ')}`] : []),
+    ...points.map((p, i) => `    - ${n}.${i + 1} ${p}`),
+    ...(notes.unchecked?.length ? [`    - Not checked yet: ${notes.unchecked.join('; ')}`] : []),
   ];
 }
 
@@ -152,8 +152,8 @@ export function needsLine(i: ReportItem): string {
 export function needsBlock(n: number, i: ReportItem): string[] {
   const lines = [`${n}. ${link(i)}: ${needsLine(i)}`];
   for (const d of i.deliveries.filter((x) => x.stage === 'stuck')) {
-    if (d.prUrl) lines.push(`    ${d.repo}: pull request #${d.prNumber} (${d.prUrl})`);
-    if (d.reviewNotes?.summary) lines.push(`    Review: ${d.reviewNotes.summary}`);
+    if (d.prUrl) lines.push(`    - ${d.repo}: pull request #${d.prNumber} (${d.prUrl})`);
+    if (d.reviewNotes?.summary) lines.push(`    - Review: ${d.reviewNotes.summary}`);
     lines.push(...pointsOf(n, d));
   }
   return lines;
@@ -176,8 +176,8 @@ export function reportText(title: string, items: ReportItem[]): string {
   section('needs_you', 'Needs you', needsBlock);
   section('delivered', 'Ready for you to review', (n, i) => [
     `${n}. ${link(i)}${i.result ? `: ${i.result}` : ''}`,
-    ...i.deliveries.flatMap((d) => [`    ${d.repo}: ${deliveredLine(d)}`, ...pointsOf(n, d)]),
-    ...i.outputs.map((o) => `    To look at: ${o.label}: ${o.at}`),
+    ...i.deliveries.flatMap((d) => [`    - ${d.repo}: ${deliveredLine(d)}`, ...pointsOf(n, d)]),
+    ...i.outputs.map((o) => `    - To look at: ${o.label}: ${o.at}`),
   ]);
   section('stopped', 'Stopped without delivering', (n, i) => [
     `${n}. ${link(i)}: ${i.result ?? 'its session stopped without a result or a branch to deliver.'}`,

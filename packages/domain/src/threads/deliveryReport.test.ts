@@ -104,14 +104,14 @@ describe('the delivery report', () => {
     );
     expect(text.indexOf('Needs you')).toBeLessThan(text.indexOf('Ready for you to review'));
     expect(text).toContain('1. **Parts popup** (thread 2): built, not delivered');
-    expect(text).toContain('1.1 concern: search speed not measured');
+    expect(text).toContain('- 1.1 concern: search speed not measured');
     expect(text).toContain(
       '1.2 adjusted from your request: Kept marks in news and calendars. Why: They are dated, not browsed.',
     );
     expect(text).toContain('Not checked yet: on a device');
     expect(text).toContain('2. **Library button** (thread 1)');
     expect(text).toContain('pull request #12 into main (https://github.com/o/r/pull/12)');
-    expect(text).toContain('2.1 concern (Form.tsx): no empty state');
+    expect(text).toContain('- 2.1 concern (Form.tsx): no empty state');
     expect(text).not.toContain('naming');
     expect(text).toContain('To look at: web build: http://localhost:8081');
     expect(text).toContain('3. **Research** (thread 3)');

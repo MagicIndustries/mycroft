@@ -21,6 +21,13 @@ function willDo(option: QuestionOption): string | null {
   if (action.do === 'start_thread') return `starts the thread "${action.title}"`;
   if (action.do === 'release_step') return 'lets this piece go ahead';
   if (action.do === 'cancel_step') return 'leaves this piece out';
+  if (action.do === 'release_batch')
+    return action.how === 'merge_deploy'
+      ? 'merges them, tests them together and deploys them to test'
+      : action.how === 'merge'
+        ? 'merges them, and deploys nothing'
+        : 'does nothing yet';
+  if (action.do === 'deploy_to') return `deploys ${action.ref}`;
   if (action.do === 'settle_delivery')
     return action.how === 'send_back'
       ? 'sends each piece back with your notes'

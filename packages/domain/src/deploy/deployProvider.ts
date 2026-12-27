@@ -1,5 +1,6 @@
 import {
   AnsibleSettingsSchema,
+  GithubBranchSettingsSchema,
   ReleaseScriptSettingsSchema,
   ScriptSettingsSchema,
 } from '@app/shared/deploy/deploy.schemas.js';
@@ -172,6 +173,88 @@ export const scriptAdapter: DeployAdapter = {
         }),
       ),
     ];
+  },
+};
+
+// ---------------------------------------------------------------------------
+// githubBranch: push the release to the branch the repo deploys from, follow
+// the deploy workflow's run to its end, then check the app's health. How
+// emagineer-core deploys (test and prod branches, deploy-test.yml and
+// deploy-prod.yml); sessions had been doing it by hand (thread 191, 2026-12-27).
+
+/** owner/name of a GitHub remote, from its ssh or https address. */
+export function githubSlug(remote: string): string | null {
+  const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(remote.trim());
+  return m?.[1] ?? null;
+}
+
+// PLACEHOLDER, not measured: how long to wait for the workflow run of a push to
+// appear before giving up (30 tries, 10 s apart). GitHub usually starts one
+// within seconds; replace from real deploys.
+const RUN_APPEARS_TRIES = 30;
+// PLACEHOLDER, not measured: how long to wait for a commit's checks to finish
+// (180 tries, 10 s apart: 30 minutes; core's checks take about 8), and how
+// long a commit with no checks at all is given for them to appear (2 minutes)
+// before it is taken to have none.
+const CHECK_TRIES = 180;
+const NO_CHECKS_TRIES = 12;
+
+export const githubBranchAdapter: DeployAdapter = {
+  name: 'githubBranch',
+  describes:
+    'Pushes the release to the branch the repo deploys from, follows its deploy workflow on GitHub Actions to the end, then checks the app’s health.',
+  plan(settings, release) {
+    const parsed = GithubBranchSettingsSchema.safeParse(settings);
+    if (!parsed.success) return problems(parsed.error);
+    const s = parsed.data;
+    const slug = githubSlug(release.repo);
+    if (!slug) return { error: `The repo's remote is not on GitHub: ${release.repo}` };
+    const steps: DeployStep[] = [
+      {
+        title: `Fetch ${release.ref}`,
+        command: [
+          'git init -q src',
+          `git -C src fetch -q ${q(release.repo)} ${q(release.ref)}`,
+          'git -C src rev-parse FETCH_HEAD > sha',
+          'echo "commit $(cat sha)"',
+        ].join(' && '),
+      },
+      // What goes to an environment has passed its checks as one commit: work
+      // merged together is tested together before it is deployed.
+      {
+        title: 'Wait for its checks',
+        command: [
+          'SHA=$(cat sha); S=none',
+          `for i in $(seq 1 ${CHECK_TRIES}); do S=$(gh api repos/${slug}/commits/$SHA/check-runs --jq '[.check_runs[] | .status] | if length==0 then "none" elif all(.=="completed") then "done" else "pending" end'); if [ "$S" = done ] || { [ "$S" = none ] && [ "$i" -gt ${NO_CHECKS_TRIES} ]; }; then break; fi; sleep 10; done`,
+          '[ "$S" = pending ] && { echo "its checks were still running when Mycroft stopped waiting"; exit 1; }',
+          `F=$(gh api repos/${slug}/commits/$SHA/check-runs --jq '[.check_runs[] | select(.conclusion!="success" and .conclusion!="skipped" and .conclusion!="neutral") | .name] | join(", ")')`,
+          '[ -n "$F" ] && { echo "checks failed: $F"; exit 1; }',
+          'echo "checks: $S"',
+        ].join('; '),
+      },
+      {
+        title: `Push ${release.ref} to ${s.branch}`,
+        command: `git -C src push -q ${q(release.repo)} FETCH_HEAD:refs/heads/${q(s.branch)} && echo "pushed $(cat sha) to ${s.branch}"`,
+      },
+      {
+        title: `Wait for ${s.workflow}`,
+        command: [
+          'SHA=$(cat sha); ID=""',
+          `for i in $(seq 1 ${RUN_APPEARS_TRIES}); do ID=$(gh run list -R ${q(slug)} --workflow ${q(s.workflow)} --branch ${q(s.branch)} --limit 10 --json databaseId,headSha --jq ".[] | select(.headSha==\\"$SHA\\") | .databaseId" | head -1); [ -n "$ID" ] && break; sleep 10; done`,
+          `[ -n "$ID" ] || { echo "No run of ${s.workflow} started for $SHA"; exit 1; }`,
+          `echo "run: https://github.com/${slug}/actions/runs/$ID"`,
+          `gh run watch "$ID" -R ${q(slug)} --exit-status --interval 30 > /dev/null; RC=$?`,
+          `echo "conclusion: $(gh run view "$ID" -R ${q(slug)} --json conclusion --jq .conclusion)"`,
+          'exit $RC',
+        ].join('; '),
+      },
+    ];
+    if (s.healthUrl)
+      steps.push({
+        title: 'Check health',
+        command: `curl -fsS --retry 5 --retry-delay 6 --retry-all-errors -o /dev/null -w "health %{http_code}\n" ${q(s.healthUrl)}`,
+      });
+    return steps;
   },
 };
 

@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   DeploymentSchemaBase,
   DeploymentPublicSchemaBase,
@@ -10,16 +10,27 @@ import {
 // Owned forever — hodor never touches this file. Every import site uses these
 // names, so overriding here wins everywhere (e.g. DeploymentSchemaBase.extend({...})).
 
-export const DeploymentSchema = DeploymentSchemaBase;
+const own = {
+  thread_id: z.number().int().nullable(),
+  url: z.string().nullable(),
+};
+
+export const DeploymentSchema = DeploymentSchemaBase.extend(own);
 export type Deployment = z.infer<typeof DeploymentSchema>;
 
-export const DeploymentPublicSchema = DeploymentPublicSchemaBase;
+export const DeploymentPublicSchema = DeploymentPublicSchemaBase.extend(own);
 export type DeploymentPublic = z.infer<typeof DeploymentPublicSchema>;
 
-export const DeploymentCreateSchema = DeploymentCreateSchemaBase;
+export const DeploymentCreateSchema = DeploymentCreateSchemaBase.extend({
+  thread_id: own.thread_id.default(null),
+  url: own.url.default(null),
+});
 export type DeploymentCreate = z.infer<typeof DeploymentCreateSchema>;
 
-export const DeploymentUpdateSchema = DeploymentUpdateSchemaBase;
+export const DeploymentUpdateSchema = DeploymentUpdateSchemaBase.extend({
+  thread_id: own.thread_id.optional(),
+  url: own.url.optional(),
+});
 export type DeploymentUpdate = z.infer<typeof DeploymentUpdateSchema>;
 
 export const DeploymentQuerySchema = DeploymentQuerySchemaBase;

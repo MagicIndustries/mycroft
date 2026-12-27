@@ -4,6 +4,7 @@ import { createAlerts } from './alert/alertsProvider.js';
 import {
   ansibleAdapter,
   createDeployments,
+  githubBranchAdapter,
   releaseScriptAdapter,
   scriptAdapter,
 } from './deploy/deployProvider.js';
@@ -104,5 +105,5 @@ export const alerts = createAlerts({
 // adapter, chosen per target by the target's own record. The app stores' build
 // services are adapters still to be added here.
 export const deployments = createDeployments({
-  adapters: [releaseScriptAdapter, scriptAdapter, ansibleAdapter],
+  adapters: [githubBranchAdapter, releaseScriptAdapter, scriptAdapter, ansibleAdapter],
 });

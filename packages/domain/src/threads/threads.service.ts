@@ -62,6 +62,8 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
+import { deploymentsService } from '../deploy/deployments.service.js';
+import { deploymentService } from '../deployment/deployment.service.js';
 import { planService } from '../plan/plan.service.js';
 import { planStepService } from '../planStep/planStep.service.js';
 import { resultPacketService } from '../resultPacket/resultPacket.service.js';
@@ -236,6 +238,20 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       const parent = await threadService.findById(id);
       if (parent) titleOfThread.set(id, parent.title);
     }
+  // Deployments for these threads that are not over.
+  const deploying = new Map<
+    number,
+    { id: number; project: string; environment: string; state: string; url: string | null }
+  >();
+  for (const op of await deploymentsService.operations(new Date()))
+    if (op.thread_id !== null && !deploying.has(op.thread_id))
+      deploying.set(op.thread_id, {
+        id: op.id,
+        project: op.project,
+        environment: op.environment,
+        state: op.state,
+        url: op.url,
+      });
   // Threads whose session finished a turn but left a job running.
   const waitingOn = new Map<number, { job: string; said: string | null }>();
   for (const s of sessions) {
@@ -372,6 +388,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       originSession:
         row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
       waitingOn: waitingOn.get(row.id) ?? null,
+      deploying: deploying.get(row.id) ?? null,
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'
@@ -1003,6 +1020,10 @@ async function openQuestionsAround(thread: ThreadRow): Promise<OpenQuestion[]> {
   return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...q }) => q);
 }
 
+// PLACEHOLDER, not measured: how long a finished operation stays in the strip,
+// long enough to be seen on coming back to the console.
+const OPERATIONS_SHOWN_MS = 30 * 60_000;
+
 const clock = (at: Date) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 /** The facts for "where are we", from Mycroft's own records only (standing.ts). */
@@ -1018,9 +1039,11 @@ async function standingOf(thread: ThreadRow, open: OpenQuestion[], actor: Actor)
           ? `waiting to start: ${card.blocked ?? 'for room'}.`
           : card?.state === 'done'
             ? 'it is closed.'
-            : card?.waitingOn
-              ? `waiting on a job its session started (\`${card.waitingOn.job}\`)${card.waitingOn.said ? `. It said: ${card.waitingOn.said}` : '.'} It picks up by itself when the job ends.`
-              : 'nothing is running in it right now.';
+            : card?.deploying
+              ? `${card.deploying.project} is ${card.deploying.state === 'running' ? 'deploying' : card.deploying.state === 'held' ? 'waiting for your yes to deploy' : 'queued to deploy'} to ${card.deploying.environment}${card.deploying.url ? ` (${card.deploying.url})` : ''}. I will tell you when it is done.`
+              : card?.waitingOn
+                ? `waiting on a job its session started (\`${card.waitingOn.job}\`)${card.waitingOn.said ? `. It said: ${card.waitingOn.said}` : '.'} It picks up by itself when the job ends.`
+                : 'nothing is running in it right now.';
   const standingResult = async (threadId: number | null) => {
     if (threadId === null) return null;
     const packets = (await resultPacketService.findForThreads([threadId])).filter(
@@ -1452,6 +1475,7 @@ export const threadsService = {
       backlog: await threadEntryService.countOpen(),
       quotas: await quotaService.standing(),
       nodes: await loadService.standing(),
+      operations: await deploymentsService.operations(new Date(Date.now() - OPERATIONS_SHOWN_MS)),
     };
   },
 
@@ -1631,6 +1655,31 @@ export const threadsService = {
         text: `${action.failed ? 'FAILED: ' : ''}${action.summary}`,
         who: null,
       });
+    // Deployments for this thread: when each started and how it ended.
+    for (const d of await deploymentService.findForThread(threadId)) {
+      const [op] = (await deploymentsService.operations(new Date(0))).filter((o) => o.id === d.id);
+      const where = op ? `${op.project} to ${op.environment}` : `deployment #${d.id}`;
+      items.push({
+        key: `dep${d.id}`,
+        at: d.startedAt ?? d.createdAt,
+        kind: 'mycroft',
+        voice: 'speaks',
+        text: `${d.state === 'held' ? 'Waiting for your yes to deploy' : 'Deploying'} ${d.ref} of ${where} (deployment #${d.id})${d.url ? `: ${d.url}` : ''}.`,
+        who: null,
+      });
+      if (d.finishedAt)
+        items.push({
+          key: `dep${d.id}-end`,
+          at: d.finishedAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text:
+            d.state === 'done'
+              ? `Deployed ${d.ref} of ${where} (deployment #${d.id}).`
+              : `Deploying ${d.ref} of ${where} ${d.state === 'declined' ? 'was declined' : 'failed'} (deployment #${d.id}). ${(d.log ?? '').split('\n').slice(-3).join(' ')}`,
+          who: null,
+        });
+    }
     // What its sessions have committed, read from git now: said to the
     // operator, at the time of the latest commit.
     for (const worktree of await threadWorktreeRepository.findForThread(threadId)) {
