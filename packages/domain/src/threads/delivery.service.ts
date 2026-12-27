@@ -42,7 +42,15 @@ import {
   reviewQuestion,
 } from './reviewer.js';
 import { tellThread } from './tell.js';
-import { closeThreadBy, holdCloseWhile } from './threads.service.js';
+import {
+  classify,
+  type ReportItem,
+  reportDue,
+  reportHeadline,
+  reportSignature,
+  reportText,
+} from './deliveryReport.js';
+import { cards, closeThreadBy, holdCloseWhile, onThreadClosed } from './threads.service.js';
 import { baseOf, git, remoteSlug } from './workspace.js';
 
 // The done gate's effects (the rules are doneGate.ts). For each branch a
@@ -660,6 +668,11 @@ async function moveBranch(
   return 'moving';
 }
 
+// PLACEHOLDER, not measured: how far back the watch looks for batches that
+// may have come to rest. A day covers a batch left overnight; replace once
+// batches show how long they really run.
+const REPORT_LOOKBACK_MS = 24 * 60 * 60_000;
+
 // One look at a thread at a time: a session finishing and the watch job can
 // both arrive for the same branch.
 const looking = new Map<number, Promise<GateOutcome>>();
@@ -687,6 +700,7 @@ async function lookAt(thread: ThreadRow, how: 'finished' | 'watch'): Promise<Gat
       }
       if (outcome === 'delivered') await finished(thread, actor);
       await threadService.announce(thread.id);
+      if (thread.parent_id !== null) void reportFor(thread.parent_id).catch(() => undefined);
       return outcome;
     });
   looking.set(thread.id, next);
@@ -734,6 +748,76 @@ async function hasGatedWork(thread: ThreadRow): Promise<boolean> {
   return false;
 }
 
+// What marks a parent's delivery report among its packets: the signature of
+// what it stood on follows, so the same report is not made twice.
+const REPORT = 'delivery_report:';
+
+/**
+ * The delivery report for a batch: once every thread split out of this one
+ * has gone as far as it can without the operator, one report on the parent
+ * says what is ready to review (PR, checks, review, things to look at), what
+ * needs them, and what finished with nothing to review; and the operator is
+ * alerted once. Made again only when what it stands on changes.
+ */
+async function reportFor(parentId: number): Promise<void> {
+  const parent = await threadService.findById(parentId);
+  if (!parent || parent.kind !== 'work' || parent.owner === 'mycroft') return;
+  // A parent gathers splits over weeks: a report covers what is still open
+  // and what closed since the last report, not everything ever split from it.
+  const before = await resultPacketService.findForThreads([parentId]);
+  const last = before.filter((p) => p.details?.about?.startsWith(REPORT)).at(-1);
+  const children = (await threadService.findChildren(parentId)).filter(
+    (c) =>
+      c.kind === 'work' &&
+      (c.closedAt === null || !last || c.closedAt.getTime() > last.createdAt.getTime()),
+  );
+  if (children.length === 0) return;
+  const actor = await systemActor();
+  const shown = await cards(children, actor);
+  const items: ReportItem[] = [];
+  for (const card of shown) {
+    const packets = (await resultPacketService.findForThreads([card.id])).filter(
+      (p) => p.source === 'agent',
+    );
+    const standing = standingResult(packets);
+    items.push({
+      thread_id: card.id,
+      title: card.title,
+      state: card.state,
+      closed: card.closedAt !== null,
+      deliveries: (await deliveryService.findForThread(card.id)) as DeliveryRow[],
+      needs: card.state === 'needs_you' ? (card.blocked ?? card.needs[0]?.reason ?? null) : null,
+      result: standing?.summary ?? null,
+      outputs: standing?.details?.outputs ?? [],
+    });
+  }
+  if (!reportDue(items)) return;
+  const about = `${REPORT}${reportSignature(items)}`;
+  if (before.some((p) => p.details?.about === about)) return;
+  const headline = reportHeadline(parent.title, items);
+  await resultPacketService.record(
+    {
+      thread_id: parentId,
+      session_id: null,
+      kind: items.some((i) => classify(i) === 'needs_you') ? 'needs_decision' : 'result',
+      source: 'code',
+      summary: headline,
+      body: reportText(parent.title, items),
+      details: { about },
+    },
+    actor,
+  );
+  await noteOwn({
+    kind: 'delivery',
+    thread_id: parentId,
+    summary: `Delivery report on "${parent.title}": ${headline}`,
+  });
+  await alerts
+    .send({ kind: 'work', title: `Ready for you: ${parent.title}`, body: headline })
+    .catch(() => undefined);
+  await threadService.announce(parentId);
+}
+
 export const deliveryGateService = {
   /** Look at a thread's branches now (a session finished, or the operator asked). */
   look: (thread: ThreadRow) => lookAt(thread, 'finished'),
@@ -745,6 +829,17 @@ export const deliveryGateService = {
       const thread = await threadService.findById(id);
       if (thread && !thread.closedAt) await lookAt(thread, 'watch').catch(() => undefined);
     }
+    // A batch can come to rest without the gate moving (a split's session
+    // asks the operator something, or one finishes with nothing to deliver):
+    // the parents of work that moved in the last day are looked at too.
+    const since = Date.now() - REPORT_LOOKBACK_MS;
+    const recent = await deliveryService.findAtStages(['delivered', 'stuck']);
+    const parents = new Set<number>();
+    for (const row of recent.filter((r) => r.updatedAt.getTime() >= since)) {
+      const thread = await threadService.findById(row.thread_id);
+      if (thread?.parent_id != null) parents.add(thread.parent_id);
+    }
+    for (const id of parents) await reportFor(id).catch(() => undefined);
     return { looked: threads.size };
   },
   hasGatedWork,
@@ -769,12 +864,22 @@ agentSessionService.onStoppedWorking((threadId) => {
     const thread = await threadService.findById(threadId);
     if (!thread || thread.closedAt || thread.kind !== 'work') return;
     if (thread.owner === 'operator' && thread.splitBy === 'session') return;
-    const latest = await resultPacketService.latestFor(thread.id, ['result']);
-    if (latest?.source !== 'agent') return;
+    // The newest report a session made: a packet Mycroft wrote itself (a
+    // delivery report on this thread) is not the session finishing.
+    const latest = (await resultPacketService.findForThreads([thread.id], ['result']))
+      .filter((p) => p.source === 'agent')
+      .at(-1);
+    if (!latest) return;
     // Only a report made since the gate last looked at this thread.
     const deliveries = await deliveryService.findForThread(thread.id);
     const lastLook = Math.max(0, ...deliveries.map((d) => d.updatedAt.getTime()));
     if (latest.createdAt.getTime() <= lastLook) return;
     if (await hasGatedWork(thread)) await lookAt(thread, 'finished');
   })().catch(() => undefined);
+});
+
+// A thread split out of a batch closed by some other way than the gate (it
+// had nothing to deliver, or the operator closed it): the batch may be at rest.
+onThreadClosed(async (closed) => {
+  if (closed.parent_id !== null) void reportFor(closed.parent_id).catch(() => undefined);
 });
