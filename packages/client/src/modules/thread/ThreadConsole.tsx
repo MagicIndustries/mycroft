@@ -85,6 +85,8 @@ import {
   pictureKey,
   mailInLine,
   waitingBelow,
+  statusOf,
+  type StatusTone,
 } from './consoleModel.js';
 import {
   KEPT as CONFLICT_KEPT,
@@ -1918,7 +1920,7 @@ function Pane({
                   </button>
                 </p>
               ) : null}
-              {thread ? <ConditionLine thread={thread} /> : null}
+              {thread ? <StatusPanel thread={thread} threads={threads} onPick={onPick} /> : null}
             </header>
             <div
               ref={scroller}
@@ -2025,22 +2027,80 @@ function Pane({
   );
 }
 
-/** What the thread is doing and what typing in it does, under its title; see conditionOf. */
-function ConditionLine({ thread }: { thread: ThreadCard }) {
-  const { now } = conditionOf(thread);
-  const tone =
-    thread.state === 'needs_you' || (thread.mail && !mailInLine(thread))
-      ? 'text-warning'
-      : thread.state === 'running'
-        ? 'text-success'
-        : 'text-muted-foreground';
+const STATUS_LOOK: Record<StatusTone, { mark: string; box: string; text: string }> = {
+  you: { mark: '!', box: 'border-warning bg-warning/15', text: 'text-warning' },
+  stuck: { mark: '⚠', box: 'border-destructive bg-destructive/10', text: 'text-destructive' },
+  working: { mark: '●', box: 'border-primary/60 bg-primary/10', text: 'text-primary' },
+  queued: { mark: '◷', box: 'border-border bg-secondary/60', text: 'text-foreground' },
+  stopped: { mark: '○', box: 'border-border bg-secondary/40', text: 'text-foreground' },
+  done: { mark: '✓', box: 'border-success/60 bg-success/10', text: 'text-success' },
+};
+
+/**
+ * What the thread is doing, drawn large under its title, so that coming back
+ * to a thread says at once whether it is done, working, waiting, waiting on
+ * the operator, or stuck, and what the threads under it are doing; see statusOf.
+ */
+function StatusPanel({
+  thread,
+  threads,
+  onPick,
+}: {
+  thread: ThreadCard;
+  threads: ThreadCard[];
+  onPick: (id: number) => void;
+}) {
+  const status = statusOf(thread, threads);
+  const look = STATUS_LOOK[status.tone];
+  const titleOf = (id: number) => threads.find((t) => t.id === id)?.title ?? `thread ${id}`;
   return (
-    <p className={cn('mt-0.5 flex items-baseline gap-2 text-xs', tone)} role="status">
-      <span className="min-w-0 flex-1 truncate" title={now}>
-        {now}
-      </span>
-      <OutputLink thread={thread} />
-    </p>
+    <div className={cn('mt-1.5 rounded-md border-l-4 px-3 py-2', look.box)} role="status">
+      <p className={cn('flex items-baseline gap-2 text-base font-semibold', look.text)}>
+        <span aria-hidden="true">{look.mark}</span>
+        <span className="min-w-0 flex-1">{status.headline}</span>
+        <span className="text-xs font-normal">
+          <OutputLink thread={thread} />
+        </span>
+      </p>
+      <p className="mt-0.5 text-sm text-foreground/90">{status.detail}</p>
+      {status.queued ? (
+        <p className="mt-1 text-sm font-semibold">
+          <span aria-hidden="true">✉ </span>
+          {status.queued}
+        </p>
+      ) : null}
+      {status.below.length > 0 ? (
+        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">Under it:</span>
+          {status.below.map((group) => (
+            <span
+              key={group.tone}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-1.5 py-0.5',
+                STATUS_LOOK[group.tone].box,
+              )}
+            >
+              <span className={cn('font-semibold', STATUS_LOOK[group.tone].text)}>
+                {STATUS_LOOK[group.tone].mark} {group.label}
+              </span>
+              {group.tone === 'you' || group.tone === 'working'
+                ? group.ids.slice(0, 3).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onPick(id)}
+                      className="max-w-48 truncate underline-offset-2 hover:underline"
+                      title={`Open "${titleOf(id)}"`}
+                    >
+                      {titleOf(id)}
+                    </button>
+                  ))
+                : null}
+            </span>
+          ))}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
