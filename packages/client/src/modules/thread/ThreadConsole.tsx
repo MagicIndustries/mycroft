@@ -2874,6 +2874,18 @@ export function ThreadConsole() {
       // A reply from the needs-you list takes the operator into its thread.
       if (needsView && target !== null) select([target]);
       if (answer.did === 'focus' && answer.thread_id !== null) select([answer.thread_id]);
+      // A line Mycroft sent somewhere other than where it was typed (a closed
+      // child relays to the thread it came from) takes the operator there, to
+      // see it answered. An @name line was aimed elsewhere on purpose, and the
+      // operator stays where they are.
+      if (
+        answer.did === 'sent' &&
+        answer.thread_id !== null &&
+        target !== null &&
+        answer.thread_id !== target &&
+        !text.trimStart().startsWith('@')
+      )
+        select([answer.thread_id]);
       // A line that started a thread takes the operator into it.
       if (answer.did === 'started' && answer.thread_id !== null) select([answer.thread_id]);
       // A line Mycroft is still reading may become a thread: remember where the
