@@ -39,10 +39,10 @@ const HELP = {
   environment_id:
     'Where it goes. An environment marked as needing approval holds every deployment a session asks for.',
   adapter:
-    'How it is deployed. releaseScript: build the app and edge images, ship them over ssh and run the repo’s release.sh on the box. script: fetch the code and run the commands listed in the settings. ansible: run a playbook from the fetched code against an inventory, for setting up machines.',
+    'How it is deployed. githubBranch: wait for the commit’s checks to pass, push it to a deploy branch and follow the repo’s deploy workflow to the end. releaseScript: build the app and edge images, ship them over ssh and run the repo’s release.sh on the box. script: fetch the code and run the commands listed in the settings. ansible: run a playbook from the fetched code against an inventory, for setting up machines.',
   playbook_id: 'The playbook a session should read before asking for a deployment here.',
   settings:
-    'For releaseScript: host, user, image, appEnv, sshKeySecret and npmTokenSecret are needed; dir, platform, healthUrl, hostKey, checks and files are optional. For script: commands (a list), and secrets (environment variable to secret name). For ansible: playbook and inventory are needed; dir, limit, check, vars, secretVars and sshKeySecret are optional. Secrets are named here, never written here.',
+    'For githubBranch: branch and workflow are needed (for example test and deploy-test.yml); healthUrl is optional. For releaseScript: host, user, image, appEnv, sshKeySecret and npmTokenSecret are needed; dir, platform, healthUrl, hostKey, checks and files are optional. For script: commands (a list), and secrets (environment variable to secret name). For ansible: playbook and inventory are needed; dir, limit, check, vars, secretVars and sshKeySecret are optional. Secrets are named here, never written here.',
   notes: 'Anything a session should know before deploying here.',
 };
 
