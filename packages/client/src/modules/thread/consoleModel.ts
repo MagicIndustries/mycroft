@@ -564,7 +564,7 @@ export function conditionOf(
   const mail = !thread.mail
     ? ''
     : mailInLine(thread)
-      ? ` ${thread.mail.count === 1 ? 'Your message' : `${thread.mail.count} messages`} from ${clockAt(thread.mail.since)} ${thread.mail.count === 1 ? 'goes' : 'go'} in when this turn ends.`
+      ? ` ${thread.mail.count === 1 ? 'Your message' : `${thread.mail.count} messages`} from ${clockAt(thread.mail.since)} ${thread.mail.count === 1 ? 'reaches' : 'reach'} its session at its next step.`
       : ` ${thread.mail.count === 1 ? '1 message' : `${thread.mail.count} messages`} waiting to reach its session, since ${clockAt(thread.mail.since)}.`;
   const parent = thread.parentTitle ?? null;
   switch (thread.state) {
@@ -698,7 +698,7 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
     : '';
   const queued =
     mail && thread.state === 'running'
-      ? `${yours} ${mail.count === 1 ? 'is' : 'are'} queued: ${mail.count === 1 ? 'it goes' : 'they go'} in when this turn ends.`
+      ? `${yours} ${mail.count === 1 ? 'reaches' : 'reach'} its session at its next step.`
       : null;
   const said = (tone: StatusTone, headline: string, detail: string): ThreadStatus => ({
     tone,
@@ -721,12 +721,22 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
         : `${asking.length} threads under this one are waiting on you`,
       'Answer in the box below without leaving this thread.',
     );
+  // Stuck only once it has waited longer than any turn plausibly takes (the
+  // server decides: mail.lost). Before that it is waiting on something, and
+  // the operator is told what, as they were when they sent it: the console
+  // called a line typed a minute before "stuck" (thread 191, 2026-12-27).
   if (mail && thread.state !== 'running')
-    return said(
-      'stuck',
-      'Stuck: your message has not gone in',
-      `${yours} has not reached its session. Mycroft retries every two minutes; typing again does not help.`,
-    );
+    return mail.lost
+      ? said(
+          'stuck',
+          'Stuck: your message has not gone in',
+          `${yours} has not reached its session. Mycroft retries every two minutes; /interrupt stops what the session is doing and starts it on your message.`,
+        )
+      : said(
+          'queued',
+          mail.count === 1 ? 'Your message is waiting' : 'Your messages are waiting',
+          mail.why ?? `${yours} goes in when its session is free.`,
+        );
   switch (thread.state) {
     case 'running': {
       const worker = thread.workers.find((w) => w.state === 'working') ?? thread.workers[0];

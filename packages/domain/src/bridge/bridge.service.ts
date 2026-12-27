@@ -50,7 +50,7 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
-import { listed, onTurn } from './listed.js';
+import { listed, onOwnJob, onTurn } from './listed.js';
 import type { Delivery } from '../messaging/routes.js';
 import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
 import { harnessNotice, promptKind } from './promptKind.js';
@@ -73,6 +73,17 @@ const HOLD_MS = 25_000;
 // what to do if they are still not there.
 const AFTER_RESTART =
   'This session was just restarted to receive this. The mycroft bus tools reconnect a moment after a restart: if send_message or report_result are not available yet, look for them with ToolSearch, and try once more after a short pause, before concluding they are missing.';
+
+// Said with a message handed over at a tool call, in the middle of a turn.
+const MID_TURN =
+  'This reached you in the middle of your turn, after your last tool call. Take it in now: if it changes what you are doing, change course; if it asks for something separate, bring what you are doing to a sensible stopping point or carry both, as fits. Say in a few words what you will do about it with note_progress.';
+
+// Said when the operator interrupted the session to give it this.
+// Stopping the process does not stop a shell it started in the background: a
+// `sleep 600` left by the session outlived the stop in the trial of
+// 2026-12-27. So the session is told such a job may still be running, cut
+// loose from it, and to look before starting it again.
+const INTERRUPTED = `The operator interrupted your previous turn to give you this. What you were doing was stopped part way. A job you had started in the background may still be running, but you will no longer hear when it ends: look for it before starting it again or relying on its result. Check where the stopped work stands, and put this first. ${AFTER_RESTART}`;
 
 // Said once to a session as it starts. It asks for one short tool call inside
 // turns the session is running anyway, which is the whole cost of a handover
@@ -535,7 +546,9 @@ let replacer: ((session: Session, actor: Actor) => Promise<boolean>) | null = nu
 
 const HOW: Record<BridgeSendResult['how'], string> = {
   held: 'it was waiting and has it now',
-  working: 'it arrives when its current turn ends',
+  working: 'it reaches it at its next tool call, or when its current turn ends',
+  background:
+    'its turn is over but it is waiting on a job it started; it gets it when that job ends',
   woken: 'it was idle and was restarted to receive it',
   starting: 'it is starting, and gets it as soon as that has finished',
   queued: 'it waits for its next prompt in a terminal',
@@ -675,6 +688,32 @@ export const bridgeService = {
       // An open console shows the work as it happens.
       if (session) showWork(session.id);
       return {};
+    }
+    // A tool call has finished: mail waiting for the session goes in now, in
+    // the middle of its turn, rather than at the turn's end. The operator's
+    // ask, 2026-12-27: a line for a working session must reach it while it
+    // works, as a line typed into Claude Code mid-turn does. Not kept as an
+    // event (the call is recorded at PreToolUse), and never handed to one of
+    // its helpers, whose calls carry an agent_id: the mail is the session's.
+    if (event === 'PostToolUse') {
+      if (!session || str(body['agent_id'])) return {};
+      const mail = await take(session, actor);
+      if (!mail) return {};
+      await sessionEventService.create(
+        {
+          session_id: session.id,
+          type: 'bus.midturn',
+          payload: { after: str(body['tool_name']) ?? null },
+        },
+        actor,
+      );
+      await agentSessionService.announce(session.id);
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext: `${mail}\n${MID_TURN}`,
+        },
+      };
     }
     // The same tool call, sent a second time and waited on, for the tools that
     // can reach outside the session's folder: whether a risk rule covers it and
@@ -1429,6 +1468,74 @@ export const bridgeService = {
   },
 
   /**
+   * Stop what a session is doing, its turn or a job it is waiting on, and
+   * start it again on what is waiting for it, said first. With nothing
+   * waiting it is only stopped, and put to sleep so the next message starts
+   * it again from its own conversation. Only a background session Mycroft
+   * started can be stopped from here.
+   */
+  async interrupt(
+    sessionId: number,
+    actor: Actor,
+    // The operator's words to start it again on. Kept, not queued, so no tool
+    // call hands them over to the turn about to be stopped.
+    text: string | null = null,
+  ): Promise<'restarted' | 'stopped' | 'not_ours' | 'gone' | 'failed'> {
+    const target = await agentSessionService.findById(sessionId);
+    if (!target || (target.state === 'ended' && !target.asleep)) return 'gone';
+    if (!ourBackground(target)) return 'not_ours';
+    if (text)
+      await busMessageService.create(
+        {
+          fromSession_id: null,
+          toSession_id: target.id,
+          kind: 'message',
+          body: text,
+          status: 'kept',
+          deliveredAt: null,
+        },
+        actor,
+      );
+    // Marked as restarting first, so its process's SessionEnd is not taken
+    // for the end of the work. The start time is left unset so deliver()
+    // below does not take this mark for a restart already under way.
+    waking.add(target.id);
+    wakingSince.delete(target.id);
+    held.get(target.id)?.({});
+    const folder = await quotaService.folderOf(target);
+    if (target.state !== 'ended') {
+      await claudeCode.stop(target.externalId, folder).catch(() => false);
+      // Until Claude Code no longer lists it at work, a restart would be
+      // refused as a turn in progress. PLACEHOLDER: ten tries a second apart,
+      // not measured; a stop has so far been seen to take about a second.
+      for (let i = 0; i < 10; i += 1) {
+        const agent = (await claudeCode.agents(folder ? [folder] : [])).find(
+          (a) => a.sessionId === target.externalId,
+        );
+        if (agent?.status !== 'busy') break;
+        await new Promise((r) => setTimeout(r, 1_000));
+      }
+    }
+    await sessionEventService.create(
+      { session_id: target.id, type: 'bus.interrupt', payload: {} },
+      actor,
+    );
+    const waiting = await busMessageService.findWaitingFor(target.id);
+    if (waiting.length === 0) {
+      await agentSessionService.update(target.id, { state: 'ended', asleep: true }, actor);
+      waking.delete(target.id);
+      await agentSessionService.announce(target.id);
+      return 'stopped';
+    }
+    const now =
+      (await agentSessionService.update(target.id, { state: 'idle', asleep: false }, actor)) ??
+      target;
+    const how = await deliver(now, actor, true, INTERRUPTED).catch(() => 'queued' as const);
+    await agentSessionService.announce(target.id);
+    return how === 'woken' || how === 'starting' ? 'restarted' : 'failed';
+  },
+
+  /**
    * Hand on mail that was left waiting: a message for a session that was
    * starting, or that could not be delivered when it was sent. Each idle
    * session with queued mail is tried again, so nothing waits for ever on a
@@ -1462,6 +1569,8 @@ async function deliver(
   target: Session,
   actor: Actor,
   revive = false,
+  // What the restarted session is told about why, after its mail.
+  note = AFTER_RESTART,
 ): Promise<BridgeSendResult['how']> {
   const release = held.get(target.id);
   if (release) {
@@ -1514,7 +1623,8 @@ async function deliver(
   const now = await agentSessionService.findById(target.id);
   if (onTurn(agent, now?.state) || now?.state === 'working') {
     waking.delete(target.id);
-    return 'working';
+    const since = now ? { state: now.state, since: now.stateSince } : null;
+    return onOwnJob(agent, since, Date.now()) ? 'background' : 'working';
   }
   const ours = agent ? agent.kind === 'background' : target.launch === 'background';
   if (!ours && !revive) {
@@ -1543,7 +1653,7 @@ async function deliver(
     cwd: target.cwd,
     title: target.title,
     ...(rulesFile ? { rulesFile } : {}),
-    prompt: `${await render(messages)}\n${AFTER_RESTART}`,
+    prompt: `${await render(messages)}\n${note}`,
     ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
   });
   await sessionEventService.create(

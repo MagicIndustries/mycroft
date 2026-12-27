@@ -158,6 +158,12 @@ export interface StartingRule {
   check: RiskCheckKind;
   rank: number;
   status: 'active' | 'proposed';
+  /**
+   * Added after databases had already been given the starting rules: made
+   * once where no rule of its name is on record (retired ones count, so
+   * retiring it sticks; deleting it does not, since nothing of it is left).
+   */
+  addedLater?: boolean;
   reason: string;
 }
 
@@ -305,7 +311,23 @@ export const STARTING_RULES: StartingRule[] = [
     rank: 140,
     status: 'active',
     reason:
-      "Ordinary GitHub work on the operator's own repos (pushing branches, pull requests, issues, comments, merges) is not held. These are: forcing or deleting the default branch, deleting or reshaping a repo, and changing its secrets, variables, protection rules, collaborators, hooks or workflows.",
+      "Ordinary GitHub work on the operator's own repos (pushing work branches, pull requests, issues, comments) is not held. These are: forcing or deleting the default branch, deleting or reshaping a repo, and changing its secrets, variables, protection rules, collaborators, hooks or workflows. Merges and pushes to main or a deploy branch are held by the rule below.",
+  },
+  {
+    // The operator, 2026-12-27: sessions merged embricks #52 and pushed core to
+    // test and then prod after a "go ahead" to a long plan, and no rule stood
+    // in the way. Until the checks have earned more trust, getting work into
+    // main or onto a server is his to allow, each time.
+    name: 'Merging, or pushing to main or a deploy branch',
+    category: 'production_change',
+    tool: '^Bash$',
+    pattern: `\\bgh\\s+pr\\s+merge\\b|\\bgh\\s+api\\b${REST}/pulls/\\d+/merge\\b|\\bgit\\s${REST}\\bpush\\b${REST}(\\s|:|refs/heads/)(main|master|test|testing|staging|prod|production|release)(\\s|$)`,
+    check: 'operator',
+    rank: 145,
+    status: 'active',
+    reason:
+      "Merging a pull request, or pushing to main, master or a branch a deploy runs from (test, staging, prod), changes what the operator's users or teammates get. Mycroft's own pushes of a thread's work branch are not held; a session's merge or deploy is, every time, whatever plan it was given a go-ahead for.",
+    addedLater: true,
   },
 ];
 

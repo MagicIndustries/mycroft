@@ -51,3 +51,28 @@ export function listed(agent: ClaudeAgent | undefined): Listed {
   if (agent.state === 'blocked') return 'waiting';
   return 'unknown';
 }
+
+// PLACEHOLDER, not measured: how long a record must have read idle before a
+// busy listing is taken for a job the session left running rather than for a
+// turn its record has not caught up with. Records were seen a fraction of a
+// second behind (2026-12-20); a minute leaves room. Replace from the gap
+// between a prompt being taken and its UserPromptSubmit being recorded.
+export const OWN_JOB_AFTER_MS = 60_000;
+
+/**
+ * Whether a session listed busy is in fact past its turn and waiting on a job
+ * it started in the background: its Stop hook was heard (the record reads
+ * idle, and has for a while) but its process still runs that job. Seen
+ * 2026-12-27 on thread 191: listed busy, state working, its record idle for
+ * eleven minutes, while `gh run watch` followed a deploy. It takes mail when
+ * the job ends and wakes it; until then the operator is told so, and can
+ * interrupt it.
+ */
+export function onOwnJob(
+  agent: ClaudeAgent | undefined,
+  recorded: { state: string; since: Date | null } | null | undefined,
+  now: number,
+): boolean {
+  if (agent?.status !== 'busy' || recorded?.state !== 'idle' || !recorded.since) return false;
+  return now - recorded.since.getTime() >= OWN_JOB_AFTER_MS;
+}

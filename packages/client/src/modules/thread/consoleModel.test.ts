@@ -405,7 +405,7 @@ describe('conditionOf', () => {
       mail: { count: 2, since: new Date('2026-12-27T01:25:00') },
     } as unknown as Parameters<typeof conditionOf>[0]);
     expect(c.now).toMatch(
-      /^Working: Bash git status\. 2 messages from .* go in when this turn ends\.$/,
+      /^Working: Bash git status\. 2 messages from .* reach its session at its next step\.$/,
     );
   });
   it('warns of mail only when it is not just in line behind a turn', () => {
@@ -473,14 +473,22 @@ describe('statusOf', () => {
       [],
     );
     expect(s.tone).toBe('working');
-    expect(s.queued).toMatch(/^Your message from .* is queued: it goes in when this turn ends\.$/);
+    expect(s.queued).toMatch(/^Your message from .* reaches its session at its next step\.$/);
   });
-  it('calls mail with no turn under way stuck', () => {
+  it('calls mail stuck only once the server says it has waited too long', () => {
+    const since = new Date('2026-12-27T01:25:00');
+    const s = statusOf(t(194, null, 'idle', { mail: { count: 1, since, lost: true } }), []);
+    expect(s.tone).toBe('stuck');
+  });
+  it('says where a message just sent is waiting, not that it is stuck', () => {
+    const why = 'Got it, but its session is waiting on a job it started in the background.';
     const s = statusOf(
-      t(194, null, 'idle', { mail: { count: 1, since: new Date('2026-12-27T01:25:00') } }),
+      t(191, null, 'idle', { mail: { count: 1, since: new Date(), why, lost: false } }),
       [],
     );
-    expect(s.tone).toBe('stuck');
+    expect(s.tone).toBe('queued');
+    expect(s.headline).toBe('Your message is waiting');
+    expect(s.detail).toBe(why);
   });
   it('says done, where its report went, and what under it is still open', () => {
     const done = t(195, 191, 'done');
