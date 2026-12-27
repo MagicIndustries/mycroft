@@ -204,6 +204,13 @@ export const riskService = {
   },
 };
 
+/** Text shown exactly as it is, in markdown: a fence longer than any run of tildes in it. */
+export function codeBlock(text: string): string {
+  const longest = Math.max(2, ...[...text.matchAll(/~+/g)].map((m) => m[0].length));
+  const fence = '~'.repeat(longest + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
 async function check(
   session: AgentSession,
   rule: RiskRule,
@@ -327,8 +334,9 @@ async function check(
   // request is, and answered from the same place in the console. It leads
   // with what the action is trying to do, in plain English: the analyzer's
   // reason when it gave one, else a short description asked for now.
+  const unanalyzed = why.startsWith('The analysis could not be made');
   const described =
-    why ||
+    (unanalyzed ? '' : why) ||
     (await forThread(session.thread_id, async () => {
       const thread =
         session.thread_id === null ? null : await threadService.findById(session.thread_id);
@@ -345,7 +353,16 @@ async function check(
         ask: asks.at(-1)?.body ?? null,
       });
     }).catch(() => null));
-  const note = `${described ? `${described}\n` : ''}High risk (${rule.name}): ${asking}`;
+  // The command in a code block: drawn as markdown, `$VAR...$` became maths and
+  // `[^A-Z_]` a footnote (thread 191, 2026-12-27).
+  const note = [
+    described,
+    unanalyzed ? 'Mycroft could not judge its risk in time, so it asks you.' : '',
+    `High risk (${rule.name}):`,
+    codeBlock(asking),
+  ]
+    .filter(Boolean)
+    .join('\n');
   await agentSessionService.update(session.id, { needs: 'permission', needsNote: note }, actor);
   await alerts.send({
     kind: 'permission',
