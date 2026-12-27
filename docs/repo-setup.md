@@ -256,3 +256,5 @@ with the webservices gems, Unity 6000.0.59f2 with Android support, Android SDK/N
 - **`CorymbiaAndroidFieldKit` is Expo/React Native**, not a native Android Gradle project.
 - **chapters has two lockfiles**; only `package-lock.json` is tracked.
 - `JAVA_HOME` is set to a JDK that is not installed, so every Gradle build fails before it starts even though a JDK 17 is on disk.
+
+The mycroft repo needs Node 22.
