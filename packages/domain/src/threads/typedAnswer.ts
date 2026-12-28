@@ -23,6 +23,14 @@
 //                        else is not an answer and is passed on
 //   asking something     passed on as it would be with nothing open, with a
 //                        reminder of what still waits
+//   one real ask         several open, but all but one are questions a
+//                        session left in its closing words here: those give
+//                        way to the line, which answers the one real ask
+//
+// The operator, 2026-12-28 (thread 226): his feedback on a script he was asked
+// to approve went to the session as a prompt, because a question from the
+// session's closing words was open beside it; the approval card stayed up
+// though the session had his answer and was acting on it.
 
 export interface OpenQuestion {
   id: number;
@@ -32,6 +40,8 @@ export interface OpenQuestion {
   options: { label: string }[];
   /** Built work waiting on the operator: the whole line goes to it, its own numbers and all. */
   settle: boolean;
+  /** Read from a session's closing words in the thread typed in: it gives way to whatever he types there. */
+  fromReply?: boolean;
 }
 
 export type Answer = { to: number; option?: number; text?: string };
@@ -124,6 +134,10 @@ export function routeTyped(line: string, open: OpenQuestion[]): Routed {
     const answers = pieces.map((p) => into(open[p.n - 1] as OpenQuestion, p.rest));
     return answers.length === 1 ? (answers[0] as Answer) : { many: answers };
   }
+  // Closing-words questions here give way to the line, so one real ask left is the one it answers.
+  const asks = open.filter((q) => !(q.fromReply && q.where === null));
+  const [ask] = asks;
+  if (!pieces && asks.length === 1 && ask) return into(ask, line);
   if (pieces || BARE.test(line)) return { list: questionList(open) };
   return { pass: reminder(open) };
 }

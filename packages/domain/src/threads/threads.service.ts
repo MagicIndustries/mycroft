@@ -1151,6 +1151,7 @@ async function openQuestionsAround(thread: ThreadRow): Promise<OpenQuestion[]> {
           question: q.question,
           options,
           settle: options.some((o) => o.action?.do === 'settle_delivery'),
+          fromReply: fromReply(q),
           at: q.createdAt.getTime(),
         });
       }
@@ -2333,6 +2334,16 @@ export const threadsService = {
             );
           }
           out = lines.join('\n');
+          // Questions from a session's closing words here give way to his line,
+          // as they do when a line goes to the session (launch).
+          const answered = new Set(answers.map((a) => a.to));
+          for (const q of await operatorQuestionService.findOpenForThread(target.id))
+            if (fromReply(q) && !answered.has(q.id))
+              await operatorQuestionService.update(
+                q.id,
+                { status: 'withdrawn', outcome: 'Your line answered its other question instead.' },
+                actor,
+              );
         }
         await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
         await touch(target.id, actor);

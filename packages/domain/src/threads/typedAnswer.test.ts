@@ -92,4 +92,20 @@ describe('a line typed where questions wait', () => {
     expect(said).toContain('2. (in "Mobile") Which app id?');
     expect(said).toContain('You answered "Merge, do not deploy yet" at 14:20.');
   });
+
+  it('answers the one real ask when the others are closing-words questions here (thread 226)', () => {
+    const approve = q(31, { question: 'Approve the v2 video script?', options: [] });
+    const closing = q(32, {
+      question: 'For filming I will need your phone',
+      options: [],
+      fromReply: true,
+    });
+    const feedback = 'agreed, use whichever branches work best; use 30277';
+    expect(routeTyped(feedback, [approve, closing])).toEqual({ to: 31, text: feedback });
+    // A closing-words question in a thread below does not give way: the line is passed on.
+    const below = { ...closing, where: 'Filming' };
+    expect(routeTyped(feedback, [approve, below])).toHaveProperty('pass');
+    // Still never taken for an answer when it asks something.
+    expect(routeTyped('what happens next?', [approve, closing])).toHaveProperty('pass');
+  });
 });

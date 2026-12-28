@@ -148,4 +148,17 @@ export const agentSessionService = {
     const ended = await repo.findEndedByRef(ref);
     return ended ? followReplacement(ended, (id) => repo.findReplacing(id)) : undefined;
   },
+
+  /**
+   * The session a message for this one should reach: itself, or the fresh
+   * session that replaced it when it grew too long (thread 226: an answer to
+   * a question the old session asked was kept "for nobody" while its
+   * replacement was at work). An ended session nothing replaced is returned
+   * as it is, so callers still see that it ended.
+   */
+  async current(id: number) {
+    const row = await repo.findById(id);
+    if (row?.state !== 'ended' || row.asleep) return row;
+    return (await followReplacement(row, (at) => repo.findReplacing(at))) ?? row;
+  },
 };

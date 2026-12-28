@@ -229,8 +229,10 @@ export const questionsService = {
     // A question Mycroft asked itself (a held piece of a list) has no session to tell.
     let told =
       row.session_id === null ? '' : 'The session that asked is gone, so the answer stays here.';
+    let toldSession = row.session_id;
     if (row.session_id !== null) {
-      const session = await agentSessionService.findById(row.session_id);
+      // A session replaced by a fresh one since it asked: the answer goes to the replacement.
+      const session = await agentSessionService.current(row.session_id);
       if (session) {
         const delivery = await routesService.deliveryFor('answer', null, {
           working: session.state === 'working',
@@ -247,14 +249,19 @@ export const questionsService = {
           actor,
           { delivery, kind: 'answer' },
         );
+        const who =
+          session.id === row.session_id
+            ? 'The session that asked'
+            : 'The fresh session that took over from the one that asked';
+        if (sent) toldSession = session.id;
         told = !sent
           ? told
           : delivery === 'keep'
-            ? 'The session that asked gets it with its next turn.'
-            : 'Sent to the session that asked.';
+            ? `${who} gets it with its next turn.`
+            : `Sent to ${who.charAt(0).toLowerCase()}${who.slice(1)}.`;
       }
     }
-    void shareAnswer(row, answer, actor).catch(() => undefined);
+    void shareAnswer({ ...row, session_id: toldSession }, answer, actor).catch(() => undefined);
     void noteOwn({
       kind: 'answer_question',
       thread_id: row.thread_id,
