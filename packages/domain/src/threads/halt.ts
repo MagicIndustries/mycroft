@@ -192,7 +192,7 @@ export async function unsavedWork(threadIds: number[]): Promise<Unsaved[]> {
 /** What deleting would lose, for the question that asks first. */
 export function deleteQuestion(title: string, tree: ThreadRow[], unsaved: Unsaved[]): string {
   return [
-    `Delete "${title}"${tree.length > 1 ? ` and the ${tree.length - 1} thread${tree.length === 2 ? '' : 's'} under it` : ''}, with all their history? This cannot be undone.`,
+    `Delete "${title}"${tree.length > 1 ? ` and the ${tree.length - 1} thread${tree.length === 2 ? '' : 's'} under it` : ''}, with all ${tree.length > 1 ? 'their' : 'its'} history? This cannot be undone.`,
     unsaved.length > 0
       ? [
           'Work that exists nowhere else and would be lost:',

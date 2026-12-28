@@ -294,6 +294,10 @@ export function runsOn(thread: ThreadCard): string {
     .join(' · ');
 }
 
+/** The HTTP status a failed read came back with, when it says. */
+const httpStatus = (error: unknown): number | undefined =>
+  (error as { status?: number } | null)?.status;
+
 const HELP: [string, string][] = [
   ['text', 'a prompt: for the thread in focus, or a new thread'],
   ['/new text', 'a new thread, even with one in focus'],
@@ -1539,15 +1543,20 @@ function Pane({
   const transcript = threadApi.transcript.useQuery({
     queryKey: [...KEY, 'transcript', threadId ?? 'general'],
     queryData: { query: threadId === null ? {} : { thread_id: threadId } },
+    // A thread that is not there (deleted) is not asked for again and again.
+    retry: (count: number, error: unknown) => httpStatus(error) !== 404 && count < 3,
   });
   const loaded =
     transcript.data?.status === 200 ? (transcript.data.body as ThreadTranscript) : null;
+  // Deleted (/delete): its old history is not kept on screen.
+  const gone = threadId !== null && httpStatus(transcript.error) === 404;
   // What was last read stays on screen while a later read fails or is on its
   // way (the server restarting, a dropped connection). Emptying the window
   // for a moment loses the operator's place in it.
   const lastLoaded = useRef<ThreadTranscript | null>(null);
   if (loaded) lastLoaded.current = loaded;
-  const body = loaded ?? lastLoaded.current;
+  if (gone) lastLoaded.current = null;
+  const body = gone ? null : (loaded ?? lastLoaded.current);
   // The repo its history is about, for linking the commits and pull requests it names.
   const web = body?.thread?.repoUrl ?? null;
   // Rendered markdown or the text as typed: a choice kept in this browser.
@@ -1758,6 +1767,10 @@ function Pane({
                 <div className="pt-3">
                   <ThreadMap />
                 </div>
+              ) : gone ? (
+                <p className="pt-3 text-xs text-muted-foreground">
+                  This thread no longer exists: it was deleted.
+                </p>
               ) : transcript.isPending ? (
                 <p className="pt-3 text-xs text-muted-foreground">Loading…</p>
               ) : body === null ? (

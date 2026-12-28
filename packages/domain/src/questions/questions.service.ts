@@ -232,6 +232,9 @@ export const questionsService = {
         ? options.find(
             (o) =>
               o.action?.do === 'release_step' ||
+              // A plain yes to "delete this thread?"; any other words delete nothing.
+              (o.action?.do === 'delete_thread' &&
+                /^\s*(y|yes|delete( it)?( all)?|do it)\s*[.!]*\s*$/i.test(input.text ?? '')) ||
               (o.action?.do === 'settle_delivery' && o.action.how === 'send_back') ||
               (o.action?.do === 'release_batch' && o.action.how === 'merge_deploy'),
           )?.action
