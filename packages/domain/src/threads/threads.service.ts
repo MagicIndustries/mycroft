@@ -2296,29 +2296,28 @@ export const threadsService = {
       // session as a prompt (thread 205, 2026-12-27).
       const open = await openQuestionsAround(target);
       // Asked where things stand: Mycroft says so itself, at once, from what it
-      // has on record (standing.ts). Only what needs the session as well (advice,
-      // more work) is passed on, after that answer.
+      // has on record (standing.ts), and the line still goes on to the session.
       const statusAsk = asksForStatus(line.text);
       if (statusAsk) {
         // Settled first, so the line itself reads neither as waiting on the
         // operator nor as starting a session in its own answer.
         await threadEntryService.update(entry.id, { doneAt: new Date() }, actor);
         const standing = await standingOf(target, open, actor);
-        if (statusAsk === 'only') {
-          await threadEntryService.update(
-            entry.id,
-            { outcome: standing, doneAt: new Date() },
-            actor,
-          );
-          await touch(target.id, actor);
-          return said('sent', target.id, `Where "${target.title}" stands is in the thread.`);
-        }
+        // Never only that: the line always goes on to the session as well, so
+        // nothing he types stops at Mycroft's account (the operator,
+        // 2026-12-28: "it just gives me the list then nothing happens").
         await threadEntryService.update(entry.id, { outcome: standing }, actor);
-        void launch(target, entry, actor, false, `${standing}\n\nThe rest I have passed on:`);
+        void launch(
+          target,
+          entry,
+          actor,
+          false,
+          `${standing}\n\nYour line has gone to its session too:`,
+        );
         return said(
           'sent',
           target.id,
-          `Where "${target.title}" stands is in the thread; the rest is passed on.`,
+          `Where "${target.title}" stands is in the thread, and your line has gone to its session.`,
         );
       }
       if (open.length > 0 && typedAnswer) {

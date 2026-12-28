@@ -15,6 +15,13 @@ describe('where things stand', () => {
       ),
     ).toBe('also');
     expect(asksForStatus('add a button to the profile screen')).toBeNull();
+    // Thread 204, 2026-12-28: an instruction that mentions progress is not a status question.
+    expect(
+      asksForStatus(
+        'continue as guest would need to tell them they need to sign up or login to do anything like saving any preferences or progress',
+      ),
+    ).toBeNull();
+    expect(asksForStatus('progress?')).toBe('only');
   });
 
   it('says what is happening, each piece, what waits on the operator, and the latest', () => {

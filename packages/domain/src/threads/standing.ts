@@ -13,13 +13,18 @@ export type StatusAsk =
   | 'also';
 
 const ASKS =
-  /\b(where are we|where (do|does) (it|this|things) stand|what'?s (happening|going on|the status|the state|left|next)|what is (happening|going on|left)|status|progress|catch me up|update me|how('?s| is| are) (it|this|that|things) going|any news|what did (it|they|you) find|what('?s| is| are) (it|they|you|this|that|the session) (doing|up to|working on|on))\b/i;
+  /\b(where are we|where (do|does) (it|this|things) stand|what'?s (happening|going on|the status|the state|left|next)|what is (happening|going on|left)|catch me up|update me|how('?s| is| are) (it|this|that|things) going|any news|what did (it|they|you) find|what('?s| is| are) (it|they|you|this|that|the session) (doing|up to|working on|on))\b/i;
 // Words that ask for more than an account of where things stand.
 const MORE =
   /\b(recommend\w*|suggest\w*|advice|advise|propose|should (we|i)|what would you|plan out|decide|fix|make|add|change|start|stop|deploy|merge|write|build|do it|go ahead)\b/i;
 
+// "status" or "progress" on its own asks for it; inside a sentence it is
+// usually part of an instruction (thread 204, 2026-12-28: "…saving any
+// preferences or progress…" was taken for a status question).
+const BARE_ASK = /^\s*(status|progress)(\s+(update|report|check))?\s*[?.!]*\s*$/i;
+
 export function asksForStatus(line: string): StatusAsk | null {
-  if (!ASKS.test(line)) return null;
+  if (!ASKS.test(line) && !BARE_ASK.test(line)) return null;
   return MORE.test(line) ? 'also' : 'only';
 }
 
