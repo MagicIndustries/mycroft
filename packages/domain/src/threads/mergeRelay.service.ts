@@ -78,6 +78,14 @@ export function onBranchMoved(handler: BranchHandler): void {
   branchHandlers.push(handler);
 }
 
+/** A thread's branch that is now on its repo's default branch, by anyone's merge. */
+type LandedHandler = (thread: ThreadRow, row: WorktreeRow, actor: Actor) => Promise<void>;
+const landedHandlers: LandedHandler[] = [];
+/** Be told when a thread's branch lands (the done gate listens, to finish the thread's delivery). */
+export function onLanded(handler: LandedHandler): void {
+  landedHandlers.push(handler);
+}
+
 const short = (sha: string) => sha.slice(0, 8);
 const listed = (files: string[]) => files.join(', ');
 
@@ -351,6 +359,7 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       actor,
     );
     result.landed += 1;
+    for (const told of landedHandlers) await told(s.thread, s.row, actor).catch(() => undefined);
     for (const record of open) {
       if (ended.has(record.id)) continue;
       if (record.against === 'main' && record.worktree_id === s.row.id) {

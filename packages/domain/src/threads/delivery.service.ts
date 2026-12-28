@@ -58,6 +58,7 @@ import {
   reportText,
   splitAnswer,
 } from './deliveryReport.js';
+import { onLanded } from './mergeRelay.service.js';
 import { cards, closeThreadBy, holdCloseWhile, onThreadClosed } from './threads.service.js';
 import { baseOf, git, remoteSlug } from './workspace.js';
 
@@ -482,12 +483,30 @@ async function askOperator(thread: ThreadRow, _d: DeliveryRow, why: string, acto
   await pack(thread, 'blocked', `Built, not delivered: ${why}.`, {}, actor);
   const parent = thread.parent_id === null ? null : await threadService.findById(thread.parent_id);
   if (parent && parent.kind === 'work' && parent.owner === 'operator' && !parent.closedAt) {
-    void reportFor(parent.id).catch(() => undefined);
+    // The batch's report asks about it once the batch comes to rest; until
+    // then it is asked about in the parent at once, so a stuck piece never
+    // waits unseen behind siblings still at work (thread 205, 2026-12-28:
+    // 224 and 225 stuck "reviewer could not tell", and nobody was asked).
+    void reportFor(parent.id)
+      .then(() => askStuckNow(parent, actor))
+      .catch(() => undefined);
     await threadService.announce(thread.id);
     return;
   }
   const [item] = await itemsOf([thread], actor);
   if (item) await askSettle(thread, [{ n: 1, item }], actor);
+}
+
+/** The parent's open pieces stuck at the gate, asked about now unless a question for them is already up. */
+async function askStuckNow(parent: ThreadRow, actor: Actor): Promise<void> {
+  if ((await operatorQuestionService.findOpenForThread(parent.id)).some(isSettle)) return;
+  const children = (await threadService.findChildren(parent.id)).filter(
+    (c) => c.kind === 'work' && c.closedAt === null,
+  );
+  const stuck = numbered(await itemsOf(children, actor)).filter((r) =>
+    r.item.deliveries.some((d) => d.stage === 'stuck' && d.reason !== HELD),
+  );
+  if (stuck.length > 0) await askSettle(parent, stuck, actor);
 }
 
 /** Carry out the operator's answer on built work: per piece, send it back, deliver it, or hold it. */
@@ -912,14 +931,21 @@ async function lookAt(thread: ThreadRow, how: 'finished' | 'watch'): Promise<Gat
   }
 }
 
-/** Every branch of the thread is delivered: close a session's split; tell an operator's thread. */
+/**
+ * Every branch of the thread is delivered: a thread split out of another is
+ * closed, so its result goes back to the thread above and Mycroft (and a plan
+ * step finishes); a thread at the top is told.
+ */
 async function finished(thread: ThreadRow, actor: Actor): Promise<void> {
   const now = await threadService.findById(thread.id);
   if (!now || now.closedAt) return;
   const lines = (await deliveryService.findForThread(thread.id))
     .filter((d) => d.stage === 'delivered')
     .map((d) => `- ${d.repo}: ${deliveredLine(d as DeliveryRow)}`);
-  if (now.owner === 'operator' && now.splitBy === 'session') {
+  // The operator, 2026-12-28: "if a thread's work is done it should pass the
+  // result back to mycroft and then be closed". Until then only a session's
+  // splits were closed; one he split out himself stayed open for good.
+  if (now.owner === 'operator' && now.parent_id !== null && now.kind === 'work') {
     await closeThreadBy(now, actor, 'Mycroft, because its work was delivered');
     return;
   }
@@ -1020,7 +1046,42 @@ async function reportFor(parentId: number): Promise<void> {
   await threadService.announce(parentId);
 }
 
+/**
+ * A branch of the thread is on its repo's default branch, whoever merged it
+ * (the operator on GitHub, Mycroft's release, another session): its delivery
+ * is done, and once nothing else of the thread waits, so is the thread.
+ * Thread 205, 2026-12-28: 212, 224 and 225 were merged by hand and seen to
+ * land, but their deliveries stayed stuck and their plan steps "working".
+ */
+async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<boolean> {
+  const now = await threadService.findById(thread.id);
+  if (!now || now.closedAt) return false;
+  let moved = false;
+  for (const d of (await deliveryService.findForThread(thread.id)) as DeliveryRow[])
+    if (d.branch === branch && d.stage !== 'delivered') {
+      await deliveryService.update(
+        d.id,
+        { stage: 'delivered', deliveredAt: new Date(), reason: `merged into ${d.base}` },
+        actor,
+      );
+      moved = true;
+    }
+  if (moved)
+    await noteOwn({
+      kind: 'delivery',
+      thread_id: thread.id,
+      summary: `"${thread.title}": ${branch} is merged, so its delivery is done.`,
+    });
+  if (await hasGatedWork(now)) return false;
+  await finished(now, actor);
+  return true;
+}
+
+onLanded((thread, row, actor) => landed(thread, row.branch, actor).then(() => undefined));
+
 export const deliveryGateService = {
+  /** A thread's branch was merged: finish its delivery, and the thread when nothing else waits. */
+  landed,
   /** Look at a thread's branches now (a session finished, or the operator asked). */
   look: (thread: ThreadRow) => lookAt(thread, 'finished'),
   /** Move on every branch waiting for CI. Run by the watch job. */
@@ -1042,6 +1103,19 @@ export const deliveryGateService = {
       if (thread?.parent_id != null) parents.add(thread.parent_id);
     }
     for (const id of parents) await reportFor(id).catch(() => undefined);
+    // A thread split out of another whose branches have all landed, but which
+    // is still open: landed before Mycroft acted on landing, or its last
+    // branch landed while it still had work in another repo. Finished now.
+    const done = new Set<number>();
+    for (const w of await threadWorktreeService.findLanded()) {
+      if (done.has(w.thread_id)) continue;
+      const thread = await threadService.findById(w.thread_id);
+      if (!thread || thread.closedAt || thread.parent_id === null || thread.kind !== 'work')
+        continue;
+      done.add(w.thread_id);
+      const actor = await systemActor();
+      await landed(thread, w.branch, actor).catch(() => false);
+    }
     return { looked: threads.size };
   },
   hasGatedWork,

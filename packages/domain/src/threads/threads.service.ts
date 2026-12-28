@@ -2290,6 +2290,9 @@ export const threadsService = {
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
+      // He says he merged something: Mycroft looks at the repos now rather
+      // than at its next round, so the thread's delivery and plan catch up.
+      if (/\bmerged?\b/i.test(line.text)) void mergeRelayService.check().catch(() => undefined);
       // Questions waiting on the operator here or in a thread under it: the
       // line answers them, by number, and Mycroft carries the answer out
       // (questions.service), rather than handing the words to this thread's
