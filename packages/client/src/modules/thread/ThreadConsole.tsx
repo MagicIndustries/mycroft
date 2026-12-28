@@ -1854,6 +1854,15 @@ function Pane({
   );
 }
 
+/** What an item waiting on the operator asks, in a line: the question itself, not "asks you". */
+function whatItAsks(item: NeedsYouItem): string {
+  const text = item.question?.question ?? item.detail ?? item.reason;
+  const line = (text.split('\n').find((l) => l.trim()) ?? item.reason)
+    .replace(/[*`#>]/g, '')
+    .trim();
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+}
+
 const STATUS_LOOK: Record<StatusTone, { mark: string; box: string; text: string }> = {
   you: { mark: '!', box: 'border-warning bg-warning/15', text: 'text-warning' },
   stuck: { mark: '⚠', box: 'border-destructive bg-destructive/10', text: 'text-destructive' },
@@ -2810,7 +2819,7 @@ export function ThreadConsole() {
       writeDraft(target, '');
       setText('');
       setBack(0);
-      setStatus({ did: 'sent', thread_id: target, message: `Answered: ${answering.reason}` });
+      setStatus({ did: 'sent', thread_id: target, message: `Answered: ${whatItAsks(answering)}` });
       needActs.reply(answering, words);
       return;
     }
@@ -3318,7 +3327,9 @@ export function ThreadConsole() {
           <p className="flex items-baseline gap-2 px-4 text-xs">
             {answering ? (
               <>
-                <span className="font-semibold text-warning">Answering: {answering.reason}</span>
+                <span className="min-w-0 truncate font-semibold text-warning">
+                  Answering: {whatItAsks(answering)}
+                </span>
                 <button
                   type="button"
                   onClick={() => setAsMessage(true)}
