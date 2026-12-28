@@ -2464,7 +2464,8 @@ export const threadsService = {
         return started;
       }
       const next = (await threadEntryService.findForThreads([target.id])).find(
-        (e) => e.doneAt === null && e.kind !== 'note' && !launching.has(e.id) && !handling.has(e.id),
+        (e) =>
+          e.doneAt === null && e.kind !== 'note' && !launching.has(e.id) && !handling.has(e.id),
       );
       if (!next) return said('error', target.id, `Nothing is waiting on "${target.title}".`);
       void launch(target, next, actor, true);
@@ -2604,7 +2605,8 @@ export const threadsService = {
       await touch(target.id, actor);
       const entries = await threadEntryService.findForThreads([target.id]);
       const waiting = entries.filter(
-        (e) => e.kind === 'prompt' && e.doneAt === null && !launching.has(e.id) && !handling.has(e.id),
+        (e) =>
+          e.kind === 'prompt' && e.doneAt === null && !launching.has(e.id) && !handling.has(e.id),
       );
       // One at a time: the first starts the session the rest are sent to.
       void (async () => {

@@ -27,6 +27,7 @@ import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js
 import { PlanPanel } from './PlanPanel.js';
 import { PurposeMark } from './PurposeMark.js';
 import { QuestionCard } from './QuestionCard.js';
+import { NeedsDock, shownOf, typeable } from './NeedsDock.js';
 import { NeedsList, useNeedActs } from './NeedsList.js';
 import { choicesOf, stepKey } from './needsChoices.js';
 import { pullRequestsIn } from '@app/shared/gitLinks.js';
@@ -47,6 +48,7 @@ import { noteTyped, readTyped } from './typed.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
 import type {
+  NeedsYouItem,
   ThreadCard,
   ThreadDepth,
   TreeNode,
@@ -58,8 +60,6 @@ import { threadCapabilities as caps } from '@app/shared/thread/thread.capabiliti
 import { TextareaField } from '../../form/TextareaField.js';
 import { cn } from '../../lib/utils.js';
 import { useLiveInvalidate } from '../../ui/useLiveInvalidate.js';
-import { TextField } from '../../form/TextField.js';
-import { agentSessionApi } from '../agentSession/agentSession.api.js';
 import { elapsed, useNow } from '../agentSession/sessionDisplay.js';
 import { useCan } from '../auth/Guarded.js';
 import {
@@ -89,6 +89,7 @@ import {
   waitingBelow,
   statusOf,
   type StatusTone,
+  threadsBelow,
 } from './consoleModel.js';
 import {
   KEPT as CONFLICT_KEPT,
@@ -1500,194 +1501,6 @@ function WorkingBlock({ thread }: { thread: ThreadCard }) {
   );
 }
 
-/**
- * An answer to a question from a thread under the one open, sent to that
- * thread as if typed there, so the operator need not leave where they work.
- */
-function ReplyBelow({ threadId, title }: { threadId: number; title: string }) {
-  const queryClient = useQueryClient();
-  const [text, setText] = useState('');
-  const [said, setSaid] = useState<string | null>(null);
-  const say = threadApi.say.useMutation({
-    onSuccess: (result) => {
-      const answer = result.body as ThreadSaid;
-      void queryClient.invalidateQueries({ queryKey: [...KEY] });
-      if (answer.did === 'error') return setSaid(answer.message);
-      setText('');
-      setSaid(answer.message);
-    },
-    onError: () => setSaid('Mycroft did not answer. Your answer is still in the box.'),
-  });
-  return (
-    <div className="mt-1">
-      <div className="flex items-end gap-2">
-        <TextField
-          label={`Answer "${title}"`}
-          hideLabel
-          className="min-w-0 flex-1"
-          value={text}
-          onChange={setText}
-          placeholder={`Answer "${title}" from here`}
-          disabled={say.isPending}
-        />
-        <button
-          type="button"
-          disabled={say.isPending || text.trim() === ''}
-          onClick={() => say.mutate({ body: { text, thread_id: threadId } })}
-          className="rounded border px-3 py-1 font-semibold hover:bg-muted disabled:opacity-50"
-        >
-          Send
-        </button>
-      </div>
-      {said ? <p className="mt-1 text-muted-foreground">{said}</p> : null}
-    </div>
-  );
-}
-
-function NeedsBlock({
-  thread,
-  attend,
-  below = [],
-  onPick,
-}: {
-  thread: ThreadCard;
-  attend: number;
-  /** Threads under this one that are waiting on the operator, answered from here too. */
-  below?: ThreadCard[];
-  onPick?: (id: number) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [failed, setFailed] = useState<string | null>(null);
-  const settled = {
-    onSuccess: () => {
-      setFailed(null);
-      void queryClient.invalidateQueries({ queryKey: [...KEY] });
-    },
-    // Too late (the session gave up waiting, or it was answered elsewhere).
-    onError: () => setFailed('That answer did not reach the session. It may have stopped waiting.'),
-  };
-  // Every kind of thing a session can be waiting on is answered here, where
-  // the operator was sent, and not on another screen.
-  const decide = agentSessionApi.decide.useMutation(settled);
-  const decideAccess = agentSessionApi.decideAccess.useMutation(settled);
-  const decideWork = agentSessionApi.decideWork.useMutation(settled);
-  const decideProposal = agentSessionApi.decideProposal.useMutation(settled);
-  const decideDeploy = agentSessionApi.decideDeploy.useMutation(settled);
-  const parkedDone = agentSessionApi.parkedDone.useMutation(settled);
-  const busy =
-    decide.isPending ||
-    decideAccess.isPending ||
-    decideWork.isPending ||
-    decideProposal.isPending ||
-    decideDeploy.isPending ||
-    parkedDone.isPending;
-  type Need = ThreadCard['needs'][number];
-  const decidable = (need: Need) =>
-    need.approval_id !== null ||
-    need.access_id !== null ||
-    need.work_id !== null ||
-    need.proposal_id !== null ||
-    need.deploy_id !== null;
-  const answer = (need: Need, decision: 'allow' | 'deny') => {
-    if (need.approval_id !== null)
-      decide.mutate({ params: { id: need.approval_id }, body: { decision } });
-    else if (need.access_id !== null)
-      decideAccess.mutate({ params: { id: need.access_id }, body: { decision } });
-    else if (need.work_id !== null)
-      decideWork.mutate({ params: { id: need.work_id }, body: { decision } });
-    else if (need.proposal_id !== null)
-      decideProposal.mutate({ params: { id: need.proposal_id }, body: { decision } });
-    else if (need.deploy_id !== null)
-      decideDeploy.mutate({ params: { id: need.deploy_id }, body: { decision } });
-  };
-  const groups = [thread, ...below].filter((t) => t.needs.length > 0 || t.blocked);
-  if (groups.length === 0) return null;
-  return (
-    <div
-      // A new key restarts the animation each time the operator is sent here.
-      key={attend}
-      role="status"
-      className={cn(
-        'border-t-2 border-warning bg-warning/10 px-4 py-2 text-xs',
-        attend > 0 ? 'attend' : '',
-      )}
-    >
-      <p className="font-semibold uppercase tracking-wide text-warning">! Needs you</p>
-      {groups.map((from) => {
-        const own = from.id === thread.id;
-        return (
-          <div key={from.id} className={own ? '' : 'mt-2 border-l-2 border-warning/50 pl-2'}>
-            {own ? null : (
-              <p className="mt-1 font-semibold">
-                From &ldquo;{from.title}&rdquo;, split out of this thread{' '}
-                {onPick ? (
-                  <button
-                    type="button"
-                    onClick={() => onPick(from.id)}
-                    className="font-normal text-primary underline-offset-2 hover:underline"
-                  >
-                    open it
-                  </button>
-                ) : null}
-              </p>
-            )}
-            {from.blocked ? <p className="mt-1">{from.blocked}</p> : null}
-            <ul className="mt-1 space-y-2">
-              {from.needs.map((need) => (
-                <li key={need.key}>
-                  <p className="text-muted-foreground">{need.reason}</p>
-                  {need.detail ? (
-                    <Markdown text={need.detail} mode="markdown" breaks className="mt-1 text-sm" />
-                  ) : null}
-                  {decidable(need) ? (
-                    <p className="mt-1 flex gap-2">
-                      {(['allow', 'deny'] as const).map((decision) => (
-                        <button
-                          key={decision}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => answer(need, decision)}
-                          className={cn(
-                            'rounded border px-3 py-0.5 font-semibold',
-                            decision === 'allow'
-                              ? 'border-success text-success hover:bg-success/10'
-                              : 'border-warning text-warning hover:bg-warning/10',
-                          )}
-                        >
-                          {decision === 'allow' ? 'Allow' : 'Deny'}
-                        </button>
-                      ))}
-                    </p>
-                  ) : need.parked_id !== null ? (
-                    <p className="mt-1">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          need.parked_id !== null &&
-                          parkedDone.mutate({ params: { id: need.parked_id } })
-                        }
-                        className="rounded border px-3 py-0.5 font-semibold hover:bg-muted"
-                      >
-                        Done with this
-                      </button>
-                    </p>
-                  ) : own ? (
-                    <p className="text-muted-foreground">Answer in the prompt line below.</p>
-                  ) : (
-                    <ReplyBelow threadId={from.id} title={from.title} />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-      {failed ? <p className="mt-1 text-warning">{failed}</p> : null}
-    </div>
-  );
-}
-
 function Pane({
   threadId,
   now,
@@ -1698,7 +1511,15 @@ function Pane({
   background,
   onBackground,
   showOwn,
+  dock,
 }: {
+  /** What waits on the operator here and under here, for the yellow card. */
+  dock?: {
+    items: NeedsYouItem[];
+    shownKey: string | null;
+    onShow: (key: string) => void;
+    acts: ReturnType<typeof useNeedActs>;
+  };
   /** When this thread's work last stopped, if it has since this page was opened. */
   endedAt?: Date | undefined;
   /** Whether what Mycroft did in the background is shown among the lines; the System switch. */
@@ -2013,14 +1834,17 @@ function Pane({
                 </span>
               </p>
             ) : null}
-            {thread ? (
-              <NeedsBlock
-                thread={thread}
+            {thread && dock && dock.items.length > 0 ? (
+              <NeedsDock
+                items={dock.items}
+                threadId={thread.id}
+                shownKey={dock.shownKey}
+                onShow={dock.onShow}
+                onReply={dock.acts.reply}
+                onOpen={onPick}
+                acts={dock.acts}
+                now={now}
                 attend={attend}
-                below={waitingBelow(threads, thread.id).flatMap(
-                  (id) => threads.find((t) => t.id === id) ?? [],
-                )}
-                onPick={onPick}
               />
             ) : null}
           </section>
@@ -2980,6 +2804,16 @@ export function ThreadConsole() {
       return;
     }
     setTyped(noteTyped(target, text));
+    setAsMessage(false);
+    if (answering) {
+      const words = text.trim();
+      writeDraft(target, '');
+      setText('');
+      setBack(0);
+      setStatus({ did: 'sent', thread_id: target, message: `Answered: ${answering.reason}` });
+      needActs.reply(answering, words);
+      return;
+    }
     const line = text;
     writeDraft(target, '');
     setText('');
@@ -2990,6 +2824,16 @@ export function ThreadConsole() {
 
   const onKeys = (event: React.KeyboardEvent) => {
     if (needsView && needsKeys(event)) return;
+    // Alt 1 to Alt 9 make the choices of the item shown in the yellow card.
+    const altDigit = /^Digit([1-9])$/.exec(event.code);
+    if (!needsView && aimed && event.altKey && altDigit) {
+      const choice = dockChoices[Number(altDigit[1]) - 1];
+      if (choice) {
+        event.preventDefault();
+        needActs.run(aimed, choice.act);
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -3053,6 +2897,22 @@ export function ThreadConsole() {
   };
 
   const needActs = useNeedActs(focusPrompt);
+  // What waits on the operator in each open thread and the threads under it,
+  // for that pane's yellow card, and which item each card shows.
+  const [dockKeys, setDockKeys] = useState<Record<number, string>>({});
+  const dockItemsFor = (id: number) => {
+    const ids = new Set([id, ...threadsBelow(everyThread, id).map((t) => t.id)]);
+    return needItems.filter((item) => item.thread_id !== null && ids.has(item.thread_id));
+  };
+  // The prompt line answers the item shown for the thread it is aimed at,
+  // unless the operator says this line is a message to the thread instead.
+  const [asMessage, setAsMessage] = useState(false);
+  const aimed =
+    !needsView && target !== null ? shownOf(dockItemsFor(target), dockKeys[target] ?? null) : null;
+  const answering = aimed && typeable(aimed) && !asMessage ? aimed : null;
+  const dockChoices = aimed
+    ? choicesOf(aimed).filter((c) => c.act.do !== 'reply' && c.act.do !== 'start')
+    : [];
   // Keys while the needs-you list is open; true when the key was used.
   const needsKeys = (event: React.KeyboardEvent): boolean => {
     const bare = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
@@ -3407,6 +3267,12 @@ export function ThreadConsole() {
                 background={background}
                 onBackground={onBackground}
                 showOwn={showOwn}
+                dock={{
+                  items: dockItemsFor(id),
+                  shownKey: dockKeys[id] ?? null,
+                  onShow: (key) => setDockKeys((keys) => ({ ...keys, [id]: key })),
+                  acts: needActs,
+                }}
               />
             ))
           )}
@@ -3446,8 +3312,35 @@ export function ThreadConsole() {
             status?.did === 'error' ? 'text-warning' : 'text-muted-foreground',
           )}
         >
-          {say.isPending ? '…' : shown ? `↳ ${shown.message}` : ''}
+          {shown ? `↳ ${shown.message}` : ''}
         </p>
+        {aimed && typeable(aimed) ? (
+          <p className="flex items-baseline gap-2 px-4 text-xs">
+            {answering ? (
+              <>
+                <span className="font-semibold text-warning">Answering: {answering.reason}</span>
+                <button
+                  type="button"
+                  onClick={() => setAsMessage(true)}
+                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  send as a message to the thread instead
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="text-muted-foreground">Sending as a message to the thread.</span>
+                <button
+                  type="button"
+                  onClick={() => setAsMessage(false)}
+                  className="text-warning underline-offset-2 hover:underline"
+                >
+                  answer the question instead
+                </button>
+              </>
+            )}
+          </p>
+        ) : null}
         {/* Keys are read here, on their way to the field, so the field kit's
             own textarea is used as it is. */}
         <div ref={wrap} onKeyDownCapture={onKeys} className="flex items-start gap-2 px-4 pb-3 pt-1">
@@ -3476,11 +3369,13 @@ export function ThreadConsole() {
                   ? 'Say what you want done, and a thread starts from this notice. Or Alt 2 dismisses it.'
                   : picked
                     ? `Type to reply to "${picked.title}"; it takes you into the thread.`
-                    : target === null
-                      ? 'What do you want done? A plain line starts a new thread.'
-                      : focused
-                        ? conditionOf(focused).typing
-                        : 'Say something to this thread.'
+                    : answering
+                      ? 'Type your answer to the question in the yellow box, and press Enter.'
+                      : target === null
+                        ? 'What do you want done? A plain line starts a new thread.'
+                        : focused
+                          ? conditionOf(focused).typing
+                          : 'Say something to this thread.'
                 : 'You are not allowed to type here.'
             }
           />

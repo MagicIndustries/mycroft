@@ -206,6 +206,10 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
   // the order of the pins: pinning a thread is how a project is kept at the top.
   const pin = (members: typeof rest) =>
     Math.min(...members.map((r) => r.t.pinOrder ?? Number.POSITIVE_INFINITY));
+  const fullName = (name: string, members: typeof rest) => {
+    const within = members.find((r) => r.t.headlineWithin)?.t.headlineWithin;
+    return within && members[0]?.t.owner !== 'mycroft' ? `${within} › ${name}` : name;
+  };
   const sorted =
     by === 'project'
       ? [...groups].sort(
@@ -213,7 +217,10 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
             (Number.isFinite(pin(xs)) ? 0 : 1) - (Number.isFinite(pin(ys)) ? 0 : 1) ||
             (Number.isFinite(pin(xs))
               ? pin(xs) - pin(ys)
-              : after(x) - after(y) || x.localeCompare(y, 'en', { sensitivity: 'base' })),
+              : after(x) - after(y) ||
+                // A heading that sits under something sorts with it: "Emagineer
+                // platform › V2 Design" next to "Emagineer platform".
+                fullName(x, xs).localeCompare(fullName(y, ys), 'en', { sensitivity: 'base' })),
         )
       : [...groups].sort(
           ([x], [y]) =>

@@ -259,9 +259,9 @@ describe('the list of threads, grouped another way than by state', () => {
       'project',
     );
     expect(rows.map((row) => `${row.within} › ${row.label}:${row.thread.id}`)).toEqual([
+      'Emagineer platform › Lemoji pipeline:2',
       'mycroft › Knowledgebase:3',
       'mycroft › Web Clipper:1',
-      'Emagineer platform › Lemoji pipeline:2',
     ]);
   });
   it('still groups by state unless told otherwise', () => {

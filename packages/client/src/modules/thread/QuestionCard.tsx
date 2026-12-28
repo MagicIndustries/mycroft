@@ -1,18 +1,13 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import type { QuestionAnswered, QuestionOption } from '@app/shared/operatorQuestion/question.js';
+import type { QuestionOption } from '@app/shared/operatorQuestion/question.js';
 import type { TranscriptItem } from '@app/shared/thread/threadConsole.js';
-import { TextField } from '../../form/TextField.js';
 import { cn } from '../../lib/utils.js';
 import { Markdown } from '../../ui/Markdown.js';
-import { serverMessage, useNotification } from '../../ui/Toasts.js';
 import { PurposeMark } from './PurposeMark.js';
-import { threadApi } from './thread.api.js';
 
-// A question a session put to the operator, as a card: the question, a button
-// per option, and a box for an answer in their own words. The choice goes back
-// without any model reading it; an option that carries an action is carried
-// out by Mycroft, and the card says so.
+// A question put to the operator, as it stands in the thread's history: the
+// question, and once answered, the option chosen and what came of it. An open
+// one is answered in the yellow box at the foot of the thread (NeedsDock), the
+// one place every question is answered (the operator, 2026-12-28).
 
 /** What choosing an option makes Mycroft do, in words. */
 function willDo(option: QuestionOption): string | null {
@@ -39,22 +34,8 @@ function willDo(option: QuestionOption): string | null {
 
 export function QuestionCard({ item, time }: { item: TranscriptItem; time: string }) {
   const question = item.question;
-  const queryClient = useQueryClient();
-  const { addNotification } = useNotification();
-  const [text, setText] = useState('');
-  const answer = threadApi.answerQuestion.useMutation({
-    onSuccess: (result) => {
-      const said = result.body as QuestionAnswered;
-      addNotification({ message: said.message, type: said.ok ? 'info' : 'error' });
-      void queryClient.invalidateQueries({ queryKey: ['threads'] });
-    },
-    onError: (error: unknown) =>
-      addNotification({ message: serverMessage(error, 'Could not answer it'), type: 'error' }),
-  });
   if (!question) return null;
   const open = question.status === 'open';
-  const send = (body: { option?: number; text?: string }) =>
-    answer.mutate({ params: { id: question.id }, body });
   return (
     <li
       className={cn(
@@ -70,7 +51,14 @@ export function QuestionCard({ item, time }: { item: TranscriptItem; time: strin
         {time}
       </p>
       <Markdown text={question.question} mode="markdown" />
-      <div className="mt-2 flex flex-wrap gap-1.5">
+      {/* An open question is answered in one place, the yellow box at the foot
+          of the thread (NeedsDock), so it never shows two sets of buttons. */}
+      {open ? (
+        <p className="mt-1.5 text-[11px] font-semibold text-warning">
+          ↓ Waiting on you: answer it in the yellow box below, or type in the line.
+        </p>
+      ) : null}
+      <div className={cn('mt-2 flex flex-wrap gap-1.5', open ? 'hidden' : '')}>
         {question.options.map((option, index) => {
           const number = index + 1;
           const recommended = question.recommended === number;
@@ -80,12 +68,7 @@ export function QuestionCard({ item, time }: { item: TranscriptItem; time: strin
             <button
               key={option.label}
               type="button"
-              disabled={!open || answer.isPending}
-              // Words typed in the box go with the choice: "send it back" with
-              // the notes written above it.
-              onClick={() =>
-                send({ option: number, ...(text.trim() ? { text: text.trim() } : {}) })
-              }
+              disabled
               title={[option.detail, does ? `Choosing it ${does}.` : null]
                 .filter(Boolean)
                 .join('\n')}
@@ -110,26 +93,7 @@ export function QuestionCard({ item, time }: { item: TranscriptItem; time: strin
           );
         })}
       </div>
-      {open ? (
-        <div className="mt-2 flex items-end gap-1.5">
-          <TextField
-            label="Answer in your own words"
-            hideLabel
-            value={text}
-            onChange={setText}
-            placeholder="Or answer in your own words"
-            className="min-w-0 flex-1"
-          />
-          <button
-            type="button"
-            disabled={!text.trim() || answer.isPending}
-            onClick={() => send({ text: text.trim() })}
-            className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
-          >
-            Answer
-          </button>
-        </div>
-      ) : (
+      {open ? null : (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
           Answered: <span className="text-foreground">{question.answer}</span>
           {question.outcome ? ` · ${question.outcome}` : ''}
