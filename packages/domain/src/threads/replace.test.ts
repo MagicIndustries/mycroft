@@ -29,6 +29,22 @@ const facts = (over: Partial<PackFacts> = {}): PackFacts => ({
 });
 
 describe('renderPack', () => {
+  it('hands over open questions as the new session’s own, apart from answered ones', () => {
+    const text = renderPack(
+      facts({
+        questions: [
+          { id: 36, question: 'Which music?', answer: null },
+          { id: 35, question: 'Blue or white?', answer: 'Blue' },
+        ],
+      }),
+    );
+    expect(text).toContain('### Questions still waiting on the operator: yours now');
+    expect(text).toContain('- (question 36) Which music?');
+    expect(text).toContain('Do not ask them again.');
+    expect(text).toContain('### Questions the operator answered');
+    expect(text).toContain('- Blue or white? Answer: Blue');
+    expect(renderPack(facts())).not.toContain('yours now');
+  });
   it('says the size was the only reason, and that waiting messages are new', () => {
     const none = renderPack(facts());
     expect(none).toContain('The only reason you were started is the size of that conversation.');

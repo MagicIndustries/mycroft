@@ -102,6 +102,7 @@ import {
   type OpenQuestion,
   routeTyped,
 } from './typedAnswer.js';
+import { lineAnswers } from '../questions/follow.js';
 import { jobLeftRunning } from '../bridge/listed.js';
 import { asksForStatus, type StandingPiece, standingText } from './standing.js';
 import { replaceService } from './replace.service.js';
@@ -469,11 +470,15 @@ async function interruptSession(
   actor: Actor,
   said = '',
 ): Promise<{ how: Awaited<ReturnType<typeof bridgeService.interrupt>>; outcome: string }> {
+  // His line may answer questions this session's chain is waiting on.
+  const session = text ? await agentSessionService.findById(sessionId) : undefined;
+  const took = text && session ? await lineAnswers(session, text, actor).catch(() => null) : null;
   const how = await bridgeService.interrupt(
     sessionId,
     actor,
-    text ? [text, '', HEARD].join('\n') : null,
+    text ? [text, ...(took?.toSession ? ['', took.toSession] : []), '', HEARD].join('\n') : null,
   );
+  if (took?.toOperator) said = said ? `${said}\n\n${took.toOperator}` : took.toOperator;
   const outcome = {
     restarted: text
       ? 'I stopped what its session was doing and started it again on this.'
@@ -611,6 +616,11 @@ async function launch(
       ? ['', 'Mycroft: while this session was asleep:', ...untold.split('\n').map((l) => `- ${l}`)]
       : [];
     if (live) {
+      // The open questions its chain owns that his line answers are marked
+      // answered with it, and the session is told which (questions/follow.ts;
+      // thread 226, 2026-12-28).
+      const took = await lineAnswers(live, entry.body, actor).catch(() => null);
+      if (took?.toOperator) said = said ? `${said}\n\n${took.toOperator}` : took.toOperator;
       // The operator is talking to the session now: a question it put in its
       // closing words is taken as answered by this, or asked afresh at the end
       // of the turn this starts, so its card is not left raised meanwhile.
@@ -623,7 +633,9 @@ async function launch(
           );
       const sent = await bridgeService.sendFromOperator(
         live.id,
-        [entry.body, ...news, '', HEARD].join('\n'),
+        [entry.body, ...(took?.toSession ? ['', took.toSession] : []), ...news, '', HEARD].join(
+          '\n',
+        ),
         actor,
       );
       if (sent) {

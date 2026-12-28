@@ -37,8 +37,12 @@ export interface PackFacts {
   repos: { name: string; branch: string | null; commits: string[]; uncommitted: number | null }[];
   /** Threads split out of this one. */
   children: { title: string; open: boolean; waitedOn: boolean; said: string | null }[];
-  /** Questions to the operator still unanswered, and those answered. */
-  questions: { question: string; answer: string | null }[];
+  /**
+   * Questions to the operator still unanswered, and those answered. An open
+   * one becomes the new session's own when it is heard from (bridge takeOver):
+   * the operator's answer goes to it, and it is told so here.
+   */
+  questions: { id?: number; question: string; answer: string | null }[];
   decisions: { title: string; decision: string }[];
   /** Messages that were waiting for the replaced session and never reached it: handed to the new one. */
   waiting?: number;
@@ -110,12 +114,24 @@ export function renderPack(facts: PackFacts): string {
     out.push('');
   }
 
-  if (facts.questions.length > 0) {
-    out.push('### Questions asked of the operator', '');
-    for (const q of facts.questions)
+  const open = facts.questions.filter((q) => q.answer === null);
+  const answered = facts.questions.filter((q) => q.answer !== null);
+  if (open.length > 0) {
+    out.push(
+      '### Questions still waiting on the operator: yours now',
+      '',
+      'The earlier session asked these and they are not answered. They are yours from here: the operator sees them as waiting on you, and an answer, by card or typed in the thread, comes to you. Do not ask them again. If your work settles one, or it no longer matters, say so plainly in your reply, and Mycroft closes it.',
+      '',
+    );
+    for (const q of open)
       out.push(
-        `- ${q.question} ${q.answer === null ? '(not answered yet)' : `Answer: ${q.answer}`}`,
+        `- ${q.id !== undefined ? `(question ${q.id}) ` : ''}${clip(q.question, PROMPT_KEPT)}`,
       );
+    out.push('');
+  }
+  if (answered.length > 0) {
+    out.push('### Questions the operator answered', '');
+    for (const q of answered) out.push(`- ${q.question} Answer: ${q.answer}`);
     out.push('');
   }
 

@@ -46,6 +46,19 @@ export function onReplyQuestion(handler: SettleFirst): void {
   settleFirst = handler;
 }
 
+type TurnSettles = (
+  session: { id: number; thread_id: number | null; title: string },
+  reply: string,
+  // A question its closing words raise as a card this turn: not one it settles.
+  raised: string | null,
+  actor: Actor,
+) => Promise<void>;
+let turnSettles: TurnSettles | null = null;
+/** Who closes a session's open questions that its closing words show as settled (questions/follow.ts). */
+export function onTurnSettles(handler: TurnSettles): void {
+  turnSettles = handler;
+}
+
 async function raiseAsked(
   session: { id: number; thread_id: number | null; title: string },
   text: string,
@@ -144,8 +157,10 @@ export const handoverService = {
     // A question in its closing words becomes a card, so what it asks is on
     // screen and answered like any other; the card, not the session, is then
     // what waits on the operator.
+    let raised: string | null = null;
     if (read.needs === 'question' && !input.failed) {
       const text = askedInReply(input.reply);
+      raised = text || null;
       if (text) {
         // The check against earlier answers can take seconds; the turn's
         // record does not wait on it.
@@ -159,5 +174,10 @@ export const handoverService = {
       actor,
     );
     await parkedItemService.sessionWentIdle(sessionId, actor);
+    // Its own open questions that what it says now shows as settled are
+    // closed, so none waits on the operator for nothing. A model call: the
+    // turn's record does not wait on it.
+    if (!input.failed && input.reply && turnSettles)
+      void turnSettles(session, input.reply, raised, actor).catch(() => undefined);
   },
 };

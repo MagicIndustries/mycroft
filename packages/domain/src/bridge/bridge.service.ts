@@ -38,6 +38,7 @@ import { approvalService, summarise } from '../approval/approval.service.js';
 import { riskService } from '../risk/risk.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { handoverService } from '../handover/handover.service.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
@@ -167,6 +168,9 @@ const IDLE_CLOSE_AFTER_MS = 5 * 60_000;
 // What else wants to know that a session was put to sleep. The threads code
 // asks to be told, so this file need not know what a finished thread means.
 const sleepHandlers: ((session: Session) => Promise<void>)[] = [];
+// Told when a session's process ends by itself and no fresh session is taking
+// over from it: whatever it left waiting on the operator has nobody to go to.
+const goneHandlers: ((session: Session, actor: Actor) => Promise<void>)[] = [];
 
 /**
  * Put this session to sleep if it has finished and nothing holds it for more
@@ -538,6 +542,11 @@ async function takeOver(fresh: Session, actor: Actor): Promise<void> {
   await claudeCode.stop(old.externalId, await quotaService.folderOf(old)).catch(() => false);
   for (const message of await busMessageService.findWaitingFor(old.id))
     await busMessageService.update(message.id, { toSession_id: fresh.id }, actor);
+  // Its open questions are the fresh session's now, as its handover told it:
+  // an answer goes to it, and "needs you" never points at the ended one
+  // (thread 226, 2026-12-28: four questions stayed up for good this way).
+  for (const q of await operatorQuestionService.findOpenForSessions([old.id]))
+    await operatorQuestionService.update(q.id, { session_id: fresh.id }, actor);
   await agentSessionService.update(
     old.id,
     { state: 'ended', asleep: false, awaitingReply: false },
@@ -808,6 +817,9 @@ export const bridgeService = {
         actor,
       );
       held.get(session.id)?.({});
+      // A fresh session on its way takes its questions over when heard from.
+      if (!(await sessionReplacementService.findPendingFrom(session.id).catch(() => null)))
+        for (const told of goneHandlers) void told(session, actor).catch(() => undefined);
       return {};
     }
 
@@ -1315,6 +1327,11 @@ export const bridgeService = {
 
   onSleep(told: (session: Session) => Promise<void>): void {
     sleepHandlers.push(told);
+  },
+
+  /** Be told when a session ends by itself with no fresh session taking over from it. */
+  onGone(told: (session: Session, actor: Actor) => Promise<void>): void {
+    goneHandlers.push(told);
   },
 
   /** A session's bus tools are connected: let its start-up carry on. */

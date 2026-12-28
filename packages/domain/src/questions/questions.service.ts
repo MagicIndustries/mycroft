@@ -16,7 +16,8 @@ import { noteOwn } from '../orchestrator/own.js';
 import { threadService } from '../thread/thread.service.js';
 import { plansService } from '../threads/plans.service.js';
 import { onTypedAnswer, splitOff, threadsService } from '../threads/threads.service.js';
-import { onReplyQuestion } from '../handover/handover.service.js';
+import { onReplyQuestion, onTurnSettles } from '../handover/handover.service.js';
+import { replySettles, sessionGone } from './follow.js';
 import { settledBy, shareAnswer, tellSettled } from './settled.js';
 import { optionsOf } from './view.js';
 
@@ -285,6 +286,12 @@ onReplyQuestion(async (session, text, actor) => {
   await tellSettled(session, text, found, actor);
   return true;
 });
+
+// A session's closing words close its own questions they show as settled.
+onTurnSettles(replySettles);
+
+// A session that ends with nobody taking over withdraws what it asked.
+bridgeService.onGone(sessionGone);
 
 // A line typed in the thread answers it as typed words do in the card.
 onTypedAnswer(async (id, option, text, actor) => {
