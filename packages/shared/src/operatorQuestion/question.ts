@@ -52,6 +52,9 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
     ref: z.string().min(1),
     thread_id: z.number().int(),
   }),
+  // Delete a thread, everything under it and their history (the operator's
+  // /delete, asked first). Carried out only on a question Mycroft asked.
+  z.object({ do: z.literal('delete_thread'), thread_id: z.number().int() }),
   z.object({
     do: z.literal('settle_delivery'),
     how: z.enum(['send_back', 'deliver', 'look']),

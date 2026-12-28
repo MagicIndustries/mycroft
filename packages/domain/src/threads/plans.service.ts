@@ -32,7 +32,8 @@ import {
 } from './plan.js';
 import type { StepDraft } from './intake.js';
 import { tellThread } from './tell.js';
-import { closeThreadBy, onThreadClosed, splitOff } from './threads.service.js';
+import { endSessions, stoppedSince, treeOf } from './halt.js';
+import { closeThreadBy, onBrief, onThreadClosed, splitOff } from './threads.service.js';
 
 // Runs plans (rules in plan.ts): starts each step as a thread of its own when
 // the steps it depends on are done, hands it their results, and wakes the
@@ -128,6 +129,8 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
   if (plan?.status !== 'running') return null;
   const parent = await threadService.findById(plan.thread_id);
   if (!parent || parent.closedAt) return null;
+  // The operator stopped it, or a thread above it: nothing more starts.
+  if (await stoppedSince(parent)) return null;
   const rows = await planStepService.findForPlan(plan.id);
   const byKey = new Map(rows.map((r) => [r.key, r]));
   // Steps started whose session has not registered yet still take a place:
@@ -316,6 +319,10 @@ export const plansService = {
       if (problem) return answer(false, `Nothing was changed: ${problem}`);
     }
     const said: string[] = [];
+    // Every step is marked cancelled before any of their threads is closed:
+    // closing one frees room, and the plan would start a step still waiting to
+    // be cancelled (thread 233, 2026-12-28: two pieces began mid-cancel).
+    const closing: number[] = [];
     for (const key of input.cancel ?? []) {
       const step = byKey.get(key);
       if (!step) continue;
@@ -324,16 +331,20 @@ export const plansService = {
         continue;
       }
       await planStepService.update(step.id, { state: 'cancelled', finishedAt: new Date() }, actor);
-      if (step.state === 'started' && step.thread_id !== null) {
-        const child = await threadService.findById(step.thread_id);
-        if (child)
-          await closeThreadBy(
-            child,
-            actor,
-            'the plan: its coordinating session cancelled the step',
-          );
-      }
+      if (step.state === 'started' && step.thread_id !== null) closing.push(step.thread_id);
       said.push(`Cancelled "${key}".`);
+    }
+    for (const id of closing) {
+      const child = await threadService.findById(id);
+      if (!child) continue;
+      await closeThreadBy(child, actor, 'the plan: its coordinating session cancelled the step');
+      // Cancelled means stopped: its sessions end now, and those under it.
+      const tree = await treeOf(child);
+      await endSessions(
+        tree.map((t) => t.id),
+        actor,
+        true,
+      );
     }
     for (const r of input.retry ?? []) {
       const step = byKey.get(r.key);
@@ -392,7 +403,8 @@ export const plansService = {
       {
         thread_id: thread.id,
         draftedBy_id: null,
-        status: 'running',
+        // Laid out after the operator stopped the thread: held from the start.
+        status: (await stoppedSince(thread)) ? 'stopped' : 'running',
         note,
         finishedAt: null,
         combined: false,
@@ -571,6 +583,19 @@ agentSessionService.onStoppedWorking((threadId) => {
 
 // Steps held by the limits are tried again when there may be room. A session
 // that stops working still counts under its thread until it ends, so both.
+// A new session of a thread with a plan in hand is told of it, whoever drew
+// it up: one Mycroft laid out from the operator's list has no session behind it.
+onBrief(async (thread) => {
+  const [plan] = await planService.findLatestForThreads([thread.id]);
+  if (!plan || plan.status === 'done') return null;
+  const steps = (await planStepService.findForPlan(plan.id)).map(asStep);
+  const held = plan.status === 'stopped';
+  return [
+    `Mycroft ${held ? 'has a plan for this thread, held because the operator stopped it' : 'is running a plan for this thread'}${plan.draftedBy_id === null ? ", laid out from the operator's list" : ''}. Each step runs in a thread of its own; do not do their work here. Change it with amend_plan (cancel, retry or add steps${held ? '; any change sets it running again, so only do that when the operator says to carry on' : ''}).`,
+    planText(steps),
+  ].join('\n');
+});
+
 agentSessionService.onStoppedWorking(() => void plansService.advanceAll().catch(() => undefined));
 agentSessionService.onEnded(() => void plansService.advanceAll().catch(() => undefined));
 workLimitService.onChanged(() => void plansService.advanceAll().catch(() => undefined));

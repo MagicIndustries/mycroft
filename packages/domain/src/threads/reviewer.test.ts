@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { PacketDetailsSchema } from '@app/shared/resultPacket/resultPacket.schemas.js';
 import { packetText, standingResult } from './packets.js';
-import { adjustmentLines, DIFF_CAP, readReviewAnswer, reviewQuestion } from './reviewer.js';
+import {
+  adjustmentLines,
+  DIFF_CAP,
+  fitDiffs,
+  readReviewAnswer,
+  reviewQuestion,
+} from './reviewer.js';
 
 describe('reading the review', () => {
   it('keeps a well-formed answer', () => {
@@ -58,39 +64,49 @@ describe('reading the review', () => {
     );
   });
 
-  it('says when the diff was cut off', () => {
-    const q = reviewQuestion({
-      thread: 't',
-      repo: 'r',
-      branch: 'b',
-      asks: ['do it'],
-      rules: [],
-      instructions: null,
-      report: null,
-      checks: [],
-      stat: '',
-      diff: 'x'.repeat(DIFF_CAP + 10),
+  const base = {
+    thread: 't',
+    branch: 'b',
+    asks: ['do it'],
+    rules: [],
+    instructions: null,
+    report: null,
+    checks: [],
+    stat: '',
+    notShownDir: '/tmp/r',
+  };
+  const file = (path: string, size: number) =>
+    `diff --git a/${path} b/${path}\n${'+'.repeat(size)}\n`;
+
+  it('never cuts a diff off: files that do not fit are listed, with where to read them', () => {
+    const big = file('src/big.ts', DIFF_CAP);
+    const { prompt, notShown } = reviewQuestion({
+      ...base,
+      repo: 'core',
+      diff: `${file('src/a.ts', 10)}${big}${file('src/b.ts', 10)}`,
     });
-    expect(q).toContain('cut off here: 10 more characters');
-    expect(q).toContain('the repo has no CI checks');
+    expect(prompt).not.toMatch(/cut off/);
+    expect(prompt).toContain('diff --git a/src/a.ts');
+    expect(prompt).toContain('diff --git a/src/b.ts');
+    expect(prompt).not.toContain('diff --git a/src/big.ts');
+    expect(prompt).toContain('- src/big.ts: /tmp/r/core/src/big.ts.diff');
+    expect(notShown).toEqual([{ file: '/tmp/r/core/src/big.ts.diff', text: big }]);
+    expect(prompt).toContain('the repo has no CI checks');
   });
 
-  it('gives the diff of each repo the work spans', () => {
-    const q = reviewQuestion({
-      thread: 't',
+  it('gives the diff of each repo the work spans, within one budget', () => {
+    const { prompt, notShown } = reviewQuestion({
+      ...base,
       repo: 'core',
-      branch: 'b',
-      others: [{ repo: 'app', branch: 'b2', stat: '1 file', diff: '+ app change' }],
-      asks: [],
-      rules: [],
-      instructions: null,
-      report: null,
-      checks: [],
-      stat: '',
-      diff: '+ core change',
+      others: [{ repo: 'app', branch: 'b2', stat: '1 file', diff: file('app.ts', 5) }],
+      diff: file('core.ts', 5),
     });
-    expect(q).toContain('<diff repo="core">');
-    expect(q).toContain('<diff repo="app" branch="b2">\n+ app change');
+    expect(prompt).toContain('<diff repo="core">\ndiff --git a/core.ts');
+    expect(prompt).toContain('<diff repo="app" branch="b2">\ndiff --git a/app.ts');
+    expect(notShown).toEqual([]);
+    expect(
+      fitDiffs([{ repo: 'x', branch: 'b', stat: '', diff: file('a', 20) }], 5)[0]?.notShown,
+    ).toHaveLength(1);
   });
 });
 

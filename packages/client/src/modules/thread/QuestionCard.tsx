@@ -23,6 +23,7 @@ function willDo(option: QuestionOption): string | null {
         ? 'merges them, and deploys nothing'
         : 'does nothing yet';
   if (action.do === 'deploy_to') return `deploys ${action.ref}`;
+  if (action.do === 'delete_thread') return 'deletes the thread, those under it and their history';
   if (action.do === 'settle_delivery')
     return action.how === 'send_back'
       ? 'sends each piece back with your notes'

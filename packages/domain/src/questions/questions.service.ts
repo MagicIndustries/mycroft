@@ -4,6 +4,7 @@ import type {
   QuestionAction,
   QuestionAnswer,
   QuestionAnswered,
+  QuestionOption,
 } from '@app/shared/operatorQuestion/question.js';
 import { alerts } from '#providers';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
@@ -15,7 +16,13 @@ import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.se
 import { noteOwn } from '../orchestrator/own.js';
 import { threadService } from '../thread/thread.service.js';
 import { plansService } from '../threads/plans.service.js';
-import { onTypedAnswer, splitOff, threadsService } from '../threads/threads.service.js';
+import { deleteQuestion, deleteTree, treeOf, unsavedWork } from '../threads/halt.js';
+import {
+  onDeleteAsked,
+  onTypedAnswer,
+  splitOff,
+  threadsService,
+} from '../threads/threads.service.js';
 import { onReplyQuestion, onTurnSettles } from '../handover/handover.service.js';
 import { replySettles, sessionGone } from './follow.js';
 import { settledBy, shareAnswer, tellSettled } from './settled.js';
@@ -99,6 +106,15 @@ async function carryOut(
       actor,
     );
     return `Mycroft started the thread "${child.title}" for it.`;
+  }
+  if (action.do === 'delete_thread') {
+    // Only on Mycroft's own question: a session cannot offer to delete a thread.
+    if (row.session_id !== null) return 'Only Mycroft can offer to delete a thread.';
+    const doomed = await threadService.findById(action.thread_id);
+    if (!doomed) return 'It is already gone.';
+    const removed = await deleteTree(doomed, actor);
+    await threadService.announce(0);
+    return `Deleted "${doomed.title}"${removed > 1 ? ` and the ${removed - 1} thread${removed === 2 ? '' : 's'} under it` : ''}, with their history.`;
   }
   if (action.do === 'release_step')
     return plansService.release(action.plan, action.step, row.answer ?? '', actor);
@@ -301,4 +317,37 @@ onTypedAnswer(async (id, option, text, actor) => {
     actor,
   );
   return done?.ok ? done.message || 'Answered.' : (done?.message ?? 'That question is gone.');
+});
+
+// The operator's /delete: asked once, in the yellow box, with what would be
+// lost, and carried out by Mycroft on a yes (carryOut, delete_thread).
+onDeleteAsked(async (thread, actor) => {
+  for (const q of await operatorQuestionService.findOpenForThread(thread.id))
+    if ((q.options as QuestionOption[]).some((o) => o.action?.do === 'delete_thread'))
+      await operatorQuestionService.update(
+        q.id,
+        { status: 'withdrawn', outcome: 'Asked again.' },
+        actor,
+      );
+  const tree = await treeOf(thread);
+  const unsaved = await unsavedWork(tree.map((t) => t.id));
+  await operatorQuestionService.create(
+    {
+      session_id: null,
+      thread_id: thread.id,
+      question: deleteQuestion(thread.title, tree, unsaved),
+      options: [
+        { label: 'Delete it all', action: { do: 'delete_thread', thread_id: thread.id } },
+        { label: 'Keep it', detail: 'Nothing is deleted.' },
+      ],
+      recommended: null,
+      blocking: false,
+      status: 'open',
+      answer: null,
+      answeredAt: null,
+      outcome: null,
+    },
+    actor,
+  );
+  await threadService.announce(thread.id);
 });

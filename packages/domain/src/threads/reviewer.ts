@@ -27,7 +27,8 @@ export const REVIEWER_INSTRUCTIONS = [
   'Decide one of:',
   '- "passed": the change does what was asked, and nothing in it breaks a rule given to you or plainly breaks the code. Nits and concerns may still be listed.',
   '- "failed": the change does not do what was asked, does more than was asked in a way that matters, breaks a rule given to you, or has a bug you can point to. List each problem as a finding with severity "blocker", saying where and what, so the agent can fix it without asking.',
-  '- "unsure": you cannot tell from what you are given (the diff was cut off, the ask is ambiguous, the change cannot be judged without running it). Say what would settle it.',
+  '- "unsure": you cannot tell from what you are given (the ask is ambiguous, the change cannot be judged without running it). Say what would settle it.',
+  'A large change does not all fit in the question. Then the files left out are listed under <not-shown>, each with a file holding its diff, and you have read-only tools (Read, Grep, Glob): read every one of those diffs, and the worktree around them where you need to, before you decide. Never answer "unsure", or say the diff was cut off, because something was not shown inline: read it.',
   'Severity: "blocker" must be fixed before delivery; "concern" is worth the operator’s attention but need not stop it; "nit" is minor. A "passed" review has no blockers.',
   'Judge against what was asked and the rules, not your own taste. Do not ask for tests, docs or refactors that were not asked for unless a rule given to you requires them.',
   'Adjustments: where the agent knowingly did something other than, less than or more than what was asked, and the change is sensible, list it under "adjustments" with what was changed and why (the agent’s reason, or your reading of it), written for the operator to confirm. It is not a finding. A deviation that was hidden, or whose reason does not hold, is a blocker finding instead.',
@@ -75,14 +76,20 @@ const esc = (value: string) => value.replace(/"/g, "'");
 const cut = (value: string, cap: number) =>
   value.length <= cap
     ? value
-    : `${value.slice(0, cap)}\n[… cut off here: ${value.length - cap} more characters not shown]`;
+    : `${value.slice(0, cap)}\n[… the rest, ${value.length - cap} more characters, is left out]`;
 
-export interface ReviewInput {
-  thread: string;
+/** One repo's part of the work: its branch, the range it is diffed over, and the diff. */
+export interface RepoDiff {
   repo: string;
   branch: string;
+  stat: string;
+  diff: string;
+}
+
+export interface ReviewInput extends RepoDiff {
+  thread: string;
   /** The same thread's branches in its other repos, each with its stat and diff. */
-  others?: { repo: string; branch: string; stat: string; diff: string }[];
+  others?: RepoDiff[];
   /** What the operator (or the plan step) asked for, oldest first. */
   asks: string[];
   /** Rules, preferences and decisions on record that apply to this work. */
@@ -92,21 +99,57 @@ export interface ReviewInput {
   /** The agent's report, when it made one. */
   report: string | null;
   checks: { name: string; state: string }[];
-  stat: string;
-  diff: string;
+  /** Where the diffs of files left out of the question are written for the reviewer to read. */
+  notShownDir: string;
 }
 
-function othersWithin(others: NonNullable<ReviewInput['others']>, budget: number) {
-  let left = Math.max(budget, 0);
-  return others.map((o) => {
-    const diff = cut(o.diff, left);
-    left = Math.max(left - o.diff.length, 0);
-    return { ...o, diff };
+/** A diff split at each file, in the order git gave them. */
+export function filesOf(diff: string): { path: string; text: string }[] {
+  return diff
+    .split(/^(?=diff --git )/m)
+    .filter((part) => part.trim() !== '')
+    .map((text) => ({ path: /^diff --git a\/(.+?) b\//.exec(text)?.[1] ?? 'unnamed', text }));
+}
+
+/** Where the diff of a file left out of the question is written. */
+export const notShownPath = (dir: string, repo: string, path: string) =>
+  `${dir}/${repo}/${path}.diff`;
+
+/**
+ * Which files of each repo's diff go in the question, whole, within the cap;
+ * the rest are left out and read by the reviewer from files (thread 250,
+ * 2026-12-28: three repos' change cut off part way, and the review said
+ * "most of the core diff and all of the app and legacy-server diffs were cut
+ * off"). Whole files only, in git's order, so nothing is shown half.
+ */
+export function fitDiffs(repos: RepoDiff[], cap = DIFF_CAP) {
+  let left = cap;
+  return repos.map((r) => {
+    const shown: string[] = [];
+    const notShown: { path: string; text: string }[] = [];
+    for (const f of filesOf(r.diff)) {
+      if (f.text.length <= left) {
+        shown.push(f.text);
+        left -= f.text.length;
+      } else notShown.push(f);
+    }
+    return { ...r, shown: shown.join(''), notShown };
   });
 }
 
-export function reviewQuestion(input: ReviewInput): string {
-  return [
+export function reviewQuestion(input: ReviewInput): {
+  prompt: string;
+  /** The diffs to write to `notShownDir` before the reviewer is asked. */
+  notShown: { file: string; text: string }[];
+} {
+  const repos = fitDiffs([input, ...(input.others ?? [])]);
+  const notShown = repos.flatMap((r) =>
+    r.notShown.map((f) => ({
+      file: notShownPath(input.notShownDir, r.repo, f.path),
+      text: f.text,
+    })),
+  );
+  const prompt = [
     `<work thread="${esc(input.thread)}" repo="${esc(input.repo)}" branch="${esc(input.branch)}">`,
     ...input.asks.map((a, i) => `<ask n="${i + 1}">\n${a}\n</ask>`),
     '</work>',
@@ -120,16 +163,21 @@ export function reviewQuestion(input: ReviewInput): string {
     input.checks.length > 0
       ? `<checks>\n${input.checks.map((c) => `- ${c.name}: ${c.state}`).join('\n')}\n</checks>`
       : '<checks>the repo has no CI checks</checks>',
-    `<diff-stat repo="${esc(input.repo)}">\n${input.stat}\n</diff-stat>`,
-    `<diff repo="${esc(input.repo)}">\n${cut(input.diff, DIFF_CAP)}\n</diff>`,
-    // The other repos get what is left of the cap, in turn.
-    ...othersWithin(input.others ?? [], DIFF_CAP - Math.min(input.diff.length, DIFF_CAP)).flatMap(
-      (o) => [
-        `<diff-stat repo="${esc(o.repo)}" branch="${esc(o.branch)}">\n${o.stat}\n</diff-stat>`,
-        `<diff repo="${esc(o.repo)}" branch="${esc(o.branch)}">\n${o.diff}\n</diff>`,
-      ],
-    ),
+    ...repos.flatMap((r, i) => {
+      const at =
+        i === 0 ? `repo="${esc(r.repo)}"` : `repo="${esc(r.repo)}" branch="${esc(r.branch)}"`;
+      return [
+        `<diff-stat ${at}>\n${r.stat}\n</diff-stat>`,
+        `<diff ${at}>\n${r.shown}\n</diff>`,
+        ...(r.notShown.length > 0
+          ? [
+              `<not-shown ${at}>\nThese files changed but did not fit above. Read each one's diff from its file:\n${r.notShown.map((f) => `- ${f.path}: ${notShownPath(input.notShownDir, r.repo, f.path)}`).join('\n')}\n</not-shown>`,
+            ]
+          : []),
+      ];
+    }),
   ].join('\n');
+  return { prompt, notShown };
 }
 
 const SEVERITIES = ['blocker', 'concern', 'nit'] as const;

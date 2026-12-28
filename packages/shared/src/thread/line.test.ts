@@ -79,4 +79,22 @@ describe('a line typed at the prompt', () => {
     });
     expect(parseLine('@191 /interrupt')).toEqual({ do: 'interrupt', to: '191', text: null });
   });
+
+  it('stops, on the command or on a line that only says stop', () => {
+    expect(parseLine('/stop')).toEqual({ do: 'stop', to: null });
+    expect(parseLine('stop, i need to edit that prompt')).toEqual({ do: 'stop', to: null });
+    expect(parseLine('Stop!')).toEqual({ do: 'stop', to: null });
+    expect(parseLine('wait')).toEqual({ do: 'stop', to: null });
+    expect(parseLine('hold on - wrong repo')).toEqual({ do: 'stop', to: null });
+    expect(parseLine('@233 stop')).toEqual({ do: 'stop', to: '233' });
+    // An instruction that begins with the word is a prompt for the session.
+    expect(parseLine('stop using redux')).toMatchObject({ do: 'prompt' });
+    expect(parseLine('waiting lists need paging')).toMatchObject({ do: 'prompt' });
+  });
+
+  it('clears and deletes', () => {
+    expect(parseLine('/clear')).toEqual({ do: 'clear', to: null });
+    expect(parseLine('/delete')).toEqual({ do: 'delete', to: null, sure: false });
+    expect(parseLine('@233 /delete yes')).toEqual({ do: 'delete', to: '233', sure: true });
+  });
 });

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type { DeliveryCheckRun } from '@app/shared/delivery/delivery.constants.js';
@@ -302,7 +303,7 @@ async function review(
   // The thread's work in its other repos, so a change that spans two repos is
   // judged whole (threads 201 and 202, 2026-12-27: the reviewer saw only the
   // core half and asked the operator for the app's).
-  const others: { repo: string; branch: string; stat: string; diff: string }[] = [];
+  const others: { repo: string; branch: string; tree: string; stat: string; diff: string }[] = [];
   for (const w of await threadWorktreeService.findForThread(thread.id)) {
     if (w.tree === d.tree || w.landedAt !== null || !existsSync(w.tree)) continue;
     const found = await baseOf(w.tree);
@@ -313,11 +314,15 @@ async function review(
     others.push({
       repo: w.name,
       branch: w.branch,
+      tree: w.tree,
       stat,
       diff: (await git(w.tree, 'diff', otherRange, '--', '.', ...UNREVIEWED)) ?? '',
     });
   }
-  const prompt = reviewQuestion({
+  // Diffs of files too many to put in the question are written here for the
+  // reviewer to read, with the worktrees, which it may read too.
+  const notShownDir = join(tmpdir(), 'mycroft-review', `delivery-${d.id}-${Date.now()}`);
+  const { prompt, notShown } = reviewQuestion({
     thread: thread.title,
     repo: d.repo,
     branch: d.branch,
@@ -329,7 +334,13 @@ async function review(
     checks,
     stat: (await git(d.tree, 'diff', '--stat', range)) ?? '',
     diff: (await git(d.tree, 'diff', range, '--', '.', ...UNREVIEWED)) ?? '',
+    notShownDir,
   });
+  for (const f of notShown) {
+    await mkdir(dirname(f.file), { recursive: true });
+    await writeFile(f.file, f.text);
+  }
+  const trees = [d.tree, ...others.map((o) => o.tree)];
   const asked = await forThread(thread.id, () =>
     askClaude({
       job: 'review',
@@ -338,8 +349,9 @@ async function review(
       prompt,
       schema: REVIEWER_SCHEMA,
       timeoutMs: REVIEW_TIMEOUT_MS,
+      ...(notShown.length > 0 ? { read: [notShownDir, ...trees] } : {}),
     }),
-  );
+  ).finally(() => rm(notShownDir, { recursive: true, force: true }).catch(() => undefined));
   return asked.ok
     ? readReviewAnswer(asked.answer)
     : {

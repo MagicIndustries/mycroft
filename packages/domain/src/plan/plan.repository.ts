@@ -19,6 +19,10 @@ export const planRepository = {
       .limit(1);
     return row;
   },
+  /** Every plan a thread has had, newest first. */
+  findForThread(threadId: number): Promise<PlanRow[]> {
+    return db.select().from(plan).where(eq(plan.thread_id, threadId)).orderBy(desc(plan.id));
+  },
   /** Every plan still running. */
   findRunning(): Promise<PlanRow[]> {
     return db.select().from(plan).where(eq(plan.status, 'running'));

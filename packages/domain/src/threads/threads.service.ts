@@ -50,6 +50,7 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService, JOB_EVENTS } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
+import { deleteTree, endSessions, overtaken, resume, stoppedText, stopTree } from './halt.js';
 import { machineService } from '../machine/machine.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { readCommand } from './commands.js';
@@ -611,6 +612,11 @@ async function launch(
       actor,
     );
   try {
+    // Typed before the operator stopped this thread or one above it: dropped.
+    if (await overtaken(thread, entry.createdAt)) {
+      await settle('Dropped: you stopped the thread before it went on.', true);
+      return;
+    }
     const sessions = await agentSessionService.findForThreads([thread.id]);
     const live = [...sessions].reverse().find((s) => s.state !== 'ended' || s.asleep);
     // News of merges its session slept through goes with the prompt.
@@ -694,9 +700,23 @@ async function launch(
     // A thread whose earlier session has ended carries on in a new one, which
     // knows nothing of the old: it is told what the thread is and what was asked.
     const entries = await threadEntryService.findForThreads([thread.id]);
+    // Nothing from before the operator's last /clear is carried over.
+    const commandOf = (e: ThreadEntryRow) => parseLine(e.body).do;
+    const cleared = entries.findLast((e) => e.kind === 'prompt' && commandOf(e) === 'clear');
     const earlier = entries.filter(
-      (e) => e.kind === 'prompt' && e.id !== entry.id && e.doneAt !== null,
+      (e) =>
+        e.kind === 'prompt' &&
+        e.id !== entry.id &&
+        e.doneAt !== null &&
+        commandOf(e) !== 'clear' &&
+        commandOf(e) !== 'stop' &&
+        (!cleared || e.id > cleared.id),
     );
+    const briefs: string[] = [];
+    for (const brief of briefHandlers) {
+      const said = await brief(thread).catch(() => null);
+      if (said) briefs.push(said);
+    }
     // The thread works in a folder of its own. A project is optional: it only
     // says which repo to bring in to begin with.
     const [folder] =
@@ -760,6 +780,7 @@ async function launch(
           ]),
       entry.body,
       ...news,
+      ...(briefs.length > 0 ? ['', ...briefs] : []),
     ].join('\n');
     if (folder)
       await mergeRelayService
@@ -1124,6 +1145,23 @@ async function resultOf(threadId: number): Promise<string | null> {
  * operator is told when it did, null when the thread should start as usual.
  */
 type FirstLineHandler = (thread: ThreadRow, text: string, actor: Actor) => Promise<string | null>;
+
+/**
+ * Something a new session of a thread is told about it when it starts: the
+ * plan Mycroft is running for it (plans.service; thread 233, 2026-12-28: the
+ * thread's session said no plan had been proposed while nine steps of one ran).
+ */
+type BriefHandler = (thread: ThreadRow) => Promise<string | null>;
+const briefHandlers: BriefHandler[] = [];
+export function onBrief(handler: BriefHandler): void {
+  briefHandlers.push(handler);
+}
+
+/** Puts "delete this thread?" to the operator in the yellow box (questions.service). */
+let deleteAsker: ((thread: ThreadRow, actor: Actor) => Promise<void>) | null = null;
+export function onDeleteAsked(ask: (thread: ThreadRow, actor: Actor) => Promise<void>): void {
+  deleteAsker = ask;
+}
 const firstLineHandlers: FirstLineHandler[] = [];
 export function onFirstLine(handler: FirstLineHandler): void {
   firstLineHandlers.push(handler);
@@ -2273,6 +2311,50 @@ export const threadsService = {
         ? said('focus', target.id, `On "${target.title}".`)
         : said('error', null, 'Name a thread to focus on.');
 
+    // The operator's ways out, handled here at once, never queued behind the
+    // thread's other work and never handed to its session (thread 233,
+    // 2026-12-28): /stop, /clear and /delete.
+    if (line.do === 'stop' || line.do === 'clear' || line.do === 'delete') {
+      if (!target)
+        return said('error', null, `/${line.do} needs a thread: focus one, or use @name.`);
+      if (line.do === 'stop') {
+        const out = stoppedText(target.title, await stopTree(target, actor));
+        await addEntry(target.id, 'prompt', input.text.trim(), viaGeneral, actor).then((e) =>
+          threadEntryService.update(e.id, { outcome: out, doneAt: new Date() }, actor),
+        );
+        await touch(target.id, actor);
+        return said('changed', target.id, out);
+      }
+      if (line.do === 'clear') {
+        const ended = await endSessions([target.id], actor, false);
+        const out = `Cleared "${target.title}": ${ended > 0 ? 'its session has ended, and ' : ''}your next line starts a new session that carries nothing over from before.`;
+        const e = await addEntry(target.id, 'prompt', '/clear', viaGeneral, actor);
+        await threadEntryService.update(e.id, { outcome: out, doneAt: new Date() }, actor);
+        await touch(target.id, actor);
+        return said('changed', target.id, out);
+      }
+      if (target.owner !== 'operator')
+        return said('error', target.id, 'Only your own threads can be deleted.');
+      if ('sure' in line && line.sure) {
+        const removed = await deleteTree(target, actor);
+        await threadService.announce(0);
+        return said(
+          'changed',
+          null,
+          `Deleted "${target.title}"${removed > 1 ? ` and the ${removed - 1} thread${removed === 2 ? '' : 's'} under it` : ''}, with their history.`,
+        );
+      }
+      // Asked first, in the yellow box, with what would be lost.
+      if (!deleteAsker)
+        return said('error', target.id, `Say /delete yes to delete "${target.title}".`);
+      await deleteAsker(target, actor);
+      return said(
+        'changed',
+        target.id,
+        `Deleting "${target.title}" needs your yes: it is asked in the yellow box below.`,
+      );
+    }
+
     if (line.do === 'prompt') {
       // /new, or a slash command meant for a session, starts a thread at once.
       // Anything else typed with no thread in focus is said to Mycroft.
@@ -2293,6 +2375,8 @@ export const threadsService = {
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
+      // Typed after a stop: this thread may run again (threads under it stay stopped).
+      resume(target.id);
       // Being handled from here: until it is handed on or answered it is not
       // "not handed to a session" (the operator, 2026-12-28: needs you and
       // "use /go" showed while Mycroft was still reading his line).
@@ -2633,13 +2717,12 @@ export const threadsService = {
           `"${target.title}" still waits on ${waitsOn.map((c) => `"${c.title}"`).join(', ')}. Say /done anyway to close it regardless.`,
         );
       await closeThread(target, actor, 'the operator');
-      const working = (await agentSessionService.findForThreads([target.id])).filter(
-        (s) => s.state === 'working' || s.state === 'held',
-      ).length;
+      // Closed means stopped: its sessions end now, not when their turn ends.
+      const ended = await endSessions([target.id], actor, true);
       return said(
         'changed',
         target.id,
-        `Closed "${target.title}".${working > 0 ? ` ${working === 1 ? 'Its session is' : `${working} of its sessions are`} still working, and will be put to sleep when the turn ends.` : ''}`,
+        `Closed "${target.title}".${ended > 0 ? ` Ended ${ended === 1 ? 'its session' : `its ${ended} sessions`}.` : ''}`,
       );
     }
 

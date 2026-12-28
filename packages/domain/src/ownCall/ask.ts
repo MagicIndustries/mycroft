@@ -76,6 +76,11 @@ export function run(
   });
 }
 
+// The tools a call given folders to read has: reading only, nothing that runs
+// a command or writes (tried 2026-12-29: with these allowed and Bash not, a
+// command the model tried was refused and nothing was written).
+const READ_TOOLS = ['Read', 'Grep', 'Glob'];
+
 // Room for the largest answers asked for so far (rules read out of a long file).
 const MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -89,6 +94,12 @@ export interface Ask {
   /** The JSON schema the answer must fit. */
   schema: object;
   timeoutMs: number;
+  /**
+   * Folders the model may read, with Read, Grep and Glob only, for a question
+   * too large to put in the prompt (the done gate's reviewer). Without it the
+   * call has no tools at all.
+   */
+  read?: string[];
 }
 
 export type Asked =
@@ -136,8 +147,16 @@ export async function askClaude(ask: Ask): Promise<Asked> {
         ask.prompt,
         '--model',
         ask.model,
-        '--tools',
-        '',
+        ...(ask.read && ask.read.length > 0
+          ? [
+              '--tools',
+              READ_TOOLS.join(','),
+              '--allowedTools',
+              ...READ_TOOLS,
+              '--add-dir',
+              ...ask.read,
+            ]
+          : ['--tools', '']),
         '--strict-mcp-config',
         '--no-session-persistence',
         '--setting-sources',
