@@ -45,51 +45,82 @@ export interface StandingFacts {
   latest: { text: string; at: string } | null;
 }
 
-const STATE_WORDS: Record<string, string> = {
+// How each state is shown, and which group it falls in. The operator,
+// 2026-12-28: the account was a dump where done and not done were hard to tell
+// apart, so it is a table, grouped, with what still needs doing at the top.
+type Group = 'attention' | 'working' | 'todo' | 'done' | 'dropped';
+const GROUPS: Group[] = ['attention', 'working', 'todo', 'done', 'dropped'];
+const GROUP_WORDS: Record<Group, string> = {
+  attention: 'need you',
+  working: 'working',
+  todo: 'to do',
   done: 'done',
-  started: 'working',
-  running: 'working',
-  waiting: 'waiting to start',
-  unstarted: 'waiting to start',
-  held: 'held for you',
-  set_aside: 'set aside for you',
-  failed: 'failed',
-  cancelled: 'left out',
-  needs_you: 'waiting on you',
-  idle: 'stopped, still open',
+  dropped: 'left out',
 };
+const STATES: Record<string, { group: Group; label: string }> = {
+  needs_you: { group: 'attention', label: '⚠ waiting on you' },
+  held: { group: 'attention', label: '⚠ held for you' },
+  set_aside: { group: 'attention', label: '⚠ set aside for you' },
+  failed: { group: 'attention', label: '✗ failed' },
+  stuck: { group: 'attention', label: '⚠ stuck' },
+  started: { group: 'working', label: '● working' },
+  running: { group: 'working', label: '● working' },
+  waiting: { group: 'todo', label: '◷ waiting to start' },
+  unstarted: { group: 'todo', label: '○ not started' },
+  idle: { group: 'todo', label: '○ stopped, still open' },
+  stale: { group: 'todo', label: '○ gone quiet' },
+  done: { group: 'done', label: '✓ done' },
+  cancelled: { group: 'dropped', label: '– left out' },
+};
+const stateOf = (state: string) => STATES[state] ?? { group: 'todo' as const, label: state };
 
 const line1 = (text: string, max = 200) => {
   const first = (text.split('\n').find((l) => l.trim()) ?? '').trim();
   return first.length > max ? `${first.slice(0, max - 1)}…` : first;
 };
+// DISPLAY CHOICE, not measured: how much of a piece's result fits a table cell
+// and still reads at a glance. The whole result is in the piece's own thread.
+const CELL = 140;
+/** The first line of a text, made safe for one markdown table cell. */
+const cell = (text: string, max = CELL) => line1(text, max).replace(/\|/g, '\\|');
 
 export function standingText(f: StandingFacts): string {
   const out = [`**Where "${f.title}" stands**`, '', `Now: ${f.now}`];
-  if (f.pieces.length > 0) {
-    const count = (s: string) => f.pieces.filter((p) => STATE_WORDS[p.state] === s).length;
-    const parts = [
-      'done',
-      'working',
-      'waiting to start',
-      'waiting on you',
-      'held for you',
-      'set aside for you',
-    ]
-      .map((s) => (count(s) > 0 ? `${count(s)} ${s}` : null))
-      .filter(Boolean);
-    out.push('', `Pieces: ${f.pieces.length}${parts.length ? ` (${parts.join(', ')})` : ''}`);
-    f.pieces.forEach((p, i) => {
+  const rows: { group: Group; status: string; item: string; detail: string }[] = [
+    ...f.questions.map((q) => ({
+      group: 'attention' as const,
+      status: '⚠ question for you',
+      item: cell(`${q.where ? `(in "${q.where}") ` : ''}${q.question}`, 200),
+      detail: '',
+    })),
+    ...f.pieces.map((p) => {
+      const { group, label } = stateOf(p.state);
       const detail = p.result ?? p.reason;
-      out.push(
-        `${i + 1}. ${p.title}: ${STATE_WORDS[p.state] ?? p.state}${detail ? `. ${line1(detail)}` : ''}`,
-      );
-    });
-  }
-  if (f.questions.length > 0) {
-    out.push('', `Waiting on you (${f.questions.length}):`);
-    for (const [i, q] of f.questions.entries())
-      out.push(`${i + 1}. ${q.where ? `(in "${q.where}") ` : ''}${line1(q.question, 160)}`);
+      return { group, status: label, item: cell(p.title, 100), detail: detail ? cell(detail) : '' };
+    }),
+  ];
+  if (rows.length > 0) {
+    const counts = GROUPS.map((g) => [g, rows.filter((r) => r.group === g).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([g, n]) => `${n} ${n === 1 && g === 'attention' ? 'needs you' : GROUP_WORDS[g]}`);
+    out.push(
+      '',
+      `**${counts.join(' · ')}**`,
+      '',
+      '| Status | Item | Detail |',
+      '| --- | --- | --- |',
+      // Still to do first: what needs him, then what is under way, then what waits; done last.
+      ...GROUPS.flatMap((g) =>
+        rows
+          .filter((r) => r.group === g)
+          // What needs him is in bold, so it stands out from the rest of the table.
+          .map((r) =>
+            g === 'attention'
+              ? `| **${r.status}** | **${r.item}** | ${r.detail} |`
+              : `| ${r.status} | ${r.item} | ${r.detail} |`,
+          ),
+      ),
+    );
   }
   if (f.delivered.length > 0) out.push('', 'Pull requests:', ...f.delivered.map((d) => `- ${d}`));
   if (f.latest)

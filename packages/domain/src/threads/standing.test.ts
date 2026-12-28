@@ -41,11 +41,44 @@ describe('where things stand', () => {
       latest: { text: 'Drafted the runbook outline.', at: '22:03' },
     });
     expect(text).toContain('Now: Nothing is running.');
-    expect(text).toContain('Pieces: 3 (1 done, 1 working, 1 set aside for you)');
-    expect(text).toContain('1. Audit tooling: done. Found three deploy paths.');
+    expect(text).toContain('**2 need you · 1 working · 1 done**');
+    expect(text).toContain('| Status | Item | Detail |');
     expect(text).not.toContain('more');
-    expect(text).toContain('2. Design process: set aside for you. Needs your choices.');
-    expect(text).toContain('1. (in "Data plan") Accept the plan?');
+    const rows = text
+      .split('\n')
+      .filter((l) => l.startsWith('| ') && !l.startsWith('| Status') && !l.startsWith('| ---'));
+    // Still to do at the top, done at the foot.
+    expect(rows).toEqual([
+      '| **⚠ question for you** | **(in "Data plan") Accept the plan?** |  |',
+      '| **⚠ set aside for you** | **Design process** | Needs your choices. |',
+      '| ● working | Bring together |  |',
+      '| ✓ done | Audit tooling | Found three deploy paths. |',
+    ]);
     expect(text).toContain('Latest from its session (22:03): Drafted the runbook outline.');
+  });
+
+  it('keeps a cell to its first line, with its pipes escaped', () => {
+    const text = standingText({
+      title: 'T',
+      now: 'x',
+      pieces: [{ title: 'a | b', state: 'cancelled', result: null, reason: 'one\ntwo' }],
+      questions: [],
+      delivered: [],
+      latest: null,
+    });
+    expect(text).toContain('| – left out | a \\| b | one |');
+    expect(text).toContain('**1 left out**');
+  });
+
+  it('has no table when there is nothing to list', () => {
+    const text = standingText({
+      title: 'T',
+      now: 'nothing is running in it right now.',
+      pieces: [],
+      questions: [],
+      delivered: [],
+      latest: null,
+    });
+    expect(text).not.toContain('| Status');
   });
 });
