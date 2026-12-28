@@ -2873,16 +2873,24 @@ export function ThreadConsole() {
     if (target === wait.from && text === '') select([made.thread_id]);
   }, [opened, target, text, select]);
 
+  // The box is cleared the moment a line is sent, so the operator sees at once
+  // that it went in (2026-12-28: the text sat there while Mycroft read it); a
+  // line Mycroft could not take is put back to be put right.
+  const restore = (line: string) => {
+    setText((now) => (now === '' ? line : now));
+    writeDraft(target, line);
+  };
   const say = threadApi.say.useMutation({
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       const answer = result.body as ThreadSaid;
+      const sentText = variables.body.text;
       setStatus(answer);
       void queryClient.invalidateQueries({ queryKey: [...KEY] });
-      // A line Mycroft could not act on stays in the box to be put right.
-      if (answer.did === 'error') return;
-      writeDraft(target, '');
-      setText('');
-      setBack(0);
+      // A line Mycroft could not act on goes back in the box to be put right.
+      if (answer.did === 'error') {
+        restore(sentText);
+        return;
+      }
       // A reply from the needs-you list takes the operator into its thread.
       if (needsView && target !== null) select([target]);
       if (answer.did === 'focus' && answer.thread_id !== null) select([answer.thread_id]);
@@ -2895,7 +2903,7 @@ export function ThreadConsole() {
         answer.thread_id !== null &&
         target !== null &&
         answer.thread_id !== target &&
-        !text.trimStart().startsWith('@')
+        !sentText.trimStart().startsWith('@')
       )
         select([answer.thread_id]);
       // A line that started a thread takes the operator into it.
@@ -2906,12 +2914,14 @@ export function ThreadConsole() {
       if (answer.did === 'heard' && answer.entry_id !== undefined)
         following.current = { entry: answer.entry_id, from: target };
     },
-    onError: () =>
+    onError: (_error, variables) => {
+      restore(variables.body.text);
       setStatus({
         did: 'error',
         thread_id: target,
-        message: 'Mycroft did not answer. The line is still in the box.',
-      }),
+        message: 'Mycroft did not answer. The line is back in the box.',
+      });
+    },
   });
   // While a prompt is typed for a thread, Mycroft looks at it now and then to
   // see whether it is turning into different work. It is looked at when typing
@@ -2964,13 +2974,18 @@ export function ThreadConsole() {
     },
   });
   const submit = () => {
-    if (text.trim() === '' || say.isPending || fromNotice.isPending) return;
+    if (text.trim() === '' || fromNotice.isPending) return;
     if (picked?.kind === 'notice' && picked.notice_id !== null) {
       fromNotice.mutate({ body: { id: picked.notice_id, do: 'start', text: text.trim() } });
       return;
     }
     setTyped(noteTyped(target, text));
-    say.mutate({ body: { text, thread_id: target } });
+    const line = text;
+    writeDraft(target, '');
+    setText('');
+    setBack(0);
+    setStatus({ did: 'sent', thread_id: target, message: 'Sent. Mycroft has your line.' });
+    say.mutate({ body: { text: line, thread_id: target } });
   };
 
   const onKeys = (event: React.KeyboardEvent) => {

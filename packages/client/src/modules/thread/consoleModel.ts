@@ -130,8 +130,8 @@ export function runsAt(thread: ThreadCard): string {
  *
  * The rest are grouped by `by`: how pressing each tree is (the default), what
  * it is filed under, or where it runs. Grouped another way than by state, the
- * groups are in the order of the most pressing thread in each, and so are the
- * trees inside a group; a tree goes where its top thread does.
+ * list holds still: headings in name order (pinned ones first, in pin order),
+ * trees newest first, and only the threads under a thread reorder.
  */
 export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state'): ListedThread[] {
   const shown = orderThreads(threads);
@@ -146,10 +146,21 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
     seen.add(t.id);
     return Math.min(THREAD_STATE.indexOf(t.state), ...children(t.id).map((c) => rank(c, seen)));
   };
+  // By state, a tree goes where its most pressing thread does. Grouped any
+  // other way, the list holds still: the operator places threads and projects
+  // himself by dragging (pinning), and nothing moves them because one got busy
+  // or went quiet (the operator, 2026-12-28). Newest first, so a new thread
+  // shows at the top of its heading. Only the threads under a thread reorder,
+  // the active ones first (see `children`).
   const roots = shown
     .filter((t) => parentOf(t) === null)
     .map((t, order) => ({ t, order, rank: rank(t, new Set()) }))
-    .sort((a, b) => a.rank - b.rank || a.order - b.order);
+    .sort((a, b) =>
+      by === 'state'
+        ? a.rank - b.rank || a.order - b.order
+        : (a.t.pinOrder ?? Number.POSITIVE_INFINITY) - (b.t.pinOrder ?? Number.POSITIVE_INFINITY) ||
+          b.t.id - a.t.id,
+    );
   const out: ListedThread[] = [];
   const walk = (
     t: ThreadCard,
@@ -185,9 +196,8 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
   // no project of the operator's.
   const nameOf = (t: ThreadCard) =>
     by === 'project' ? (t.owner === 'mycroft' ? SYSTEM : filedUnder(t)) : runsAt(t);
-  // Roots are already in order of how pressing they are, so the first root of
-  // each group sets where the group comes. By project, the threads with no
-  // project come after every project, and System after those.
+  // By project, the threads with no project come after every project, and
+  // System after those.
   const groups = new Map<string, typeof rest>();
   for (const root of rest)
     groups.set(nameOf(root.t), [...(groups.get(nameOf(root.t)) ?? []), root]);
@@ -201,9 +211,15 @@ export function listThreads(threads: ThreadCard[], by: ThreadGrouping = 'state')
       ? [...groups].sort(
           ([x, xs], [y, ys]) =>
             (Number.isFinite(pin(xs)) ? 0 : 1) - (Number.isFinite(pin(ys)) ? 0 : 1) ||
-            (Number.isFinite(pin(xs)) ? pin(xs) - pin(ys) : after(x) - after(y)),
+            (Number.isFinite(pin(xs))
+              ? pin(xs) - pin(ys)
+              : after(x) - after(y) || x.localeCompare(y, 'en', { sensitivity: 'base' })),
         )
-      : [...groups];
+      : [...groups].sort(
+          ([x], [y]) =>
+            Number(x === NOT_STARTED) - Number(y === NOT_STARTED) ||
+            x.localeCompare(y, 'en', { sensitivity: 'base' }),
+        );
   // By project, what a heading sits under (Web Clipper under mycroft), and
   // headings under the same thing kept together, where the first of them comes.
   const withinOf = (members: typeof rest) =>
@@ -642,10 +658,27 @@ export function conditionOf(
           typing: 'It picks up by itself when the job ends; type here meanwhile.',
         };
       return {
-        now: `${thread.stoppedAt ? `Stopped at ${clockAt(thread.stoppedAt)}` : 'Stopped'}, and still open: nothing is running.${mail}`,
-        typing: 'Nothing is running: typing here starts it again.',
+        now: `${finishedTurn(thread)}${lastLine(thread) ? ` It last said: ${lastLine(thread)}` : ''} Still open; nothing is running.${mail}`,
+        typing: 'Nothing is running: typing here carries it on.',
       };
   }
+}
+
+/** "Finished its turn at 10:07." for a thread whose session is not at work. */
+function finishedTurn(thread: Pick<ThreadCard, 'stoppedAt'>): string {
+  return thread.stoppedAt
+    ? `Finished its turn at ${clockAt(thread.stoppedAt)}.`
+    : 'Its session is not at work.';
+}
+
+/** The line its latest session last gave on where the work stands, when it gave one. */
+function lastLine(thread: Pick<ThreadCard, 'workers'>): string | null {
+  const line = [...thread.workers]
+    .reverse()
+    .find((w) => w.line)
+    ?.line?.trim();
+  if (!line) return null;
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
 /** The threads under this one, at any depth, nearest first. */
@@ -723,7 +756,7 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
     ),
     ...count(
       'stopped',
-      'stopped, still open',
+      'idle, still open',
       under.filter((t) => t.state === 'idle' || t.state === 'stale' || t.state === 'unstarted'),
     ),
     ...count(
@@ -827,10 +860,12 @@ export function statusOf(thread: StatusThread, threads: StatusThread[]): ThreadS
           'Waiting on a job it started',
           `${thread.waitingOn.said ? `${thread.waitingOn.said} ` : ''}(${thread.waitingOn.job}) It picks up by itself when the job ends; you can type here meanwhile.`,
         );
+      // What happened, not a bare "stopped" (the operator, 2026-12-28: threads
+      // "stopped" with no reason): it finished its turn, and what it last said.
       return said(
         'stopped',
-        thread.stoppedAt ? `Stopped at ${clockAt(thread.stoppedAt)}` : 'Stopped',
-        'Nothing is running and nothing is waiting. It is still open: typing here starts it again.',
+        finishedTurn(thread).replace(/\.$/, ''),
+        `${lastLine(thread) ? `It last said: ${lastLine(thread)} ` : ''}Nothing is running and nothing waits on you. It is still open: typing here carries it on.`,
       );
   }
 }

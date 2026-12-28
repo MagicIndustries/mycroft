@@ -153,6 +153,8 @@ const held = new Map<number, string[]>();
 // Held here because the hand-over runs in this process: one that was under way
 // when the server stopped is gone, and its entry then shows as not handed over.
 const launching = new Set<number>();
+// Lines Mycroft is still reading (routing, the front desk) before any launch.
+const handling = new Set<number>();
 
 /**
  * A risk check that let an action through without the operator: an allowed
@@ -328,8 +330,9 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     const needs = board.needs.filter((n) => sessionIds.has(n.session_id));
     const typed = entries.filter((e) => e.thread_id === row.id);
     const waiting = typed.filter((e) => e.kind === 'prompt' && e.doneAt === null);
-    const starting = waiting.some((e) => launching.has(e.id));
-    const stuck = waiting.find((e) => !launching.has(e.id));
+    const inHand = (id: number) => launching.has(id) || handling.has(id);
+    const starting = waiting.some((e) => inHand(e.id));
+    const stuck = waiting.find((e) => !inHand(e.id));
     // Held on a prompt that could not be handed on, or on something Mycroft
     // itself wants looked at here.
     // Only the thread that asked is held by its question. The thread it serves
@@ -2290,92 +2293,103 @@ export const threadsService = {
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
-      // He says he merged something: Mycroft looks at the repos now rather
-      // than at its next round, so the thread's delivery and plan catch up.
-      if (/\bmerged?\b/i.test(line.text)) void mergeRelayService.check().catch(() => undefined);
-      // Questions waiting on the operator here or in a thread under it: the
-      // line answers them, by number, and Mycroft carries the answer out
-      // (questions.service), rather than handing the words to this thread's
-      // session as a prompt (thread 205, 2026-12-27).
-      const open = await openQuestionsAround(target);
-      // Asked where things stand: Mycroft says so itself, at once, from what it
-      // has on record (standing.ts), and the line still goes on to the session.
-      const statusAsk = asksForStatus(line.text);
-      if (statusAsk) {
-        // Settled first, so the line itself reads neither as waiting on the
-        // operator nor as starting a session in its own answer.
-        await threadEntryService.update(entry.id, { doneAt: new Date() }, actor);
-        const standing = await standingOf(target, open, actor);
-        // Never only that: the line always goes on to the session as well, so
-        // nothing he types stops at Mycroft's account (the operator,
-        // 2026-12-28: "it just gives me the list then nothing happens").
-        await threadEntryService.update(entry.id, { outcome: standing }, actor);
-        void launch(
-          target,
-          entry,
-          actor,
-          false,
-          `${standing}\n\nYour line has gone to its session too:`,
-        );
-        return said(
-          'sent',
-          target.id,
-          `Where "${target.title}" stands is in the thread, and your line has gone to its session.`,
-        );
-      }
-      if (open.length > 0 && typedAnswer) {
-        const routed = routeTyped(line.text, open);
-        if ('pass' in routed) {
-          // Not an answer: it goes on as it would with nothing open, and the
-          // reply says what still waits, so a question is never swallowed.
-          const desk = await viaDesk(target, entry, actor, open);
+      // Being handled from here: until it is handed on or answered it is not
+      // "not handed to a session" (the operator, 2026-12-28: needs you and
+      // "use /go" showed while Mycroft was still reading his line).
+      handling.add(entry.id);
+      try {
+        // He says he merged something: Mycroft looks at the repos now rather
+        // than at its next round, so the thread's delivery and plan catch up.
+        if (/\bmerged?\b/i.test(line.text)) void mergeRelayService.check().catch(() => undefined);
+        // Questions waiting on the operator here or in a thread under it: the
+        // line answers them, by number, and Mycroft carries the answer out
+        // (questions.service), rather than handing the words to this thread's
+        // session as a prompt (thread 205, 2026-12-27).
+        const open = await openQuestionsAround(target);
+        // Asked where things stand: Mycroft says so itself, at once, from what it
+        // has on record (standing.ts), and the line still goes on to the session.
+        const statusAsk = asksForStatus(line.text);
+        if (statusAsk) {
+          // Settled first, so the line itself reads neither as waiting on the
+          // operator nor as starting a session in its own answer.
+          await threadEntryService.update(entry.id, { doneAt: new Date() }, actor);
+          const standing = await standingOf(target, open, actor);
+          // Never only that: the line always goes on to the session as well, so
+          // nothing he types stops at Mycroft's account (the operator,
+          // 2026-12-28: "it just gives me the list then nothing happens").
+          await threadEntryService.update(entry.id, { outcome: standing }, actor);
+          void launch(
+            target,
+            entry,
+            actor,
+            false,
+            `${standing}\n\nYour line has gone to its session too:`,
+          );
           return said(
             'sent',
             target.id,
-            `${desk ?? `Sent to "${target.title}".`}\n\n${routed.pass}`,
+            `Where "${target.title}" stands is in the thread, and your line has gone to its session.`,
           );
         }
-        let out: string;
-        if ('list' in routed) out = routed.list;
-        else {
-          const answers = 'many' in routed ? routed.many : [routed];
-          const lines: string[] = [];
-          for (const a of answers) {
-            const asked = open.find((q) => q.id === a.to);
-            const n = open.findIndex((q) => q.id === a.to) + 1;
-            lines.push(
-              `${answers.length > 1 ? `${n}. ` : ''}Answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${a.option ? ` with option ${a.option}` : ''}. ${await typedAnswer(a.to, a.option, a.text, actor)}`,
+        if (open.length > 0 && typedAnswer) {
+          const routed = routeTyped(line.text, open);
+          if ('pass' in routed) {
+            // Not an answer: it goes on as it would with nothing open, and the
+            // reply says what still waits, so a question is never swallowed.
+            const desk = await viaDesk(target, entry, actor, open);
+            return said(
+              'sent',
+              target.id,
+              `${desk ?? `Sent to "${target.title}".`}\n\n${routed.pass}`,
             );
           }
-          out = lines.join('\n');
-          // Questions from a session's closing words here give way to his line,
-          // as they do when a line goes to the session (launch).
-          const answered = new Set(answers.map((a) => a.to));
-          for (const q of await operatorQuestionService.findOpenForThread(target.id))
-            if (fromReply(q) && !answered.has(q.id))
-              await operatorQuestionService.update(
-                q.id,
-                { status: 'withdrawn', outcome: 'Your line answered its other question instead.' },
-                actor,
+          let out: string;
+          if ('list' in routed) out = routed.list;
+          else {
+            const answers = 'many' in routed ? routed.many : [routed];
+            const lines: string[] = [];
+            for (const a of answers) {
+              const asked = open.find((q) => q.id === a.to);
+              const n = open.findIndex((q) => q.id === a.to) + 1;
+              lines.push(
+                `${answers.length > 1 ? `${n}. ` : ''}Answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${a.option ? ` with option ${a.option}` : ''}. ${await typedAnswer(a.to, a.option, a.text, actor)}`,
               );
-        }
-        await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
-        await touch(target.id, actor);
-        return said('sent', target.id, out);
-      }
-      // Answers by number with nothing left open: typed from an older list,
-      // after the cards were answered. Say they are done; do not pass them on.
-      if (looksLikeAnswers(line.text)) {
-        const done = await answeredAround(target);
-        if (done.length > 0) {
-          const out = alreadyAnswered(done);
+            }
+            out = lines.join('\n');
+            // Questions from a session's closing words here give way to his line,
+            // as they do when a line goes to the session (launch).
+            const answered = new Set(answers.map((a) => a.to));
+            for (const q of await operatorQuestionService.findOpenForThread(target.id))
+              if (fromReply(q) && !answered.has(q.id))
+                await operatorQuestionService.update(
+                  q.id,
+                  {
+                    status: 'withdrawn',
+                    outcome: 'Your line answered its other question instead.',
+                  },
+                  actor,
+                );
+          }
           await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
           await touch(target.id, actor);
           return said('sent', target.id, out);
         }
+        // Answers by number with nothing left open: typed from an older list,
+        // after the cards were answered. Say they are done; do not pass them on.
+        if (looksLikeAnswers(line.text)) {
+          const done = await answeredAround(target);
+          if (done.length > 0) {
+            const out = alreadyAnswered(done);
+            await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+            await touch(target.id, actor);
+            return said('sent', target.id, out);
+          }
+        }
+        const desk = await viaDesk(target, entry, actor, open);
+        return said('sent', target.id, desk ?? `Sent to "${target.title}".`);
+      } finally {
+        handling.delete(entry.id);
       }
-      const desk = await viaDesk(target, entry, actor, open);
-      return said('sent', target.id, desk ?? `Sent to "${target.title}".`);
     }
 
     if (line.do === 'split') {
@@ -2450,7 +2464,7 @@ export const threadsService = {
         return started;
       }
       const next = (await threadEntryService.findForThreads([target.id])).find(
-        (e) => e.doneAt === null && e.kind !== 'note' && !launching.has(e.id),
+        (e) => e.doneAt === null && e.kind !== 'note' && !launching.has(e.id) && !handling.has(e.id),
       );
       if (!next) return said('error', target.id, `Nothing is waiting on "${target.title}".`);
       void launch(target, next, actor, true);
@@ -2590,7 +2604,7 @@ export const threadsService = {
       await touch(target.id, actor);
       const entries = await threadEntryService.findForThreads([target.id]);
       const waiting = entries.filter(
-        (e) => e.kind === 'prompt' && e.doneAt === null && !launching.has(e.id),
+        (e) => e.kind === 'prompt' && e.doneAt === null && !launching.has(e.id) && !handling.has(e.id),
       );
       // One at a time: the first starts the session the rest are sent to.
       void (async () => {

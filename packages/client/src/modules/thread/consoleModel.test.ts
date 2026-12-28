@@ -200,14 +200,20 @@ describe('the list of threads, grouped another way than by state', () => {
 
   it('files each thread under its initiative or area, failing that its repo project', () => {
     expect(shape('project')).toEqual([
-      'mailhat:2',
       'Brickieverse:3',
       'Brickieverse:1',
+      'mailhat:2',
       'No project yet:4',
     ]);
   });
-  it('puts the group holding the most pressing thread first', () => {
-    expect(listThreads(list, 'project')[0]?.label).toBe('mailhat');
+  it('holds still when threads get busy or go quiet: headings by name, threads newest first', () => {
+    // The operator, 2026-12-28: he places them himself; nothing else moves them.
+    const busy = list.map(
+      (t) => ({ ...t, state: t.id === 1 ? 'needs_you' : 'idle' }) as ThreadCard,
+    );
+    expect(listThreads(busy, 'project').map((r) => `${r.label}:${r.thread.id}`)).toEqual(
+      shape('project'),
+    );
   });
   it('groups by the machine each runs on', () => {
     expect(shape('node')).toEqual(['Styx:2', 'Ursa:3', 'Ursa:1', 'Not started:4']);
@@ -253,8 +259,8 @@ describe('the list of threads, grouped another way than by state', () => {
       'project',
     );
     expect(rows.map((row) => `${row.within} › ${row.label}:${row.thread.id}`)).toEqual([
-      'mycroft › Web Clipper:1',
       'mycroft › Knowledgebase:3',
+      'mycroft › Web Clipper:1',
       'Emagineer platform › Lemoji pipeline:2',
     ]);
   });
@@ -394,7 +400,7 @@ describe('conditionOf', () => {
   });
   it('says when nothing is running and that typing starts it again', () => {
     expect(conditionOf({ ...base, state: 'idle' }).typing).toBe(
-      'Nothing is running: typing here starts it again.',
+      'Nothing is running: typing here carries it on.',
     );
   });
   it('says what it is running, and mail that has not reached it', () => {
