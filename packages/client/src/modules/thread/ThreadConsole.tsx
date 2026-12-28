@@ -696,7 +696,8 @@ function Rail({
           >
             {card.label.trim().charAt(0).toUpperCase()}
           </span>
-          <h3 className="min-w-0 flex-1 truncate font-medium">
+          {/* Project headings are grey, so the threads under them read first (the operator, 2026-12-28). */}
+          <h3 className="min-w-0 flex-1 truncate font-medium text-muted-foreground">
             {card.within ? (
               <span className="font-normal text-muted-foreground">{card.within} › </span>
             ) : null}
@@ -896,12 +897,13 @@ function Rail({
                           <span
                             className={cn(
                               'min-w-0 flex-1 truncate',
-                              depth === 0 ? 'text-[15px] font-semibold' : 'text-[13px]',
+                              // A thread at the head of a card is white and not bold (the operator, 2026-12-28).
+                              depth === 0 ? 'text-[15px] font-normal' : 'text-[13px]',
                               thread.state === 'done'
                                 ? 'text-muted-foreground'
                                 : depth > 0
                                   ? 'text-foreground/80'
-                                  : '',
+                                  : 'text-foreground',
                             )}
                           >
                             {thread.title}
