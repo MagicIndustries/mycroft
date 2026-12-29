@@ -353,6 +353,38 @@ async function writeBrief(
     );
 }
 
+/** The model in the catalogue a piece of work can run on that a name stands for; null when there is none. */
+async function modelFor(said: string): Promise<string | null> {
+  return modelNamed(
+    said,
+    (await modelOptionService.findEnabled())
+      .filter((m) => m.runtime === 'claude_code')
+      .map((m) => m.name),
+  );
+}
+
+/**
+ * Plan steps as the model gave them, with only what there is: skills the
+ * library has, and a model the catalogue has (else the usual routing chooses).
+ */
+async function knownSteps<S extends { skills?: string[]; model?: string }>(
+  steps: S[],
+  skills: LibrarySkill[],
+): Promise<S[]> {
+  const out: S[] = [];
+  for (const step of steps) {
+    const { skills: named, model: said, ...rest } = step;
+    const have = (named ?? []).filter((name) => skills.some((k) => k.name === name));
+    const model = said ? await modelFor(said) : null;
+    out.push({
+      ...(rest as S),
+      ...(have.length > 0 ? { skills: have } : {}),
+      ...(model ? { model } : {}),
+    });
+  }
+  return out;
+}
+
 /** What carrying out a turn's steps came to. */
 interface Done {
   /** Items to start once the turn is recorded. */
@@ -389,14 +421,7 @@ async function carryOut(
           : (await workService.namedRepos(thread, step.repos ?? [])).repos;
         // A model the operator asked for, as the catalogue names it; one it
         // does not have is said so, and the usual routing chooses.
-        const model = step.model
-          ? modelNamed(
-              step.model,
-              (await modelOptionService.findEnabled())
-                .filter((m) => m.runtime === 'claude_code')
-                .map((m) => m.name),
-            )
-          : null;
+        const model = step.model ? await modelFor(step.model) : null;
         if (step.model && !model)
           done.notes.push(
             `I know no model called "${step.model}" that a piece of work can run on, so "${step.title}" runs on the usual choice.`,
@@ -828,8 +853,19 @@ async function runTurn(
       // A plan laid out, or the thread's plan changed: Mycroft runs it from
       // here, and what was changed is said after the core's own words.
       for (const planned of [
-        decision.plan ? await corePlanService.set(thread, decision.plan.steps, line || null) : null,
-        decision.amendPlan ? await corePlanService.amend(thread, decision.amendPlan) : null,
+        decision.plan
+          ? await corePlanService.set(
+              thread,
+              await knownSteps(decision.plan.steps, skills),
+              line || null,
+            )
+          : null,
+        decision.amendPlan
+          ? await corePlanService.amend(thread, {
+              cancel: decision.amendPlan.cancel,
+              add: await knownSteps(decision.amendPlan.add, skills),
+            })
+          : null,
       ]) {
         if (!planned) continue;
         done.notes.push(...planned.said);

@@ -1167,7 +1167,8 @@ async function resultOf(threadId: number): Promise<string | null> {
   const own = standingResult(packets.filter((p) => p.source === 'agent'));
   const delivered = (await deliveryService.findForThread(threadId))
     .filter((d) => d.stage === 'delivered')
-    .map((d) => `Delivered (${d.repo}): ${deliveredLine(d as Delivery)}`);
+    // Where each repo stands, exactly: not every one that is over was merged or even pushed.
+    .map((d) => `Where its work in ${d.repo} stands: ${deliveredLine(d as Delivery)}`);
   if (own)
     return [
       packetText({ ...own, details: own.details as PacketDetails | null }),

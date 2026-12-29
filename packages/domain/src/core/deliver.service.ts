@@ -369,7 +369,7 @@ async function settleUp(thread: ThreadRow): Promise<void> {
   for (const d of said)
     void coreService.say(now.id, 'delivery', {
       action: 'deliver',
-      understood: `The finished work in ${d.repo} is delivered.`,
+      understood: `The finished work in ${d.repo} has gone as far as I take it by myself.`,
       reply: deliveredText(d),
     });
   await threadService.announce(now.id);
