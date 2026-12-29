@@ -39,6 +39,28 @@ export function hasLanded(facts: LandingFacts): boolean {
 }
 
 /**
+ * Whether a branch that landed has been worked on since. A thread at the top
+ * stays open after its branch lands and its session often carries on with the
+ * same branch; that later work has not landed, and must be looked at like any
+ * other (thread 204, 2026-12-29: 15 commits waited on a branch Mycroft had
+ * stopped looking at, with its session saying "waiting for Mycroft to merge").
+ */
+export function workedOnSinceLanding(facts: {
+  /** The branch's tip when it landed. */
+  landedHead: string | null;
+  /** The branch's tip now. */
+  head: string;
+  /** Commits on the branch now that the default branch lacked when it landed. */
+  newCommits: number;
+  /** Files the branch changes against the default branch as it is now. */
+  changedFiles: number;
+}): boolean {
+  if (facts.landedHead !== null && facts.head === facts.landedHead) return false;
+  // Taking the default branch in adds commits and changes nothing: not new work.
+  return facts.newCommits > 0 && facts.changedFiles > 0;
+}
+
+/**
  * What `git merge-tree --write-tree --name-only --no-messages` printed: the
  * tree of the merge on the first line, then the files in conflict.
  */

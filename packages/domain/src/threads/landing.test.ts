@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { clashText, hasLanded, newClashes, parseMergeTree, readClashes } from './landing.js';
+import {
+  clashText,
+  hasLanded,
+  newClashes,
+  parseMergeTree,
+  readClashes,
+  workedOnSinceLanding,
+} from './landing.js';
 
 const facts = { base: 'a', head: 'b', ahead: 1, behind: 1, mergedTree: 't2', mainTree: 't1' };
 
@@ -66,5 +73,21 @@ describe('clashes', () => {
         [7, ['a.ts']],
       ]),
     );
+  });
+});
+
+describe('workedOnSinceLanding', () => {
+  const since = { landedHead: 'a', head: 'b', newCommits: 3, changedFiles: 2 };
+  it('is true when the branch has commits and changes made since it landed', () => {
+    expect(workedOnSinceLanding(since)).toBe(true);
+  });
+  it('is false while the branch is where it was when it landed', () => {
+    expect(workedOnSinceLanding({ ...since, head: 'a' })).toBe(false);
+  });
+  it('is false when the branch moved but holds no new commits', () => {
+    expect(workedOnSinceLanding({ ...since, newCommits: 0 })).toBe(false);
+  });
+  it('is false when it only took the default branch in', () => {
+    expect(workedOnSinceLanding({ ...since, changedFiles: 0 })).toBe(false);
   });
 });

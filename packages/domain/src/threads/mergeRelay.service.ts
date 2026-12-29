@@ -21,6 +21,7 @@ import {
   newClashes,
   parseMergeTree,
   readClashes,
+  workedOnSinceLanding,
   type Clashes,
 } from './landing.js';
 import { tellThread } from './tell.js';
@@ -621,6 +622,50 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
   return result;
 }
 
+/**
+ * Landed branches that hold new work are put back among the ones looked at:
+ * the landing is forgotten and the branch starts from where it landed, so the
+ * later commits count as its work and go through the done gate.
+ */
+async function reopenWorkedOn(actor: Actor): Promise<number> {
+  let reopened = 0;
+  for (const row of await threadWorktreeService.findLanded()) {
+    if (row.landedSha === null || !existsSync(row.tree)) continue;
+    const head = await git(
+      row.tree,
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `refs/heads/${row.branch}`,
+    );
+    if (head === null || head === row.headSha) continue;
+    const newCommits =
+      Number(await git(row.tree, 'rev-list', '--count', `${row.landedSha}..${head}`)) || 0;
+    if (newCommits === 0) continue;
+    const changedFiles = (
+      (await git(row.tree, 'diff', '--name-only', `${await baseOf(row.tree)}...${head}`)) ?? ''
+    )
+      .split('\n')
+      .filter(Boolean).length;
+    if (!workedOnSinceLanding({ landedHead: row.headSha, head, newCommits, changedFiles }))
+      continue;
+    const thread = await threadService.findById(row.thread_id);
+    if (!thread || thread.closedAt !== null) continue;
+    await threadWorktreeService.update(
+      row.id,
+      { baseSha: row.landedSha, landedAt: null, landedSha: null },
+      actor,
+    );
+    void noteOwn({
+      kind: 'delivery',
+      thread_id: thread.id,
+      summary: `${row.name} (${row.branch}) has ${newCommits} commit${newCommits === 1 ? '' : 's'} made since it landed: looking at the branch again`,
+    });
+    reopened += 1;
+  }
+  return reopened;
+}
+
 let running: Promise<RelayResult> | null = null;
 let again = false;
 
@@ -679,6 +724,7 @@ export const mergeRelayService = {
       do {
         again = false;
         const actor = await systemActor();
+        await reopenWorkedOn(actor).catch(() => 0);
         const byFolder = new Map<number, WorktreeRow[]>();
         for (const row of await threadWorktreeService.findUnlanded())
           byFolder.set(row.folder_id, [...(byFolder.get(row.folder_id) ?? []), row]);

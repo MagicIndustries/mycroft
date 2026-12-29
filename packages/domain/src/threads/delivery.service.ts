@@ -1333,12 +1333,18 @@ async function reportFor(parentId: number): Promise<void> {
  * Thread 205, 2026-12-28: 212, 224 and 225 were merged by hand and seen to
  * land, but their deliveries stayed stuck and their plan steps "working".
  */
-async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<boolean> {
+async function landed(
+  thread: ThreadRow,
+  row: { branch: string; tree: string },
+  actor: Actor,
+): Promise<boolean> {
+  const branch = row.branch;
   const now = await threadService.findById(thread.id);
   if (!now || now.closedAt) return false;
   let moved = false;
+  // By repo as well: a thread has one branch name in every repo it works in.
   for (const d of (await deliveryService.findForThread(thread.id)) as DeliveryRow[])
-    if (d.branch === branch && d.stage !== 'delivered') {
+    if (d.branch === branch && d.tree === row.tree && d.stage !== 'delivered') {
       await deliveryService.update(
         d.id,
         { stage: 'delivered', deliveredAt: new Date(), reason: `${MERGED_INTO}${d.base}` },
@@ -1359,7 +1365,7 @@ async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<
   return true;
 }
 
-onLanded((thread, row, actor) => landed(thread, row.branch, actor).then(() => undefined));
+onLanded((thread, row, actor) => landed(thread, row, actor).then(() => undefined));
 
 /**
  * Where each repo a thread changed stands at the gate: whether it holds work
@@ -1443,7 +1449,7 @@ export const deliveryGateService = {
         continue;
       done.add(w.thread_id);
       const actor = await systemActor();
-      await landed(thread, w.branch, actor).catch(() => false);
+      await landed(thread, w, actor).catch(() => false);
     }
     return { looked: threads.size };
   },
