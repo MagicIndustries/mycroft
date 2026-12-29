@@ -521,7 +521,22 @@ export function drawn<T extends { key: string; voice: string; at: Date }>(
   return out;
 }
 
-/** Two files are taken for the same picture when they end in the same folder and name. */
+/**
+ * The lines of a thread's history that are drawn at all. A thread Mycroft's
+ * core speaks for never draws its background lines, folded or not, whatever
+ * the browser's setting: its conversation is what was said and nothing else.
+ * Any other thread leaves them out only when the setting hides them.
+ */
+export function linesShown<T extends { voice: string }>(
+  items: T[],
+  background: 'folded' | 'shown' | 'hidden',
+  core: boolean,
+): T[] {
+  return core || background === 'hidden'
+    ? items.filter((item) => item.voice !== 'background')
+    : items;
+}
+
 export const pictureKey = (path: string): string => path.split('/').slice(-2).join('/');
 
 /**

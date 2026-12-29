@@ -108,6 +108,8 @@ export const ThreadCardSchema = ThreadSchema.extend({
   state: z.enum(THREAD_STATE),
   /** For a thread Mycroft's core speaks for: how it stands, from its work items. Absent for any other thread. */
   coreState: z.enum(CORE_THREAD_STATE).optional(),
+  /** For a thread Mycroft's core speaks for: how many of its pieces of work are under way now. Absent for any other thread. */
+  underWay: z.number().int().optional(),
   project: z.string().nullable(),
   workers: z.array(ThreadWorkerSchema),
   /** Tokens used by the model calls Mycroft made for this thread itself: naming it, choosing its model, checking its actions. */

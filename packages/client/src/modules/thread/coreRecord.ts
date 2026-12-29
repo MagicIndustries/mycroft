@@ -20,9 +20,9 @@ export function tabLabel(tab: PanelTab, core: boolean): string {
 }
 
 /**
- * The tab a thread's panel shows. A core thread keeps its own choice for as
- * long as the console is open and starts on the work list; any other thread
- * follows the one choice the browser remembers, as before.
+ * The tab a thread's panel shows. A core thread keeps its own choice, which
+ * the browser remembers, and starts on the work list; any other thread
+ * follows the one choice the browser remembers for them all, as before.
  */
 export function tabFor(
   thread: { id: number; core: boolean } | null,
@@ -32,6 +32,89 @@ export function tabFor(
   if (!thread?.core) return plain;
   return chosen[thread.id] ?? 'work';
 }
+
+/** A core thread and the tab its panel was last left on. */
+export type CoreTabChoice = readonly [threadId: number, tab: PanelTab];
+
+// How many core threads keep their choice of tab in the browser. A placeholder,
+// not a measured number: enough that the threads in use are all remembered,
+// few enough that what is kept stays small. Whatever the operator turns out to
+// keep open at once would replace it.
+export const CORE_TABS_KEPT = 50;
+
+/**
+ * The choices of tab as the browser kept them, the latest choice first.
+ * Anything that is not a thread's number with one of the tabs is left out, so
+ * what an older console wrote, or something else entirely, does no harm.
+ */
+export function coreTabsFrom(kept: string | null): CoreTabChoice[] {
+  if (!kept) return [];
+  let read: unknown;
+  try {
+    read = JSON.parse(kept);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(read)) return [];
+  const out: CoreTabChoice[] = [];
+  for (const entry of read) {
+    if (!Array.isArray(entry)) continue;
+    const [id, tab] = entry as unknown[];
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) continue;
+    const known = CORE_TABS.find((t) => t === tab);
+    if (!known || out.some(([seen]) => seen === id)) continue;
+    out.push([id, known]);
+  }
+  return out.slice(0, CORE_TABS_KEPT);
+}
+
+/** The choices with one more made: it goes first, and the oldest beyond `keep` are dropped. */
+export function withCoreTab(
+  choices: readonly CoreTabChoice[],
+  threadId: number,
+  tab: PanelTab,
+  keep: number = CORE_TABS_KEPT,
+): CoreTabChoice[] {
+  return [[threadId, tab] as const, ...choices.filter(([id]) => id !== threadId)].slice(
+    0,
+    Math.max(1, keep),
+  );
+}
+
+/** The choices by thread, as `tabFor` reads them. */
+export const coreTabsByThread = (
+  choices: readonly CoreTabChoice[],
+): Readonly<Record<number, PanelTab>> => Object.fromEntries(choices);
+
+/**
+ * How many pieces of work are under way across the console: the pieces at work
+ * in the threads Mycroft's core speaks for, and the sessions working anywhere
+ * else. A core thread's own sessions are left out, since its pieces already
+ * count them. Null when there is no core thread, or the server does not yet
+ * say how many pieces each has under way: the count is then of sessions, as before.
+ */
+export function piecesUnderWay(
+  threads: readonly {
+    core: boolean;
+    underWay?: number | undefined;
+    workers: readonly { state: string }[];
+  }[],
+  /** Every session working now, whichever thread it is for. */
+  sessionsWorking: number,
+): number | null {
+  const core = threads.filter((t) => t.core);
+  if (core.length === 0 || core.some((t) => t.underWay === undefined)) return null;
+  const pieces = core.reduce((sum, t) => sum + (t.underWay ?? 0), 0);
+  const theirs = core.reduce(
+    (sum, t) => sum + t.workers.filter((w) => w.state === 'working').length,
+    0,
+  );
+  return pieces + Math.max(0, sessionsWorking - theirs);
+}
+
+/** "1 piece of work under way", "3 pieces of work under way". */
+export const underWayWords = (count: number): string =>
+  `${count} ${count === 1 ? 'piece' : 'pieces'} of work under way`;
 
 type Mark = { shape: string; word: string; tone: string };
 

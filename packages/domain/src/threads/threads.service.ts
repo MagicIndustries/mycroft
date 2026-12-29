@@ -393,7 +393,11 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
         (question
           ? `Asks you: ${firstTitle(question.question)}`
           : asks
-            ? `Asks you: ${firstTitle(asks.note ?? asks.title)}`
+            ? // In a thread the core speaks for, the whole of what the piece
+              // stopped on is shown, as Mycroft putting it to the operator.
+              row.core
+              ? `"${asks.title}" has stopped on something only you can settle${asks.note ? `:\n\n${asks.note}` : '.'}`
+              : `Asks you: ${firstTitle(asks.note ?? asks.title)}`
             : null));
     // Held only for want of room: it starts by itself, and wants nothing of the operator.
     const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
@@ -434,7 +438,9 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
         row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
       waitingOn: waitingOn.get(row.id) ?? null,
       deploying: deploying.get(row.id) ?? null,
-      ...(core ? { coreState: core } : {}),
+      ...(core
+        ? { coreState: core, underWay: pieces.filter((i) => i.state === 'working').length }
+        : {}),
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'

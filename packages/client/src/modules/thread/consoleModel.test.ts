@@ -15,6 +15,7 @@ import {
   targetOf,
   worthChecking,
   drawn,
+  linesShown,
   foldFinished,
   stepRail,
   mailInLine,
@@ -173,6 +174,38 @@ describe("a thread's history as it is drawn", () => {
       at(2),
     ).map((d) => d.kind);
     expect(shape).toEqual(['line', 'line', 'new', 'line', 'line']);
+  });
+});
+
+describe("which of a thread's lines are drawn", () => {
+  const items = [
+    { key: 'a', voice: 'you' },
+    { key: 'b', voice: 'background' },
+    { key: 'c', voice: 'background' },
+    { key: 'd', voice: 'background' },
+    { key: 'e', voice: 'speaks' },
+  ];
+  const keys = (shown: { key: string }[]) => shown.map((i) => i.key).join('');
+  it('leaves background lines to the setting on an ordinary thread', () => {
+    expect(keys(linesShown(items, 'folded', false))).toBe('abcde');
+    expect(keys(linesShown(items, 'shown', false))).toBe('abcde');
+    expect(keys(linesShown(items, 'hidden', false))).toBe('ae');
+  });
+  it('never draws background lines on a core thread, whatever the setting', () => {
+    for (const setting of ['folded', 'shown', 'hidden'] as const)
+      expect(keys(linesShown(items, setting, true))).toBe('ae');
+  });
+  it('so a core thread has no folded row', () => {
+    const at = new Date(2026, 11, 29, 10, 0);
+    const shape = drawn(
+      linesShown(
+        items.map((i) => ({ ...i, at })),
+        'folded',
+        true,
+      ),
+      null,
+    ).map((d) => d.kind);
+    expect(shape).toEqual(['line', 'line']);
   });
 });
 

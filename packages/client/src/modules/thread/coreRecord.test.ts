@@ -3,14 +3,20 @@ import { WORK_ITEM_STATE } from '@app/shared/workItem/workItem.constants.js';
 import { describe, expect, it } from 'vitest';
 import {
   CORE_TABS,
+  CORE_TABS_KEPT,
   coreCardWord,
   coreStatus,
+  coreTabsByThread,
+  coreTabsFrom,
   PLAIN_TABS,
+  piecesUnderWay,
   STEP_MARK,
   stepDetail,
   tabFor,
   tabLabel,
+  underWayWords,
   WORK_MARK,
+  withCoreTab,
   type WorkItemLike,
   workRows,
 } from './coreRecord.js';
@@ -130,6 +136,111 @@ describe('tabs', () => {
   it('leaves any other thread on the one remembered choice', () => {
     expect(tabFor({ id: 3, core: false }, { 3: 'brief' }, 'output')).toBe('output');
     expect(tabFor(null, {}, 'thread')).toBe('thread');
+  });
+});
+
+describe("a core thread's tab, remembered by the browser", () => {
+  it('reads what was kept, the latest choice first', () => {
+    const kept = JSON.stringify([
+      [12, 'brief'],
+      [7, 'output'],
+    ]);
+    expect(coreTabsFrom(kept)).toEqual([
+      [12, 'brief'],
+      [7, 'output'],
+    ]);
+    expect(tabFor({ id: 7, core: true }, coreTabsByThread(coreTabsFrom(kept)), 'thread')).toBe(
+      'output',
+    );
+  });
+
+  it('reads nothing from what is missing or is not a list', () => {
+    expect(coreTabsFrom(null)).toEqual([]);
+    expect(coreTabsFrom('')).toEqual([]);
+    expect(coreTabsFrom('not json')).toEqual([]);
+    expect(coreTabsFrom('{"12":"brief"}')).toEqual([]);
+  });
+
+  it('leaves out an unknown tab, a bad thread number and a thread named twice', () => {
+    const kept = JSON.stringify([
+      [12, 'brief'],
+      [3, 'settings'],
+      ['4', 'work'],
+      [0, 'work'],
+      [1.5, 'work'],
+      'brief',
+      [12, 'output'],
+      [9, 'thread'],
+    ]);
+    expect(coreTabsFrom(kept)).toEqual([
+      [12, 'brief'],
+      [9, 'thread'],
+    ]);
+  });
+
+  it("puts a new choice first and replaces the thread's earlier one", () => {
+    const was = coreTabsFrom(
+      JSON.stringify([
+        [12, 'brief'],
+        [7, 'output'],
+      ]),
+    );
+    expect(withCoreTab(was, 7, 'work')).toEqual([
+      [7, 'work'],
+      [12, 'brief'],
+    ]);
+    expect(withCoreTab(was, 30, 'thread')).toEqual([
+      [30, 'thread'],
+      [12, 'brief'],
+      [7, 'output'],
+    ]);
+  });
+
+  it('keeps only the latest choices', () => {
+    expect(
+      withCoreTab(withCoreTab(withCoreTab([], 1, 'work', 2), 2, 'brief', 2), 3, 'output', 2),
+    ).toEqual([
+      [3, 'output'],
+      [2, 'brief'],
+    ]);
+    const many = JSON.stringify(
+      Array.from({ length: CORE_TABS_KEPT + 5 }, (_, i) => [i + 1, 'work']),
+    );
+    expect(coreTabsFrom(many)).toHaveLength(CORE_TABS_KEPT);
+  });
+});
+
+describe('work under way, as the top bar counts it', () => {
+  const thread = (core: boolean, underWay: number | undefined, working: number) => ({
+    core,
+    underWay,
+    workers: Array.from({ length: working }, () => ({ state: 'working' })),
+  });
+
+  it('adds the pieces at work in core threads to the sessions working elsewhere', () => {
+    // Four sessions work in all: two of them for the core thread's three pieces.
+    expect(piecesUnderWay([thread(true, 3, 2), thread(false, undefined, 2)], 4)).toBe(5);
+  });
+
+  it("does not count a core thread's sessions a second time", () => {
+    expect(piecesUnderWay([thread(true, 1, 1)], 1)).toBe(1);
+    expect(piecesUnderWay([thread(true, 0, 1)], 1)).toBe(0);
+  });
+
+  it('counts sessions working for threads that are not listed', () => {
+    expect(piecesUnderWay([thread(true, 2, 0)], 3)).toBe(5);
+  });
+
+  it('is not given when there is no core thread, or the server does not say', () => {
+    expect(piecesUnderWay([thread(false, undefined, 2)], 2)).toBeNull();
+    expect(piecesUnderWay([], 0)).toBeNull();
+    expect(piecesUnderWay([thread(true, undefined, 1)], 1)).toBeNull();
+  });
+
+  it('says one piece and many pieces', () => {
+    expect(underWayWords(1)).toBe('1 piece of work under way');
+    expect(underWayWords(0)).toBe('0 pieces of work under way');
+    expect(underWayWords(4)).toBe('4 pieces of work under way');
   });
 });
 

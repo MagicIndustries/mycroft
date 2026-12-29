@@ -27,12 +27,18 @@ import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js
 import { BriefPanel } from './BriefPanel.js';
 import {
   CORE_TABS,
+  type CoreTabChoice,
   coreCardWord,
   coreStatus,
+  coreTabsByThread,
+  coreTabsFrom,
   PLAIN_TABS,
   type PanelTab,
+  piecesUnderWay,
   tabFor,
   tabLabel,
+  underWayWords,
+  withCoreTab,
 } from './coreRecord.js';
 import { PlanPanel } from './PlanPanel.js';
 import { PurposeMark } from './PurposeMark.js';
@@ -82,6 +88,7 @@ import {
   type ListGroup,
   arrangePins,
   drawn,
+  linesShown,
   stepRail,
   type RailItem,
   caretAtEdge,
@@ -982,11 +989,14 @@ function Rail({
                               <span className="sr-only">{whose.says}</span>
                             </span>
                           ) : null}
-                          <PurposeMark
-                            purpose={thread.purpose}
-                            word={false}
-                            className="shrink-0 text-[11px]"
-                          />
+                          {/* A core thread's row is its title and how it stands, nothing else. */}
+                          {thread.core ? null : (
+                            <PurposeMark
+                              purpose={thread.purpose}
+                              word={false}
+                              className="shrink-0 text-[11px]"
+                            />
+                          )}
                           {isPinned && group !== 'pinned' ? (
                             <span
                               className="shrink-0 text-primary"
@@ -1060,7 +1070,7 @@ function Rail({
                             >
                               ↳ {below.length > 1 ? `${below.length} need you` : 'needs you'}
                             </span>
-                          ) : (
+                          ) : thread.core ? null : (
                             <span
                               className="shrink-0 text-[11px] text-muted-foreground"
                               title="Since it was last active"
@@ -1763,11 +1773,10 @@ function Pane({
   );
   const lines = useMemo(
     () =>
-      drawn(
-        background === 'hidden' ? items.filter((item) => item.voice !== 'background') : items,
-        seenAt,
-      ),
-    [items, background, seenAt],
+      // A core thread draws no background lines at all, so the setting does
+      // nothing there and its control in the header is not shown.
+      drawn(linesShown(items, background, core), seenAt),
+    [items, background, core, seenAt],
   );
   const quiet = items.filter((item) => item.voice === 'background').length;
   const pictures = useMemo(
@@ -2095,6 +2104,17 @@ function readPanelTab(): PanelTab {
   }
 }
 
+// The tab each core thread's panel was last left on, kept in this browser so
+// a reload of the page does not put every one of them back on its work list.
+const CORE_TABS_KEY = 'mycroft.console.coreTabs';
+function readCoreTabs(): CoreTabChoice[] {
+  try {
+    return coreTabsFrom(localStorage.getItem(CORE_TABS_KEY));
+  } catch {
+    return [];
+  }
+}
+
 function Context({
   thread,
   threads,
@@ -2117,14 +2137,21 @@ function Context({
   // Which of the panel's two tabs is showing; kept in this browser.
   const [plainTab, setTab] = useState<PanelTab>(readPanelTab);
   // A thread Mycroft's core speaks for has two more tabs, and keeps its own
-  // choice of tab for as long as the console is open.
+  // choice of tab; that too is kept in this browser.
   const coreId = thread?.core ? thread.id : null;
-  const [coreTabs, setCoreTabs] = useState<Readonly<Record<number, PanelTab>>>({});
+  const [coreChoices, setCoreChoices] = useState<CoreTabChoice[]>(readCoreTabs);
+  const coreTabs = useMemo(() => coreTabsByThread(coreChoices), [coreChoices]);
   const tab = tabFor(thread, coreTabs, plainTab);
   const showTab = useCallback(
     (next: PanelTab) => {
       if (coreId !== null) {
-        setCoreTabs((was) => ({ ...was, [coreId]: next }));
+        const choices = withCoreTab(coreChoices, coreId, next);
+        setCoreChoices(choices);
+        try {
+          localStorage.setItem(CORE_TABS_KEY, JSON.stringify(choices));
+        } catch {
+          // It still holds for this visit.
+        }
         return;
       }
       setTab(next);
@@ -2134,7 +2161,7 @@ function Context({
         // It still holds for this visit.
       }
     },
-    [coreId],
+    [coreId, coreChoices],
   );
   // The condition line under a thread's title can ask for the Output tab.
   useEffect(() => {
@@ -3139,6 +3166,9 @@ export function ThreadConsole() {
   const nodes = overview.data?.status === 200 ? overview.data.body.nodes : [];
   const operations = overview.data?.status === 200 ? overview.data.body.operations : [];
   const backlog = overview.data?.status === 200 ? overview.data.body.backlog : null;
+  // With core threads in the list the top bar counts pieces of work, not
+  // sessions; null until the server says how many pieces each has under way.
+  const underWay = capacity ? piecesUnderWay(everyThread, capacity.working) : null;
   const room = capacity ? placesFree(capacity) : 0;
   const kept = backlog ? backlogLine(backlog) : null;
   const [keptOpen, setKeptOpen] = useState(false);
@@ -3211,11 +3241,25 @@ export function ThreadConsole() {
                 ? 'text-primary'
                 : 'text-muted-foreground',
             )}
-            title="Sessions working now, and how many may at once. Open the limits."
+            title={
+              underWay === null
+                ? 'Sessions working now, and how many may at once. Open the limits.'
+                : `Pieces of work under way in Mycroft's threads, and sessions working for the others. ${
+                    capacity.limit === null
+                      ? `${capacity.working} ${capacity.working === 1 ? 'session' : 'sessions'} working, with no limit on how many may`
+                      : `${capacity.working} of ${capacity.limit} sessions working`
+                  }. Open the limits.`
+            }
           >
-            {capacity.working}
-            {capacity.limit === null ? '' : ` of ${capacity.limit}`} session
-            {capacity.limit === null && capacity.working === 1 ? '' : 's'} working
+            {underWay === null ? (
+              <>
+                {capacity.working}
+                {capacity.limit === null ? '' : ` of ${capacity.limit}`} session
+                {capacity.limit === null && capacity.working === 1 ? '' : 's'} working
+              </>
+            ) : (
+              underWayWords(underWay)
+            )}
             {queuedForRoom > 0 ? ` · ${queuedForRoom} waiting for room` : ''}
           </Link>
         ) : null}
