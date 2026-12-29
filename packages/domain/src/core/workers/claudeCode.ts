@@ -11,6 +11,8 @@ import { consoleService } from '../../console/console.service.js';
 import { projectFolderService } from '../../projectFolder/projectFolder.service.js';
 import { projectLinksService } from '../../projectLinks/projectLinks.service.js';
 import { quotaService } from '../../quota/quota.service.js';
+import { readStanding } from '../../risk/standing.js';
+import { settingService } from '../../setting/setting.service.js';
 import { mergeRelayService } from '../../threads/mergeRelay.service.js';
 import { sessionName } from '../../threads/state.js';
 import { addRepo, prepareWorkspace } from '../../threads/workspace.js';
@@ -103,7 +105,14 @@ export const claudeCodeWorker: Worker = {
         title,
         task: order.title.slice(0, 200) || 'work',
         model: place.model ?? workerModel(),
-        body: orderPrompt(order, [made.brief, ...brought].join('\n')),
+        // With the operator's standing permission, while one is in force:
+        // the risk gate applies it either way, and a worker that knows of it
+        // does not stop to ask for what is already allowed.
+        body: orderPrompt(
+          order,
+          [made.brief, ...brought].join('\n'),
+          readStanding(await settingService.forUser(), new Date()),
+        ),
         thread_id: place.thread_id,
         purpose: null,
       },

@@ -153,11 +153,42 @@ export const OWN_REPOS =
   'Work in a repo only in the worktree of it Mycroft put in this folder. Never clone a repo, run git init or make a worktree yourself: Mycroft pushes and delivers only from the worktrees it provided, so work committed in a repo you made yourself cannot be delivered. If the work needs a repo that is not in the folder, call list_repos and then bring_repo, and work in the worktree that gives you.';
 
 /**
+ * What a worker is told of the operator's standing permission while one is in
+ * force (risk/standing.ts). The risk gate applies the terms to each risky
+ * action whether or not the worker knows of them; a worker that does not know
+ * stops to ask "may I…" for things the operator already allowed, and nobody
+ * is there to answer. Telling it changes nothing about what is gated: every
+ * risky action is still read against the terms as it is taken, and what the
+ * terms keep for the operator still waits for them.
+ */
+export function standingSaid(standing: { until: string; terms: string }): string[] {
+  return [
+    'WHAT THE OPERATOR HAS ALREADY ALLOWED',
+    '',
+    `The operator has left standing permission, in force until ${standing.until}. These are their terms, in their own words:`,
+    '',
+    standing.terms.trim(),
+    '',
+    '- Do not stop to ask whether you may do something these terms allow: do it, when this piece of work needs it. Hand back "needs_decision" only for what the terms keep for the operator, or for a choice about the work itself that only they can make.',
+    '- What the terms say must not be done, do not do.',
+    '- Mycroft reads risky actions against the same terms as you take them. If one is held, it is waiting for the operator; if one is refused, do not try another way to do the same thing.',
+    '- The terms say what needs no asking. They do not widen this piece of work: do only what is asked above, and hand it back as said below (Mycroft pushes and delivers it, not you).',
+  ];
+}
+
+/**
  * The first and only prompt a worker is given: where it is, the ask, the
  * brief it serves, and how it must hand its work back. `place` is what the
- * worker is told about the folder it was started in.
+ * worker is told about the folder it was started in. `standing` is the
+ * operator's standing permission in force when the worker is started; it is
+ * not kept on the order, because it ends, and a worker started again from the
+ * order later is told what is in force then.
  */
-export function orderPrompt(order: WorkOrder, place: string): string {
+export function orderPrompt(
+  order: WorkOrder,
+  place: string,
+  standing: { until: string; terms: string } | null = null,
+): string {
   const out: string[] = [
     'You are doing one piece of work for Mycroft, which runs work for its operator. This message is everything you are given: you have no earlier conversation, and nobody will answer a question while you work. Do this one piece and nothing beyond it.',
     '',
@@ -210,6 +241,7 @@ export function orderPrompt(order: WorkOrder, place: string): string {
         ...order.amendments.map((a) => `  - ${a}`),
       );
   }
+  if (standing) out.push('', ...standingSaid(standing));
   out.push(
     '',
     'HOW TO HAND IT BACK',

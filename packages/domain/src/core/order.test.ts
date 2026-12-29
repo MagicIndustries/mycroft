@@ -9,6 +9,40 @@ const order: WorkOrder = {
 };
 const PLACE = 'You are working in /tmp/t9, a folder Mycroft made for this thread of work.';
 
+describe('the standing permission a worker is told of', () => {
+  const standing = {
+    until: '2027-01-04T12:59:59.000Z',
+    terms: 'Allowed without asking: writing files; committing.\n\nStill ask me: destroying things.',
+  };
+
+  it('is left out when none is in force', () => {
+    expect(orderPrompt(order, PLACE)).not.toContain('standing permission');
+    expect(orderPrompt(order, PLACE, null)).not.toContain('WHAT THE OPERATOR HAS ALREADY ALLOWED');
+  });
+
+  it("gives the terms in the operator's words, and when they end", () => {
+    const prompt = orderPrompt(order, PLACE, standing);
+    expect(prompt).toContain('WHAT THE OPERATOR HAS ALREADY ALLOWED');
+    expect(prompt).toContain('in force until 2027-01-04T12:59:59.000Z');
+    expect(prompt).toContain(standing.terms);
+    expect(prompt).toContain('Do not stop to ask whether you may do something these terms allow');
+    expect(prompt.indexOf('THE WORK')).toBeLessThan(prompt.indexOf('WHAT THE OPERATOR HAS'));
+    expect(prompt.indexOf('WHAT THE OPERATOR HAS')).toBeLessThan(
+      prompt.indexOf('HOW TO HAND IT BACK'),
+    );
+  });
+
+  it('keeps what is gated gated, and the piece no wider', () => {
+    const prompt = orderPrompt(order, PLACE, standing);
+    expect(prompt).toContain('What the terms say must not be done, do not do.');
+    expect(prompt).toContain('If one is held, it is waiting for the operator');
+    expect(prompt).toContain('do not try another way to do the same thing');
+    expect(prompt).toContain('They do not widen this piece of work');
+    // How the work is handed back is said as it always is.
+    expect(prompt).toContain('Do not push, merge or open a pull request');
+  });
+});
+
 describe('the prompt a worker is started with', () => {
   it('gives the place, the ask and the brief it serves', () => {
     const prompt = orderPrompt(order, PLACE);
