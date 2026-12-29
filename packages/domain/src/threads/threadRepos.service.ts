@@ -66,8 +66,15 @@ export const threadReposService = {
         ok: false,
         text: 'This session does not belong to a thread, so it has no thread folder to bring a repo into.',
       };
-    const thread = await threadService.findById(session.thread_id);
-    if (!thread) return { ok: false, text: 'The thread of this session no longer exists.' };
+    const own = await threadService.findById(session.thread_id);
+    if (!own) return { ok: false, text: 'The thread of this session no longer exists.' };
+    // The worker of a piece of the core's work is filed under a thread of its
+    // own, and works in the folder of the thread the piece belongs to: the
+    // repo is brought in there, where that thread's other pieces find it too.
+    const thread =
+      own.kind === 'item' && own.parent_id !== null
+        ? ((await threadService.findById(own.parent_id)) ?? own)
+        : own;
     const term = wanted.trim().toLowerCase();
     const all = await known();
     const hits = all.filter(

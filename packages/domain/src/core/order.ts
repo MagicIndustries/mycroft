@@ -27,6 +27,15 @@ export interface WorkOrder {
    * and set going again, or was set aside and brought back.
    */
   again?: 'ended' | 'held' | 'undone';
+  /**
+   * True when the piece only reads and writes plain files in the thread's
+   * folder and touches none of its repos. Such pieces run together; pieces
+   * that work in a repo of the thread run one after the other
+   * (work.service's launch).
+   */
+  scratch?: boolean;
+  /** Skills from Mycroft's library the worker is to read before it starts, by name. */
+  skills?: string[];
 }
 
 const AGAIN: Record<NonNullable<WorkOrder['again']>, string> = {
@@ -63,8 +72,17 @@ export function readOrder(value: unknown): WorkOrder {
         }
       : {}),
     ...(again === 'ended' || again === 'held' || again === 'undone' ? { again } : {}),
+    ...(o['scratch'] === true ? { scratch: true } : {}),
+    ...(Array.isArray(o['skills']) && o['skills'].some((k) => str(k))
+      ? { skills: o['skills'].flatMap((k) => str(k) ?? []) }
+      : {}),
   };
 }
+
+// The folder is the thread's, not the piece's: every piece of the same
+// thread's work is done in it, so one can read what another made.
+export const SHARED_PLACE =
+  'Other pieces of the same work are done in this folder too, some before you and some at the same time: files already here were made by them. Read them freely when your work builds on them. Change or remove only what your own piece is asked to.';
 
 /**
  * The first and only prompt a worker is given: where it is, the ask, the
@@ -76,6 +94,7 @@ export function orderPrompt(order: WorkOrder, place: string): string {
     'You are doing one piece of work for Mycroft, which runs work for its operator. This message is everything you are given: you have no earlier conversation, and nobody will answer a question while you work. Do this one piece and nothing beyond it.',
     '',
     place.trim(),
+    SHARED_PLACE,
     '',
     `THE WORK: ${order.title}`,
     '',
@@ -93,10 +112,15 @@ export function orderPrompt(order: WorkOrder, place: string): string {
     out.push(
       '',
       order.replaces.useful
-        ? `An earlier attempt at this ("${order.replaces.title}") stopped before it was finished.${kept} Read what it left if that helps, and do the work here, in your own folder.`
-        : `This takes the place of an earlier attempt ("${order.replaces.title}"), which was set aside because what is wanted changed.${kept} Start afresh in your own folder: do not carry that attempt on, and do not change what it left.`,
+        ? `An earlier attempt at this ("${order.replaces.title}") stopped before it was finished.${kept} Read what it left if that helps, and carry the work on from there.`
+        : `This takes the place of an earlier attempt ("${order.replaces.title}"), which was set aside because what is wanted changed.${kept} Start afresh: do not carry that attempt on, and do not build on what it left.`,
     );
   }
+  if (order.skills && order.skills.length > 0)
+    out.push(
+      '',
+      `BEFORE YOU START, read ${order.skills.length === 1 ? 'this skill' : 'these skills'} from Mycroft's library with the mycroft get_part tool, by name, and do the work the way ${order.skills.length === 1 ? 'it says' : 'they say'}: ${order.skills.join(', ')}. Where a skill tells you to ask the operator something, you cannot: decide what you can yourself, and hand back anything only the operator can settle as "needs_decision".`,
+    );
   if (order.again) out.push('', AGAIN[order.again]);
   if (order.brief && (order.brief.summary || order.brief.wants)) {
     out.push('', 'WHAT THIS IS PART OF (background, not more work for you)');

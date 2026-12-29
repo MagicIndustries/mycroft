@@ -212,6 +212,10 @@ async function coreFiles(
       for (const path of named(text))
         add(path, dirname(path), packet.thread_id, titleOf.get(packet.thread_id) ?? '');
   }
+  // Pieces work in the thread's own folder, which they share. What is in it
+  // that no piece's report named is listed under the thread itself.
+  const shared = join(workspaceRoot(), `t${threadId}`);
+  for (const path of await filesIn(shared)) add(path, shared, threadId, thread.title);
   for (const turn of await coreTurnService.latestForThread(threadId, TURNS_READ))
     for (const path of named(turn.reply)) add(path, dirname(path), threadId, thread.title);
   return [...out.values()];

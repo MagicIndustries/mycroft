@@ -11,12 +11,15 @@ import { quotaService } from '../../quota/quota.service.js';
 import { sessionName } from '../../threads/state.js';
 import { prepareWorkspace } from '../../threads/workspace.js';
 import { orderPrompt } from '../order.js';
+import { descendantsOf, endProcs, leavingsIn, listProcs, type Proc } from '../processes.js';
 import type { Worker, WorkerRef } from '../worker.js';
 
 // The one kind of worker there is today: a Claude Code session started in the
 // background on this machine, over the bridge every other session uses. It is
 // started fresh, with the order as its first and only prompt, in the folder of
-// the work item's own thread, and it is ended when its piece is done. It is
+// the thread its piece belongs to (shared by that thread's pieces; the session
+// itself is filed under the work item's own thread), and it is ended when its
+// piece is done, along with every process it started (processes.ts). It is
 // never put to sleep, woken, forked, resumed or replaced: the bridge leaves a
 // session whose thread is a work item's alone (bridge.service's forWorkItem).
 
@@ -54,13 +57,16 @@ export const claudeCodeWorker: Worker = {
     const [folder] =
       place.project_id === null ? [] : await projectFolderService.findForProject(place.project_id);
     const title = sessionName(place.thread_id, order.title, place.earlier);
-    // The thread the piece belongs to is named as the one that waits on it,
-    // which is what leaves out the advice to split the work into parts.
+    // The place is the thread's the piece belongs to, shared by all its
+    // pieces: its folder, and its worktree of the project's repo on the
+    // thread's one branch. A worker is given one piece, so it is not told how
+    // work is laid out in parts.
     const made = await prepareWorkspace(
-      place.thread_id,
-      title.replace(/^t\d+-/, ''),
-      folder?.path ?? null,
       place.parent_id,
+      sessionName(place.parent_id, place.parent_title, 0).replace(/^t\d+-/, ''),
+      folder?.path ?? null,
+      null,
+      false,
     );
     if ('error' in made)
       return { ok: false, error: `No place to work could be made: ${made.error}` };
@@ -101,9 +107,22 @@ export const claudeCodeWorker: Worker = {
     return sent?.how === 'working' || sent?.how === 'held' || sent?.how === 'starting';
   },
 
-  async stop(ref) {
+  async stop(ref, started) {
     const actor = await systemActor();
-    for (const session of await liveOf(ref.thread_id)) {
+    const sessions = await liveOf(ref.thread_id);
+    // What each session's process has under it, read before it is stopped:
+    // afterwards its shells have no parent to be found by.
+    let under: Proc[] = [];
+    if (started && sessions.length > 0) {
+      const folders = await quotaService.accountFolders();
+      const agents = await claudeCode.agents([...folders.values()]);
+      const procs = await listProcs();
+      for (const session of sessions) {
+        const pid = agents.find((a) => a.sessionId === session.externalId)?.pid;
+        if (pid !== undefined) under.push(...descendantsOf(procs, pid));
+      }
+    }
+    for (const session of sessions) {
       await consoleService.end(session.id, actor).catch(() => undefined);
       // Ended for good, never asleep: nothing starts it again.
       await agentSessionService.update(
@@ -112,6 +131,18 @@ export const claudeCodeWorker: Worker = {
         actor,
       );
       await agentSessionService.announce(session.id);
+    }
+    if (!started) return;
+    try {
+      if (started.leavings)
+        under = [...under, ...(await leavingsIn(started.leavings.folder, started.leavings.since))];
+      const ended = await endProcs(under);
+      if (ended.length > 0)
+        console.log(
+          `core: ended ${ended.length} process(es) the worker of item ${ref.item_id} left running: ${ended.map((p) => `${p.pid} ${p.command.slice(0, 80)}`).join('; ')}`,
+        );
+    } catch (error) {
+      console.error('core could not end what a worker left running', ref.item_id, error);
     }
   },
 

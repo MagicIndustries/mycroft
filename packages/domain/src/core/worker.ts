@@ -18,10 +18,16 @@ import type { WorkOrder } from './order.js';
 export interface WorkPlace {
   /** The work item the place is for. */
   item_id: number;
-  /** The thread the piece is done in: its folder, its results and its history are kept by it. */
+  /** The piece's own thread: its worker's session, its results and its history are kept by it. */
   thread_id: number;
-  /** The thread the piece belongs to, which the operator talks in. */
+  /**
+   * The thread the piece belongs to, which the operator talks in. The piece is
+   * done in that thread's folder and repo worktrees, with every other piece of
+   * the same thread, so one piece can read what another made.
+   */
   parent_id: number;
+  /** That thread's title: its repo branches are named from it. */
+  parent_title: string;
   /** The project whose repo is brought in to begin with, when there is one. */
   project_id: number | null;
   /** The model asked for, by its name in the catalogue; null leaves it to the kind of worker. */
@@ -40,6 +46,16 @@ export interface WorkerRef {
   startedAt: Date | null;
 }
 
+/** What else is ended with a worker that is stopped. */
+export interface StartedToo {
+  /**
+   * The folder to clear of what workers left running with no parent, and
+   * since when; null while another piece is still at work in the same folder,
+   * whose leavings cannot be told from this one's.
+   */
+  leavings: { folder: string; since: Date } | null;
+}
+
 export type WorkerStarted =
   | { ok: true; session_id: number | null }
   /** It could not be started: the reason, in words for the record. */
@@ -52,8 +68,13 @@ export interface Worker {
   start(order: WorkOrder, place: WorkPlace): Promise<WorkerStarted>;
   /** Put something more in front of a worker while it works. False when it could not be given. */
   note(ref: WorkerRef, text: string): Promise<boolean>;
-  /** End the worker for good. Safe to call for one already gone. */
-  stop(ref: WorkerRef): Promise<void>;
+  /**
+   * End the worker for good. Safe to call for one already gone. With
+   * `started`, whatever the worker started and left running is ended too: a
+   * stopped worker must be fully stopped, or what it left goes on working
+   * under whatever takes its place.
+   */
+  stop(ref: WorkerRef, started?: StartedToo): Promise<void>;
   /** Whether the worker is still there to finish its piece. */
   alive(ref: WorkerRef): Promise<boolean>;
 }

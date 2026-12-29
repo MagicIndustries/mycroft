@@ -50,7 +50,7 @@ describe('the prompt a worker is started with', () => {
     expect(prompt.indexOf('saying hello')).toBeLessThan(prompt.indexOf('Call the file b.txt'));
     expect(prompt).toContain('which was set aside because what is wanted changed');
     expect(prompt).toContain('Its work was kept at /tmp/t8.');
-    expect(prompt).toContain('Start afresh in your own folder');
+    expect(prompt).toContain('Start afresh: do not carry that attempt on');
   });
 
   it('points at an earlier attempt worth reading when it stopped on a question', () => {
@@ -96,5 +96,29 @@ describe('an order read back from the record', () => {
       brief: null,
       amendments: ['x'],
     });
+  });
+});
+
+describe('where a piece is done, and what it reads first', () => {
+  it('says the folder is shared with the other pieces of the same work', () => {
+    const prompt = orderPrompt(order, PLACE);
+    expect(prompt).toContain('Other pieces of the same work are done in this folder too');
+    expect(prompt.indexOf(PLACE)).toBeLessThan(prompt.indexOf('Other pieces'));
+  });
+
+  it('names the skills a worker is to read from the library, and not otherwise', () => {
+    expect(orderPrompt(order, PLACE)).not.toContain('get_part');
+    const prompt = orderPrompt({ ...order, skills: ['tdd', 'code-review'] }, PLACE);
+    expect(prompt).toContain('read these skills');
+    expect(prompt).toContain('mycroft get_part tool');
+    expect(prompt).toContain('tdd, code-review');
+  });
+
+  it('keeps scratch and skills when an order is read back', () => {
+    const back = readOrder({ ...order, scratch: true, skills: ['tdd', ' ', 7] });
+    expect(back.scratch).toBe(true);
+    expect(back.skills).toEqual(['tdd']);
+    expect(readOrder(order).scratch).toBeUndefined();
+    expect(readOrder(order).skills).toBeUndefined();
   });
 });

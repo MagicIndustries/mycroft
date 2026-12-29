@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { mycroftHome } from '../home.js';
@@ -128,11 +128,13 @@ export async function prepareWorkspace(
   folder: string | null,
   /** The thread this one split out of and is waited on by, when there is one. */
   waitedOnBy: number | null = null,
+  /** Whether to say how work is laid out in parts: never to one already given a single piece. */
+  inParts: boolean = waitedOnBy === null,
 ): Promise<Workspace | { error: string }> {
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
   const home = `You are working in ${cwd}, a folder Mycroft made for this thread of work.`;
-  const parts = waitedOnBy === null ? [IN_PARTS] : [];
+  const parts = inParts ? [IN_PARTS] : [];
   if (folder === null)
     return {
       cwd,
@@ -254,6 +256,16 @@ export async function addRepo(
       'Commit your work on that branch, then report it with report_result. Do not push, merge or open a pull request yourself: when you report a result, Mycroft pushes the branch, opens the pull request, waits for CI and has the work reviewed by another model, and sends you anything that needs fixing. The work is delivered only when all of that has passed.',
     ],
   };
+}
+
+/** A thread's folder, whether or not it has been made yet. */
+export const threadFolder = (threadId: number) => join(workspaceRoot(), `t${threadId}`);
+
+/** The repo worktrees in a thread's folder, by their paths; none when the folder is not there. */
+export async function repoTrees(threadId: number): Promise<string[]> {
+  const folder = threadFolder(threadId);
+  const names = await readdir(folder).catch(() => [] as string[]);
+  return names.map((name) => join(folder, name)).filter((tree) => existsSync(join(tree, '.git')));
 }
 
 /** Whether a folder is the top of a git repo. */
