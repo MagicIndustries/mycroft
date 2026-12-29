@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { db } from '#db';
 import { coreTurn, type CoreTurnRow } from './coreTurn.table.js';
 import { coreTurnRepositoryBase as base } from './coreTurn.repository.base.js';
@@ -15,6 +15,20 @@ export const coreTurnRepository = {
       .select()
       .from(coreTurn)
       .where(eq(coreTurn.thread_id, threadId))
+      .orderBy(desc(coreTurn.id))
+      .limit(limit);
+    return rows.reverse();
+  },
+  /**
+   * A thread's newest turns in which something was said, oldest of them
+   * first. A turn that was only put on record (a worker's message dealt with
+   * in code, with nothing for the operator) has no reply and is left out.
+   */
+  async latestSpokenForThread(threadId: number, limit: number): Promise<CoreTurnRow[]> {
+    const rows = await db
+      .select()
+      .from(coreTurn)
+      .where(and(eq(coreTurn.thread_id, threadId), ne(coreTurn.reply, '')))
       .orderBy(desc(coreTurn.id))
       .limit(limit);
     return rows.reverse();
@@ -36,7 +50,14 @@ export const coreTurnRepository = {
     const rows = await db
       .select()
       .from(coreTurn)
-      .where(and(eq(coreTurn.thread_id, threadId), isNull(coreTurn.entry_id)))
+      .where(
+        and(
+          eq(coreTurn.thread_id, threadId),
+          isNull(coreTurn.entry_id),
+          // A turn with nothing said is on record only, and is not shown.
+          ne(coreTurn.reply, ''),
+        ),
+      )
       .orderBy(desc(coreTurn.id))
       .limit(limit);
     return rows.reverse();

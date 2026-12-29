@@ -101,11 +101,14 @@ export const packetsService = {
       await bridgeService.note({ from: input.from, text: input.summary.slice(0, 500) });
       return { id: 0, packet };
     }
-    const said = await bridgeService.report({
-      kind: input.kind === 'result' ? 'result' : 'message',
-      from: input.from,
-      text,
-    });
+    const said = await bridgeService.report(
+      {
+        kind: input.kind === 'result' ? 'result' : 'message',
+        from: input.from,
+        text,
+      },
+      'packet',
+    );
     return { id: said.id, packet };
   },
 

@@ -1,4 +1,5 @@
 import { createSystemActor, type Actor } from '@hodor/core';
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { CoreTurnTrigger } from '@app/shared/coreTurn/coreTurn.constants.js';
 import type { Delivery as DeliveryRow } from '@app/shared/delivery/delivery.schemas.js';
@@ -11,6 +12,7 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { briefAmendmentService } from '../briefAmendment/briefAmendment.service.js';
+import { busMessageService } from '../busMessage/busMessage.service.js';
 import { coreTurnService } from '../coreTurn/coreTurn.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { instructionPartService } from '../instructionPart/instructionPart.service.js';
@@ -32,7 +34,10 @@ import { threadService } from '../thread/thread.service.js';
 import { threadBriefService } from '../threadBrief/threadBrief.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { onWorkPacket } from '../threads/packets.service.js';
+import { messageKey } from '../threads/readyWords.js';
 import { onCoreLine, threadsService } from '../threads/threads.service.js';
+import { git } from '../threads/workspace.js';
+import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import {
@@ -43,6 +48,14 @@ import {
   SKILL_TURNS,
 } from './context.js';
 import { deliveryLine, deliveryWords, inMotion } from './delivery.js';
+import {
+  FROM_MESSAGE,
+  type MessageFacts,
+  messageHappened,
+  type MessageRepo,
+  messageStep,
+  quietUnderstood,
+} from './message.js';
 import {
   claudeCoreModel,
   type CoreAsk,
@@ -75,7 +88,8 @@ import { keptText, type WorkNews, workService } from './work.service.js';
 //
 // A turn is set off by a line the operator typed, or by something that
 // happened to the thread's work with nothing typed: a piece of work reported
-// its result, or one came to a problem. The core does no work itself. It
+// its result, one came to a problem, or a worker sent Mycroft a message in
+// place of its result (message.ts). The core does no work itself. It
 // starts pieces of work, adds to them, stops them and starts them again with a
 // change (work.service.ts), and workers do them (worker.ts).
 //
@@ -242,7 +256,8 @@ async function recordOf(thread: ThreadRow): Promise<{
       brief ? briefAmendmentService.findForBrief(brief.id) : [],
       workItemService.findForThread(thread.id),
       operatorQuestionService.findOpenForThread(thread.id),
-      coreTurnService.latestForThread(thread.id, RECENT_TURNS),
+      // Turns that were only put on record, with nothing said, are not read back.
+      coreTurnService.latestSpokenForThread(thread.id, RECENT_TURNS),
       workService.reposOf(thread),
       skillsFor(thread),
       deliveryService.findForThread(thread.id) as Promise<DeliveryRow[]>,
@@ -696,6 +711,8 @@ async function recordTurn(
     calls: { job: string; model: string; ok: boolean; durationMs: number }[];
     startedAt: number;
     skill: string | null;
+    /** Nothing was said: the turn is on record only, and the thread is not marked as having moved. */
+    quiet?: boolean;
   },
   actor: Actor,
 ): Promise<void> {
@@ -713,8 +730,59 @@ async function recordTurn(
     },
     actor,
   );
+  if (more.quiet) return;
   await threadService.update(threadId, { lastActivityAt: new Date() }, actor);
   await threadService.announce(threadId);
+}
+
+/** A worker's message that a turn of the core is reading (message.ts). */
+interface MessageAbout {
+  /** The piece its worker is doing. */
+  item: number;
+  /** The worker that sent it. */
+  session: { id: number; thread_id: number | null };
+  text: string;
+}
+
+/**
+ * Take a worker's message as its piece's packet: its result, or the question
+ * it stopped on. The packet is recorded for the worker and taken in as one it
+ * filed itself would be, so the piece comes to rest, its worker is ended and
+ * its repo work is delivered, with no further turn of the worker. Null when
+ * the piece is no longer under way: it came to rest some other way meanwhile.
+ */
+async function takeMessageAs(
+  about: MessageAbout,
+  kind: 'result' | 'needs_decision',
+): Promise<WorkNews | null> {
+  const item = await workItemService.findById(about.item);
+  if (item?.state !== 'working' || item.workThread_id === null) return null;
+  // In hand from before its record changes, as a packet being taken in is.
+  itemsInHand.add(item.id);
+  let news: WorkNews | null = null;
+  try {
+    const packet = await resultPacketService.record(
+      {
+        thread_id: item.workThread_id,
+        session_id: about.session.id,
+        kind,
+        source: 'agent',
+        summary: about.text.trim(),
+        body: FROM_MESSAGE,
+        details: null,
+      },
+      await systemActor(),
+    );
+    news = await workService.packet(
+      { id: about.session.id, thread_id: item.workThread_id },
+      packet,
+    );
+    if (news && news.item.planStep_id !== null)
+      await corePlanService.advance(news.item.thread_id).catch(() => undefined);
+  } finally {
+    if (!news) itemsInHand.delete(item.id);
+  }
+  return news;
 }
 
 /**
@@ -748,6 +816,8 @@ async function runTurn(
   fixed?: FixedTurn,
   /** The line is read a second time: a restart cut its first reading short. */
   again = false,
+  /** The worker's message the turn reads, when that is what happened. */
+  message?: MessageAbout,
 ): Promise<void> {
   const startedAt = Date.now();
   const actor = await systemActor();
@@ -768,6 +838,10 @@ async function runTurn(
   let afterRecord: (() => Promise<void>) | null = null;
   // The skill in use when the turn ends: as it was, unless the model takes one up or ends it.
   let skill = record.skill?.name ?? null;
+  // Nothing of the turn is shown: it is put on record only (a worker's message that needs nothing of the operator).
+  let quiet = false;
+  // A piece the turn itself told the operator of, marked as dealt with once the turn is on record.
+  let toldOf: number | null = null;
 
   const choice = trigger === 'line' && ask ? readChoice(line, ask.choices.length) : null;
   const shortcut = trigger === 'line' && choice === null ? readShortcut(line) : null;
@@ -927,17 +1001,41 @@ async function runTurn(
         const put = decision.ask ?? null;
         afterRecord = () => raiseAsk(thread, asking, put, actor);
       }
+      // A worker's message, taken as its piece's result or as the question it
+      // stopped on. The turn is itself the telling of it, by the same rule a
+      // result handed in is told by (telling.ts).
+      let unsaid = message !== undefined && decision.quiet === true;
+      let aside = '';
+      if (message && decision.takeAs) {
+        const news = await takeMessageAs(message, decision.takeAs);
+        if (!news) {
+          // It came to rest some other way while the message was read (its
+          // worker handed its result in after all): nothing is taken twice.
+          unsaid = true;
+          aside =
+            ' The piece had already come to rest when I read its message, so the message changed nothing.';
+        } else {
+          toldOf = news.item.id;
+          const put = decision.ask ?? null;
+          if (news.item.state === 'needs_operator')
+            afterRecord = () => raiseAsk(thread, news.item, put, actor);
+          unsaid = news.item.state === 'done' && (await tellingOf(news)).do === 'quiet';
+        }
+      }
       const reply = [decision.reply, ...done.notes].join('\n\n');
+      // Kept on record and not shown, unless the turn did something the
+      // operator must read: started work, or said that a step was not done.
+      quiet = unsaid && launch.length === 0 && done.notes.length === 0;
       turn = {
         action: decision.action,
-        understood: decision.understood,
-        reply,
+        understood: quiet ? `${decision.understood} ${reply}${aside}` : decision.understood,
+        reply: quiet ? '' : reply,
         model: using.name,
         ok: true,
       };
       // To a line: what it took the line to mean first, so a misreading shows
       // at once. With nothing typed there is nothing to have misread.
-      spoken = trigger === 'line' ? `${decision.understood}\n\n${reply}` : reply;
+      spoken = quiet ? '' : trigger === 'line' ? `${decision.understood}\n\n${reply}` : reply;
     } catch (error) {
       console.error('core could not take its turn', threadId, trigger, error);
       calls = [
@@ -966,7 +1064,18 @@ async function runTurn(
     }
   }
 
-  await recordTurn(threadId, trigger, entry, turn, { spoken, calls, startedAt, skill }, actor);
+  await recordTurn(
+    threadId,
+    trigger,
+    entry,
+    turn,
+    { spoken, calls, startedAt, skill, quiet },
+    actor,
+  );
+  if (toldOf !== null) {
+    await workService.dealtWith(toldOf);
+    itemsInHand.delete(toldOf);
+  }
   if (afterRecord) {
     await afterRecord().catch((e) => console.error('core could not raise a question', threadId, e));
     await threadService.announce(threadId);
@@ -1288,10 +1397,36 @@ export const coreService = {
     fixed?: FixedTurn,
     /** The line is read a second time: a restart cut its first reading short. */
     again = false,
+    /** The worker's message the turn reads, when that is what happened. */
+    message?: MessageAbout,
   ): Promise<void> {
     return inTurn(threadId, () =>
-      runTurn(threadId, trigger, entry, happened, asksAbout, fixed, again),
+      runTurn(threadId, trigger, entry, happened, asksAbout, fixed, again, message),
     );
+  },
+
+  /**
+   * Put on record, as a turn in its place among the thread's turns, something
+   * Mycroft dealt with in code that needs nothing of the operator: nothing is
+   * said in the thread, and the record says what was done and why.
+   */
+  note(
+    threadId: number,
+    trigger: CoreTurnTrigger,
+    turn: { action: string; understood: string },
+  ): Promise<void> {
+    return inTurn(threadId, async () => {
+      const startedAt = Date.now();
+      const [last] = await coreTurnService.latestForThread(threadId, 1);
+      await recordTurn(
+        threadId,
+        trigger,
+        null,
+        { ...turn, reply: '', model: 'code', ok: true },
+        { spoken: '', calls: [], startedAt, skill: last?.skill ?? null, quiet: true },
+        await systemActor(),
+      );
+    });
   },
 
   /**
@@ -1465,9 +1600,129 @@ onWorkPacket(async (session, packet) => {
   if (news) void dealWith('packet', news, piece !== undefined);
 });
 
+// One message of a piece's worker at a time, in the order they came: the
+// second of two sent together reads a record the first has already changed.
+// Keyed by the piece's own thread, which is where its worker is filed.
+const messageQueues = new Map<number, Promise<void>>();
+
+// How long a worker's turn end waits for a message of its own that is still
+// being dealt with. Not a measure of anything: it only has to stay under the
+// 110 seconds a session's Stop hook waits for Mycroft's answer (the plugin's
+// hooks.json), and the core's own model call gives up before that (model.ts).
+const MESSAGE_WAIT_MS = 100_000;
+
+/** How a piece's work stands in each repo of the thread it touches. */
+async function repoWorkOf(thread: ThreadRow, item: WorkItemRow): Promise<MessageRepo[]> {
+  const touched = workService.touches(item, await workService.reposOf(thread));
+  const out: MessageRepo[] = [];
+  for (const w of await threadWorktreeService.findForThread(thread.id)) {
+    if (!touched.includes(w.name) || w.landedAt !== null || !existsSync(w.tree)) continue;
+    const delivery = (await deliveryService.findForBranch(thread.id, w.branch, w.tree)) as
+      | DeliveryRow
+      | undefined;
+    out.push({
+      repo: w.name,
+      branch: w.branch,
+      ahead: Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0,
+      uncommitted: ((await git(w.tree, 'status', '--porcelain')) ?? '').split('\n').filter(Boolean)
+        .length,
+      delivery: delivery ? deliveryWords(delivery) : null,
+    });
+  }
+  return out;
+}
+
+/**
+ * A worker sent Mycroft a message (send_message to "mycroft") while doing its
+ * piece. It is never left unread: the plain cases are settled in code and put
+ * on record as a turn with nothing said (message.ts says which); anything
+ * else is read by a turn of the core, one model call for one message.
+ */
+async function workerSaid(
+  session: { id: number; thread_id: number | null },
+  message: { id: number; text: string },
+): Promise<void> {
+  if (session.thread_id === null) return;
+  const item = await workItemService.findForWorkThread(session.thread_id);
+  const thread = item ? await threadService.findById(item.thread_id) : undefined;
+  if (!item || !thread?.core || thread.closedAt) return;
+  const workers = (await agentSessionService.findForThreads([session.thread_id])).map((s) => s.id);
+  const key = messageKey(message.text);
+  const facts: MessageFacts = {
+    text: message.text,
+    item: { id: item.id, title: item.title, state: item.state, hasResult: item.packet_id !== null },
+    // The same words, sent earlier for this piece.
+    duplicate: (await busMessageService.findOfKindFrom(workers, 'message')).some(
+      (m) => m.id < message.id && messageKey(m.body) === key,
+    ),
+    repos: await repoWorkOf(thread, item),
+  };
+  let step = messageStep(facts);
+  const about: MessageAbout = { item: item.id, session, text: message.text };
+  if (step.do === 'ask_core') {
+    await coreService.turn(
+      thread.id,
+      'message',
+      null,
+      undefined,
+      messageHappened(facts),
+      undefined,
+      undefined,
+      false,
+      about,
+    );
+    return;
+  }
+  // Settled in code. The record of it comes first, in its place among the
+  // thread's turns; what the piece came to is then told as any result is.
+  const news = step.do === 'take_result' ? await takeMessageAs(about, 'result') : null;
+  if (step.do === 'take_result' && !news) {
+    // It came to rest some other way in that moment: nothing is taken twice.
+    const now = await workItemService.findById(item.id);
+    facts.item.state = now?.state ?? facts.item.state;
+    step = { do: 'nothing', why: 'at_rest' };
+  }
+  void coreService
+    .note(thread.id, 'message', {
+      action: step.do === 'take_result' ? 'take_message' : 'nothing',
+      understood: quietUnderstood(facts, step),
+    })
+    .catch((error) => console.error('core could not record a message', message.id, error));
+  if (news) void dealWith('message', news, true);
+}
+
+bridgeService.onToldMycroft((session, message) => {
+  const key = session.thread_id ?? 0;
+  const next = (messageQueues.get(key) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => workerSaid(session, message));
+  messageQueues.set(key, next);
+  void next
+    .catch(() => undefined)
+    .finally(() => {
+      if (messageQueues.get(key) === next) messageQueues.delete(key);
+    });
+  return next;
+});
+
 // A worker's turn ended (bridge.service.ts): one that handed nothing back is
 // told once to do so, and is a problem the second time.
 bridgeService.onWorkTurnEnded(async (session, said) => {
+  // A message it sent is still being dealt with: that may settle its piece
+  // (taken as its result), so the turn's end is judged once it has been. A
+  // worker whose turn has ended cannot be reached again, so this is the one
+  // moment to decide whether it is told to hand its work back.
+  const pending = session.thread_id === null ? undefined : messageQueues.get(session.thread_id);
+  if (pending) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      pending.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, MESSAGE_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
   const ended = await workService.turnEnded(session, said);
   if (!ended) return null;
   if ('keep' in ended) return ended.keep;

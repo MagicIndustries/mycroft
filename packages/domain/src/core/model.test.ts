@@ -312,3 +312,29 @@ describe('readDecision: the model for a piece, and results told at once', () => 
     ]);
   });
 });
+
+describe("readDecision: a worker's message", () => {
+  it('reads what the message is taken as, and that nothing need be shown', () => {
+    const taken = readDecision({
+      understood: 'The piece says it is finished.',
+      reply: 'I took that as its result.',
+      take_as: 'result',
+    });
+    expect(taken?.takeAs).toBe('result');
+    expect(taken?.action).toBe('take_message');
+    const quiet = readDecision({
+      understood: 'It reported progress.',
+      reply: 'Nothing to do.',
+      quiet: true,
+    });
+    expect(quiet?.quiet).toBe(true);
+    expect(quiet?.takeAs).toBeUndefined();
+    expect(quiet?.action).toBe('answer');
+  });
+
+  it('leaves out anything else given for it', () => {
+    const d = readDecision({ understood: 'x', reply: 'y', take_as: 'merge', quiet: 'yes' });
+    expect(d?.takeAs).toBeUndefined();
+    expect(d?.quiet).toBeUndefined();
+  });
+});

@@ -245,6 +245,13 @@ async function forWorkItem(session: Pick<Session, 'thread_id'>): Promise<boolean
 let workTurnEnded: ((session: Session, said: string | null) => Promise<string | null>) | null =
   null;
 let workGone: ((session: Session) => Promise<void>) | null = null;
+// Told when a session sends Mycroft itself a message (send_message to
+// "mycroft"): until this, such a message was stored and nothing read it, so a
+// session that said "ready to merge" waited on Mycroft for good. The core
+// listens for its workers', and the done gate for every other thread's.
+// Registered, so this file imports neither.
+type ToldMycroft = (session: Session, message: { id: number; text: string }) => Promise<void>;
+const toldMycroft: ToldMycroft[] = [];
 
 /**
  * The thread of a finished session that nothing holds for more work, or null
@@ -1324,7 +1331,12 @@ export const bridgeService = {
   },
 
   /** Something a session is telling Mycroft itself: a message, or the result of a task. */
-  async report(input: BridgeReport): Promise<{ id: number }> {
+  async report(
+    input: BridgeReport,
+    // `packet`: the bus line a result packet is also said as (packets.service.ts).
+    // The packet itself is what is acted on, so nobody is told of the line.
+    origin: 'session' | 'packet' = 'session',
+  ): Promise<{ id: number }> {
     const actor = await systemActor();
     const sender = await agentSessionService.resolveLive(input.from);
     const message = await busMessageService.create(
@@ -1347,7 +1359,19 @@ export const bridgeService = {
       actor,
     );
     if (sender) await agentSessionService.announce(sender.id);
+    // A message of the session's own to Mycroft is acted on, not only kept.
+    // Not waited for: the session's call is answered at once.
+    if (sender && input.kind === 'message' && origin === 'session')
+      for (const told of toldMycroft)
+        void told(sender, { id: message.id, text: input.text }).catch((error) =>
+          console.error('a message to Mycroft could not be acted on', message.id, error),
+        );
     return { id: message.id };
+  },
+
+  /** Be told when a session sends Mycroft itself a message. */
+  onToldMycroft(told: ToldMycroft): void {
+    toldMycroft.push(told);
   },
 
   /**

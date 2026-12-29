@@ -6,7 +6,9 @@
 // its pull request, sent it back to be fixed). `handover`: everything is done
 // and delivered, and the thread is handed to the operator to look at.
 // `plan`: a step of the thread's plan failed or was set aside, and the
-// operator is asked what to do about it.
+// operator is asked what to do about it. `message`: a worker sent Mycroft a
+// message while doing its piece (send_message to "mycroft"), in place of or
+// before handing in its result.
 export const CORE_TURN_TRIGGER = [
   'line',
   'packet',
@@ -15,5 +17,6 @@ export const CORE_TURN_TRIGGER = [
   'handover',
   'delivery',
   'plan',
+  'message',
 ] as const;
 export type CoreTurnTrigger = (typeof CORE_TURN_TRIGGER)[number];

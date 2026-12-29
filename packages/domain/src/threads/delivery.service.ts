@@ -14,6 +14,8 @@ import type { ThreadWorktree as WorktreeRow } from '@app/shared/threadWorktree/t
 import { alerts } from '#providers';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { bridgeService } from '../bridge/bridge.service.js';
+import { busMessageService } from '../busMessage/busMessage.service.js';
 import { decisionsService } from '../decisions/decisions.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
@@ -51,6 +53,7 @@ import {
   stageAfter,
 } from './doneGate.js';
 import { packetText, standingResult } from './packets.js';
+import { messageKey, saysReady } from './readyWords.js';
 import {
   adjustmentLines,
   findingLines,
@@ -1615,6 +1618,22 @@ agentSessionService.onStoppedWorking((threadId) => {
     if (latest.createdAt.getTime() <= lastLook) return;
     if (await hasGatedWork(thread)) await lookAt(thread, 'finished');
   })().catch(() => undefined);
+});
+
+// A session told Mycroft itself, in a message, that its work is finished
+// ("ready to merge: …") and reported no result: nothing read the message, and
+// the session waited on Mycroft for good (2026-12-29). In a thread with a
+// session of its own, such a message is the session finishing: the gate looks
+// at the thread now. The same words sent again start nothing more. (A worker
+// of the core's is answered by the core: core/core.service.ts.)
+bridgeService.onToldMycroft(async (session, message) => {
+  if (session.thread_id === null || !saysReady(message.text)) return;
+  const thread = await threadService.findById(session.thread_id);
+  if (!thread || thread.closedAt || thread.core || thread.kind !== 'work') return;
+  const key = messageKey(message.text);
+  const before = await busMessageService.findOfKindFrom([session.id], 'message');
+  if (before.some((m) => m.id < message.id && messageKey(m.body) === key)) return;
+  if (await hasGatedWork(thread)) await lookAt(thread, 'finished');
 });
 
 // A thread split out of a batch closed by some other way than the gate (it
