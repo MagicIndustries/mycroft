@@ -17,8 +17,9 @@ import { workService } from './work.service.js';
 // (stalled.job.ts), which also catches what was missed at the time for any
 // other reason (a process killed outright).
 //
-// - A line the operator typed, or a piece's result, that got no turn of the
-//   core is picked up (core.service's recover()).
+// - A line the operator typed, a piece's result, or a message a worker sent
+//   to Mycroft, that got no turn of the core is picked up (core.service's
+//   recover()).
 // - Work that stands still for no reason on record is moved: an item that
 //   waits with room to start is started, and one recorded as under way whose
 //   worker is gone is started again from its order, once; a second loss makes
@@ -43,6 +44,8 @@ export interface Recovered {
   packets: number;
   pieces: number;
   lines: number;
+  /** Messages sessions sent to Mycroft that were stored and never dealt with, dealt with now. */
+  messages: number;
 }
 
 // One check at a time: the one at boot and the first scheduled one can meet.
@@ -120,4 +123,4 @@ export const coreRecoverService = {
 
 /** What a check did, in a line, for the record of the run. */
 export const recoveredText = (r: Recovered): string =>
-  `${r.unfinished} piece(s) of work unfinished; ${r.started} started that waited with room; ${r.restarted} started again after their worker was lost; ${r.problems} called a problem; ${r.delivering} repo(s) of finished work taken to be delivered; ${r.packets + r.pieces} result(s) and ${r.lines} line(s) that had no turn picked up`;
+  `${r.unfinished} piece(s) of work unfinished; ${r.started} started that waited with room; ${r.restarted} started again after their worker was lost; ${r.problems} called a problem; ${r.delivering} repo(s) of finished work taken to be delivered; ${r.packets + r.pieces} result(s), ${r.lines} line(s) and ${r.messages} message(s) from workers that had no turn picked up`;

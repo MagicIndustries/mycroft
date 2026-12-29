@@ -1520,12 +1520,20 @@ export const coreService = {
    *   in now, as if it had just arrived;
    * - a piece that came to rest and was never dealt with (`toldAt` is empty)
    *   is dealt with: told, or by rule not told yet;
-   * - a line the operator typed that has no turn is read now.
+   * - a line the operator typed that has no turn is read now;
+   * - a message a worker sent to Mycroft that was stored and never dealt with
+   *   (it arrived as the server went down) is dealt with now, before the
+   *   rest: taken as its piece's result, it settles a piece that would
+   *   otherwise be found with no worker and started again.
    *
    * Whatever a turn of this process is already on is left to it.
    */
-  async recover(): Promise<{ packets: number; pieces: number; lines: number }> {
-    const came = { packets: 0, pieces: 0, lines: 0 };
+  async recover(): Promise<{ packets: number; pieces: number; lines: number; messages: number }> {
+    const came = { packets: 0, pieces: 0, lines: 0, messages: 0 };
+    came.messages = await bridgeService.retellMycroft().catch((error) => {
+      console.error('core could not pick up messages left unread', error);
+      return 0;
+    });
     for (const thread of await threadService.findOpenCore()) {
       for (const item of await workItemService.findForThread(thread.id)) {
         if (itemsInHand.has(item.id) || workService.isStarting(item.id)) continue;

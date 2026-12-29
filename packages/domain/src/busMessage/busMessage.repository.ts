@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { db } from '#db';
 import { busMessageRepositoryBase as base } from './busMessage.repository.base.js';
 import { busMessage, type BusMessageRow } from './busMessage.table.js';
@@ -56,6 +56,24 @@ export const busMessageRepository = {
       .from(busMessage)
       .where(
         and(inArray(busMessage.fromSession_id, sessionIds), isNotNull(busMessage.toSession_id)),
+      )
+      .orderBy(asc(busMessage.id));
+  },
+  /**
+   * Messages sessions sent to Mycroft itself that nobody has finished acting
+   * on, oldest first (bridge/toldMycroft.ts): stored as waiting, and marked
+   * delivered once they were dealt with.
+   */
+  findUnreadToMycroft(): Promise<BusMessageRow[]> {
+    return db
+      .select()
+      .from(busMessage)
+      .where(
+        and(
+          isNull(busMessage.toSession_id),
+          eq(busMessage.kind, 'message'),
+          eq(busMessage.status, 'queued'),
+        ),
       )
       .orderBy(asc(busMessage.id));
   },

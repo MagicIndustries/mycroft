@@ -60,6 +60,7 @@ import { harnessNotice, promptKind } from './promptKind.js';
 import { awaitsFirstPrompt, FIRST_PROMPT_WAIT_MS } from './firstPrompt.js';
 import { forThread } from '../ownCall/context.js';
 import { mycroftHome } from '../home.js';
+import { makeToldMycroft, type ToldListener } from './toldMycroft.js';
 
 type Session = NonNullable<Awaited<ReturnType<typeof agentSessionService.findById>>>;
 
@@ -250,8 +251,15 @@ let workGone: ((session: Session) => Promise<void>) | null = null;
 // session that said "ready to merge" waited on Mycroft for good. The core
 // listens for its workers', and the done gate for every other thread's.
 // Registered, so this file imports neither.
-type ToldMycroft = (session: Session, message: { id: number; text: string }) => Promise<void>;
-const toldMycroft: ToldMycroft[] = [];
+// Such a message is stored as waiting and marked as read once they have
+// finished with it, so one that arrived as the server went down is found
+// still waiting when it starts, and handed over then (toldMycroft.ts).
+const toldMycroft = makeToldMycroft<Session>({
+  markRead: async (id) => busMessageService.markDelivered([id], await systemActor()),
+  findUnread: () => busMessageService.findUnreadToMycroft(),
+  sessionOf: (id) => agentSessionService.findById(id),
+  failed: (id, error) => console.error('a message to Mycroft could not be acted on', id, error),
+});
 
 /**
  * The thread of a finished session that nothing holds for more work, or null
@@ -1339,14 +1347,17 @@ export const bridgeService = {
   ): Promise<{ id: number }> {
     const actor = await systemActor();
     const sender = await agentSessionService.resolveLive(input.from);
+    // A message of the session's own to Mycroft is acted on, not only kept:
+    // it waits until that is done, and anything else is read as it is stored.
+    const acted = sender !== undefined && input.kind === 'message' && origin === 'session';
     const message = await busMessageService.create(
       {
         fromSession_id: sender?.id ?? null,
         toSession_id: null,
         kind: input.kind,
         body: input.text,
-        status: 'delivered',
-        deliveredAt: new Date(),
+        status: acted ? 'queued' : 'delivered',
+        deliveredAt: acted ? null : new Date(),
       },
       actor,
     );
@@ -1359,19 +1370,24 @@ export const bridgeService = {
       actor,
     );
     if (sender) await agentSessionService.announce(sender.id);
-    // A message of the session's own to Mycroft is acted on, not only kept.
     // Not waited for: the session's call is answered at once.
-    if (sender && input.kind === 'message' && origin === 'session')
-      for (const told of toldMycroft)
-        void told(sender, { id: message.id, text: input.text }).catch((error) =>
-          console.error('a message to Mycroft could not be acted on', message.id, error),
-        );
+    if (sender && acted) void toldMycroft.tell(sender, { id: message.id, text: input.text });
     return { id: message.id };
   },
 
   /** Be told when a session sends Mycroft itself a message. */
-  onToldMycroft(told: ToldMycroft): void {
-    toldMycroft.push(told);
+  onToldMycroft(told: ToldListener<Session>): void {
+    toldMycroft.on(told);
+  },
+
+  /**
+   * Hand over the messages sessions sent to Mycroft that a restart left
+   * unread: stored, with nobody having finished acting on them. Resolves once
+   * each is dealt with, with how many there were. One being acted on now is
+   * left to that.
+   */
+  retellMycroft(): Promise<number> {
+    return toldMycroft.unread();
   },
 
   /**

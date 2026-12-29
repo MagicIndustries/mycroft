@@ -14,6 +14,7 @@ export const busMessageService = {
   findOfKindFrom: (sessionIds: number[], kind: Parameters<typeof repo.findOfKindFrom>[1]) =>
     repo.findOfKindFrom(sessionIds, kind),
   findSentBy: (sessionIds: number[]) => repo.findSentBy(sessionIds),
+  findUnreadToMycroft: () => repo.findUnreadToMycroft(),
 
   /** Mark exactly these messages delivered — the ones that were actually handed over. */
   async markDelivered(ids: number[], actor: Actor) {
