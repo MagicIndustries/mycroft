@@ -36,8 +36,8 @@ export interface CoreRecord {
     work: number | null;
     question: string;
     choices: string[];
-    /** What it is about when not a piece of work: a delivery that is stuck, or the thread handed over. */
-    about?: 'delivery' | 'handover';
+    /** What it is about when not a piece of work: a delivery that is stuck, the thread handed over, or a step of the plan that failed or was set aside. */
+    about?: 'delivery' | 'handover' | 'plan';
   } | null;
   /** The skills in the library, each with a line on what it is for. */
   skills?: { name: string; summary: string }[];
@@ -158,9 +158,11 @@ export function contextText(record: CoreRecord): string {
           ? ': the thread is handed to them, ready to look at'
           : record.ask.about === 'delivery'
             ? ', about finished work that could not be delivered'
-            : record.ask.work === null
-              ? ''
-              : `, about work item #${record.ask.work}`
+            : record.ask.about === 'plan'
+              ? ', about a step of the plan that failed or was set aside'
+              : record.ask.work === null
+                ? ''
+                : `, about work item #${record.ask.work}`
       }:`,
       oneLine(record.ask.question),
       ...(record.ask.choices.length > 0

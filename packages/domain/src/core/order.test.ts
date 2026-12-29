@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orderPrompt, readOrder, type WorkOrder } from './order.js';
+import { orderPrompt, readOrder, type WorkOrder, modelNamed } from './order.js';
 
 const order: WorkOrder = {
   title: 'Notes folder',
@@ -122,5 +122,23 @@ describe('where a piece is done, and what it reads first', () => {
     expect(back.skills).toEqual(['tdd']);
     expect(readOrder(order).scratch).toBeUndefined();
     expect(readOrder(order).skills).toBeUndefined();
+  });
+});
+
+describe('the model, the line and the telling an order carries', () => {
+  it('keeps them through the record', () => {
+    const full: WorkOrder = { ...order, model: 'haiku', tell: true, line: 42, fix: true };
+    expect(readOrder(JSON.parse(JSON.stringify(full)))).toEqual(full);
+    // Anything of the wrong shape is left out.
+    const read = readOrder({ title: 'T', ask: 'A', model: '', tell: 'yes', line: '4', fix: 1 });
+    expect(read).toEqual({ title: 'T', ask: 'A', brief: null, amendments: [] });
+  });
+
+  it('finds the model in the catalogue the operator named', () => {
+    const catalogue = ['haiku', 'sonnet', 'opus'];
+    expect(modelNamed('haiku', catalogue)).toBe('haiku');
+    expect(modelNamed('Haiku', catalogue)).toBe('haiku');
+    expect(modelNamed('Claude Opus 4', catalogue)).toBe('opus');
+    expect(modelNamed('gpt-9', catalogue)).toBeNull();
   });
 });

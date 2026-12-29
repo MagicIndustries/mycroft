@@ -44,6 +44,22 @@ export interface WorkOrder {
   repos?: string[];
   /** Skills from Mycroft's library the worker is to read before it starts, by name. */
   skills?: string[];
+  /**
+   * The model its worker runs on, by its name in the catalogue, when the
+   * operator's line asked for one ("use haiku for this"). Absent, the usual
+   * routing chooses (workers/claudeCode.ts).
+   */
+  model?: string;
+  /**
+   * True when what the piece finds or makes is something the operator asked
+   * to be told or shown (research, a question answered, a file to see): its
+   * result is told at once, whatever else is under way (telling.ts).
+   */
+  tell?: boolean;
+  /** The line the operator typed that the piece was started from (a thread entry): pieces of one line are told of together. */
+  line?: number;
+  /** True for a fix Mycroft started on the way to delivering finished work: the delivery speaks for it. */
+  fix?: boolean;
 }
 
 /**
@@ -58,6 +74,23 @@ export function touchedRepos(
 ): string[] {
   if (order.scratch) return [];
   return order.repos && order.repos.length > 0 ? [...order.repos] : [...threadRepos];
+}
+
+/**
+ * The model in the catalogue a name the operator used stands for ("haiku",
+ * "Claude Haiku", "opus 4"): the one whose name is the word they said, or is
+ * a word of it. Null when it answers to none, and the usual routing chooses.
+ */
+export function modelNamed(said: string, catalogue: readonly string[]): string | null {
+  const words = said
+    .toLowerCase()
+    .split(/[^a-z0-9.]+/)
+    .filter(Boolean);
+  return (
+    catalogue.find((name) => name.toLowerCase() === said.trim().toLowerCase()) ??
+    catalogue.find((name) => words.includes(name.toLowerCase())) ??
+    null
+  );
 }
 
 const AGAIN: Record<NonNullable<WorkOrder['again']>, string> = {
@@ -101,6 +134,10 @@ export function readOrder(value: unknown): WorkOrder {
     ...(Array.isArray(o['skills']) && o['skills'].some((k) => str(k))
       ? { skills: o['skills'].flatMap((k) => str(k) ?? []) }
       : {}),
+    ...(str(o['model']) ? { model: str(o['model']) as string } : {}),
+    ...(o['tell'] === true ? { tell: true } : {}),
+    ...(typeof o['line'] === 'number' && Number.isInteger(o['line']) ? { line: o['line'] } : {}),
+    ...(o['fix'] === true ? { fix: true } : {}),
   };
 }
 

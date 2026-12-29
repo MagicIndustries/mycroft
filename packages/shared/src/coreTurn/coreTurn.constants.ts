@@ -5,6 +5,8 @@
 // `delivery`: Mycroft took finished work a step on its way (pushed it, opened
 // its pull request, sent it back to be fixed). `handover`: everything is done
 // and delivered, and the thread is handed to the operator to look at.
+// `plan`: a step of the thread's plan failed or was set aside, and the
+// operator is asked what to do about it.
 export const CORE_TURN_TRIGGER = [
   'line',
   'packet',
@@ -12,5 +14,6 @@ export const CORE_TURN_TRIGGER = [
   'stalled',
   'handover',
   'delivery',
+  'plan',
 ] as const;
 export type CoreTurnTrigger = (typeof CORE_TURN_TRIGGER)[number];

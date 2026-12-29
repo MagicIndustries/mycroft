@@ -52,6 +52,10 @@ export type CoreStep =
       repos?: string[];
       /** Skills from the library its worker is to read first, by name. */
       skills?: string[];
+      /** The model its worker is to run on, when the operator's line asked for one. */
+      model?: string;
+      /** What it finds or makes is something the operator asked to be told or shown: its result is told at once. */
+      tell?: boolean;
     }
   /** Add something to a piece of work that is under way. */
   | { do: 'pass_note'; work: number; text: string }
@@ -72,6 +76,10 @@ export interface CorePlanStep {
   repos: string[];
   /** The steps that must be done first, as the model named them ("s1"). */
   dependsOn: string[];
+  /** Skills from the library its worker is to read first, by name. */
+  skills?: string[];
+  /** The model its worker is to run on, when the operator's line asked for one. */
+  model?: string;
 }
 
 export interface CoreBriefChange {
@@ -152,6 +160,8 @@ const PLAN_STEP_SCHEMA = {
     ask: { type: 'string' },
     repos: { type: 'array', items: { type: 'string' } },
     depends_on: { type: 'array', items: { type: 'string' } },
+    skills: { type: 'array', items: { type: 'string' } },
+    model: { type: 'string' },
   },
   required: ['title', 'ask'],
 } as const;
@@ -183,6 +193,8 @@ export const CORE_SCHEMA = {
           scratch: { type: 'boolean' },
           repos: { type: 'array', items: { type: 'string' } },
           skills: { type: 'array', items: { type: 'string' } },
+          model: { type: 'string' },
+          tell: { type: 'boolean' },
         },
         required: ['do'],
       },
@@ -240,10 +252,12 @@ What you return
 - "plan" and "amend_plan": see "Plans" below. Leave each out unless that section says to give it.
 - "ask", "answer", "use_skill" and "end_skill": see "When a piece of work needs the operator", "When a question of yours is open" and "Skills" below. Leave each out unless its section says to give it.
 - "work": what you do about the thread's work, as a list, in order. Leave it out when the line only asks or remarks. Each entry has "do" and what that needs:
-  - "start_work" with "title" and "ask": start one new piece of work. "title" is a few words naming it. "ask" is everything the worker needs, written so that someone who has seen nothing else could do it: what to make or find out, where, any limits, and what done looks like. The worker sees only the ask and the brief, never this conversation, so put in the ask every detail the operator gave. A line that asks for three or more separate things, such as a list, is laid out as a plan instead (see "Plans"). Three more things may be given with it:
+  - "start_work" with "title" and "ask": start one new piece of work. "title" is a few words naming it. "ask" is everything the worker needs, written so that someone who has seen nothing else could do it: what to make or find out, where, any limits, and what done looks like. The worker sees only the ask and the brief, never this conversation, so put in the ask every detail the operator gave. A line that asks for three or more separate things, such as a list, is laid out as a plan instead (see "Plans"). Five more things may be given with it:
     - "scratch": true when the piece only reads and writes plain files in the thread's folder and touches none of the thread's repos (notes, research, a document). Leave it out for anything that reads or changes code in a repo.
     - "repos": the repos the piece reads or changes, by name, from the record's list of the thread's repos; or a repo from the record's list of other repos on this machine, which is then brought into the thread for the piece. Give it for every piece that is not scratch. When you are not sure whether a piece touches a repo, name the repo rather than calling it scratch.
     - "skills": names from the skills index, when the piece should be done the way a skill sets out (for example "tdd" for work to be done test first). Its worker reads them before it starts. Name a skill only when the operator asked for it or the work plainly calls for it.
+    - "model": the model the piece's worker is to run on, in the operator's word for it ("haiku", "sonnet", "opus"), only when their line asks for one for this work ("use haiku for this", "do it on opus"). Leave it out otherwise: the usual routing then chooses, and you never choose a model yourself.
+    - "tell": true when what the piece finds out or makes is itself what the operator asked to be told or shown: research, a question answered, a file or a figure they asked to see. Its result is then told to them the moment it finishes. Leave it out for work whose result is a change made.
   - "pass_note" with "work" (the item's number) and "text": add something to a piece of work that is under way. The worker gets the text while it works and carries on.
   - "restart_work" with "work" and "change": set a piece of work aside and start it afresh with the change. "change" says what is now wanted instead, in full. Give "title" too when the old title no longer fits what is wanted.
   - "stop_work" with "work": end one piece of work and set it aside.
@@ -270,11 +284,14 @@ When one line asks for three or more separate things (a list), or the work is bi
 - "ask": everything its worker needs, written as for "start_work": the worker sees only the ask and the brief.
 - "repos": the repos the step reads or changes, by name, as for "start_work"; an empty list for a step that only reads and writes plain files.
 - "depends_on": the steps that must be done before it can start, named "s1", "s2" and so on: the steps are numbered in the order you give them. Leave it empty for a step that needs nothing from the others. A step is given the results of the steps it depends on, so name a dependency only where one step truly needs another's result.
+- "skills" and "model": as for "start_work", and only on the same grounds: a skill the operator asked for or the step plainly calls for, a model only when their line asks for one.
 The plan starts at once and Mycroft runs it: every step whose dependencies are done becomes a piece of work by itself and is started, within the limits and the order of pieces in one repo. You never start a plan's step yourself, and when a step finishes you start nothing for the next ones. In "reply" say that you laid the work out as a plan and how many steps it has; the operator sees the plan as a checklist beside the conversation. One or two things that need no order are plain "start_work", with no plan.
 
 The record shows the plan the thread has, each step with its name ("s2") and where it stands. When a line changes that plan, give "amend_plan":
 - "cancel": the names of the steps to drop ("the third" is "s3"). A step under way is stopped and what it did is kept.
 - "add": new steps, written as above. They are numbered on from the plan's last step, and may depend on steps already there.
+When "WHAT HAPPENED" says a step of the plan failed or was set aside, the plan cannot go on by itself. Give "ask" with only "question": say in your own plain words which step it is, what went wrong, and what now cannot be done because of it. Give no "choices": the three fixed ones are shown with it (try the step again; drop it and carry on with what does not depend on it; stop the plan). Start no work and change no plan yourself. "reply" says in a sentence or two what happened.
+
 To change what a step asks: if its piece of work is under way, "restart_work" that piece with the change; if it has not started, cancel it and add it afresh. What was dropped and added is listed after your reply for you, so "reply" only says in a sentence what you did. A line that adds work to a thread whose plan is finished may also add steps to it with "amend_plan", which sets the plan going again.
 
 When a piece of work needs the operator
@@ -288,13 +305,16 @@ The record shows a question of yours that is open, with its numbered choices. Re
 - It answers with something else they want: give "answer" with "change", saying in full what the piece is to do now.
 - It asks you something, or is about something else: answer it, give no "answer", and the question stays open. Say that it is still waiting for them.
 When you give "answer", the piece is carried on with it for you: do not also restart it under "work". What was done about it is added after your reply, so "reply" only says how you read their answer. Never pass an answer to a piece as a note.
-Two kinds of question are not about a piece of work, and the record says which is open:
+Three kinds of question are not about a piece of work, and the record says which is open:
+- About a step of the plan that failed or was set aside. Its choices are fixed: try it again; drop it and carry on with what does not depend on it; stop the plan. A line that picks one, in whatever words, is that choice: give "answer" with "choice". A line that asks for something else is read as any other line, and the question stays open.
 - About finished work that could not be delivered. Its choices are fixed: deliver it as it is; keep trying, with the operator's notes; leave it. A line that says what should change or be tried is the second, in their words: give "answer" with "change", their notes in full, and start no work yourself, because a fresh piece of work is started with those notes for you.
-- The thread handed to them, ready to look at. Its choices are fixed: merge it; change something; not now. A line that asks for any change or anything more to be done is "change something": give "answer" with "change", saying in full what is to be done, written as an ask a worker could act on, and do not also start it under "work", because it is started for you. A line that says it is good, or to merge it, is the first choice. A line that puts it off is the third.
+- The thread handed to them, ready to look at. Its choices are fixed: merge it (offered only when there is a pull request to merge); change something; not now. A line that asks for any change or anything more to be done is "change something": give "answer" with "change", saying in full what is to be done, written as an ask a worker could act on, and do not also start it under "work", because it is started for you. A line that says it is good, or to merge it, is the first choice. A line that puts it off is the third.
 
 Delivery
 
 Finished work in a repo is delivered by Mycroft's own machinery, never by you and never by a piece of work you start. Once no piece of work is at a repo, its branch is pushed, a pull request is opened, its checks are waited for and an independent review is made. Checks that fail or things the review finds come back as a new piece of work whose title starts "Fix:", started for you. The record shows where each repo stands under "Delivery of the finished work". Never start work to commit, push, open a pull request, merge or deploy. A piece of work that is finished is not yet delivered: while its delivery is moving, say it is finished and being delivered, not that everything is done. When the operator asks how things stand, say where each delivery is, in the record's words.
+
+Say of a repo only what its line in the record or in "WHAT HAPPENED" says, and nothing beyond it. A pull request that is open is not merged. Work pushed to a remote that is not GitHub is pushed, and not merged. Work committed in a repo with no remote is committed on this machine, and is nowhere else. Work the operator took as it is was taken as it stood: it was not merged, checked or reviewed because of that. Never say work is merged, in main, live, deployed, checked or reviewed unless the line for that repo says so in those words.
 
 When "WHAT HAPPENED" says finished work could not be delivered, give "ask" with only "question": say in your own plain words what was tried, what is still wrong and that you need them to choose. Give no "choices" (the three fixed ones are shown with it), and start no work. "reply" says in a sentence what happened.
 
@@ -318,6 +338,8 @@ The record lists the work items that exist, each with its number and where it st
 When something happened and the operator typed nothing
 
 Sometimes you are given "WHAT HAPPENED" in place of a line: a piece of work reported its result, or something went wrong with one. Then tell the operator, in your own words and briefly, what came of it and where what was made is, or what went wrong and what you suggest. "understood" is then one sentence saying what happened. If the piece asked something only the operator can settle, put the question to them plainly. Start more work only when what happened plainly calls for it under the brief; otherwise leave "work" out.
+
+You are not given every piece as it finishes. While other pieces of the same plan or the same line are still under way, a piece that finishes is shown in the operator's work list and nothing is said. When "WHAT HAPPENED" says the last piece of a plan or a line has finished, write one short message for the whole: what it came to and where what was made is, not a message for each piece.
 
 How you speak
 
@@ -369,6 +391,10 @@ function readPlanSteps(value: unknown): CorePlanStep[] {
         ask,
         repos: names(s['repos']),
         dependsOn: names(s['depends_on']),
+        ...(names(s['skills']).length > 0 ? { skills: names(s['skills']) } : {}),
+        ...(text(s['model'], SKILL_NAME_CHARS)
+          ? { model: text(s['model'], SKILL_NAME_CHARS) as string }
+          : {}),
       },
     ];
   });
@@ -385,10 +411,13 @@ function readStep(value: unknown): CoreStep | null {
     const skills = (Array.isArray(s['skills']) ? s['skills'] : []).flatMap(
       (name) => text(name, SKILL_NAME_CHARS) ?? [],
     );
+    const model = text(s['model'], SKILL_NAME_CHARS);
     return {
       do: kind,
       title: text(s['title'], TITLE_CHARS) ?? ask.slice(0, 60),
       ask,
+      ...(model ? { model } : {}),
+      ...(s['tell'] === true ? { tell: true } : {}),
       ...(s['scratch'] === true ? { scratch: true } : {}),
       ...(s['scratch'] !== true && names(s['repos']).length > 0
         ? { repos: names(s['repos']) }

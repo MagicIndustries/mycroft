@@ -50,6 +50,21 @@ export const threadEntryRepository = {
     const of = (kind: string) => rows.find((r) => r.kind === kind)?.n ?? 0;
     return { notes: of('note'), queued: of('later') };
   },
+  /** The lines typed into these threads that nothing has answered yet, oldest first. */
+  findUnansweredPrompts(ids: number[]): Promise<ThreadEntryRow[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(threadEntry)
+      .where(
+        and(
+          inArray(threadEntry.thread_id, ids),
+          eq(threadEntry.kind, 'prompt'),
+          isNull(threadEntry.doneAt),
+        ),
+      )
+      .orderBy(asc(threadEntry.id));
+  },
   /** Everything typed into these threads, oldest first. */
   findForThreads(ids: number[]): Promise<ThreadEntryRow[]> {
     if (ids.length === 0) return Promise.resolve([]);

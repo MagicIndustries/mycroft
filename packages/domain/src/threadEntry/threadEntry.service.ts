@@ -8,6 +8,7 @@ export const threadEntryService = {
   ...base,
   // -- custom domain methods below --
   findForThreads: (ids: number[]) => repo.findForThreads(ids),
+  findUnansweredPrompts: (ids: number[]) => repo.findUnansweredPrompts(ids),
   findGeneral: (limit: number) => repo.findGeneral(limit),
   findWaitingForRoom: (words: string) => repo.findWaitingForRoom(words),
   countOpen: () => repo.countOpen(),

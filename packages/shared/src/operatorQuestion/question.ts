@@ -11,9 +11,21 @@ import { THREAD_RELATION } from '../thread/thread.constants.js';
  * The choices of the core's own questions. On finished work it could not
  * deliver: take it as delivered as it is, send it back with the operator's
  * notes, or leave it. On the thread handed over: merge it, change something,
- * or not now.
+ * or not now. On a step of its plan that failed or was set aside: try it
+ * again, drop it and carry on with what does not depend on it, or stop the
+ * plan.
  */
-export const CORE_CHOICE = ['deliver', 'send_back', 'leave', 'merge', 'change', 'not_now'] as const;
+export const CORE_CHOICE = [
+  'deliver',
+  'send_back',
+  'leave',
+  'merge',
+  'change',
+  'not_now',
+  'retry_step',
+  'drop_step',
+  'stop_plan',
+] as const;
 export type CoreChoice = (typeof CORE_CHOICE)[number];
 
 /** What Mycroft does when an option is chosen. */
@@ -92,10 +104,13 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
   // twice. Carried out only on a question Mycroft asked.
   z.object({
     do: z.literal('core_choice'),
-    about: z.enum(['delivery', 'handover']),
+    about: z.enum(['delivery', 'handover', 'plan']),
     choice: z.enum(CORE_CHOICE),
     thread_id: z.number().int(),
     signature: z.string().max(2000).optional(),
+    /** About a plan: the step that failed or was set aside (its row), and the piece of work that did it, so the same failure is asked about once. */
+    step: z.number().int().optional(),
+    work: z.number().int().nullable().optional(),
   }),
   z.object({
     do: z.literal('settle_delivery'),

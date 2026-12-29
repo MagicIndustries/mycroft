@@ -11,12 +11,15 @@ import { PurposeMark } from './PurposeMark.js';
 
 /** What each choice of Mycroft's own questions does, said as it is. */
 const CORE_CHOICE_DOES: Record<CoreChoice, string> = {
-  deliver: 'counts the work as delivered as it stands, and merges nothing',
+  deliver: 'takes the work as it stands, and pushes and merges nothing more',
   send_back: 'starts a fresh piece of work with your notes and the review',
   leave: 'leaves the work as it is, undelivered, until you say',
   merge: 'merges the pull requests, and deploys nothing',
   change: 'merges nothing; what you type next becomes work',
   not_now: 'changes nothing; this stays here for when you are ready',
+  retry_step: 'starts a fresh piece of work on the step, from what the last one left',
+  drop_step: 'drops the step and any step that needs it; the rest of the plan carries on',
+  stop_plan: 'starts nothing more of the plan; what is finished stays',
 };
 
 /** What choosing an option makes Mycroft do, in words. */

@@ -14,6 +14,7 @@ import { briefAmendmentService } from '../briefAmendment/briefAmendment.service.
 import { coreTurnService } from '../coreTurn/coreTurn.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { instructionPartService } from '../instructionPart/instructionPart.service.js';
+import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { loadService } from '../node/load.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { forThread } from '../ownCall/context.js';
@@ -50,8 +51,9 @@ import {
   type CoreStep,
   MAX_CHOICES,
 } from './model.js';
-import { readOrder } from './order.js';
-import { corePlanService } from './plan.service.js';
+import { modelNamed, readOrder } from './order.js';
+import { PLAN_CHOICES, type PlanChoice, planTroubleHappened, planTroubleQuestion } from './plan.js';
+import { corePlanService, type StepTrouble } from './plan.service.js';
 import {
   haltText,
   readChoice,
@@ -61,6 +63,7 @@ import {
   statusText,
   undoText,
 } from './shortcuts.js';
+import { type GroupPiece, groupHappened, telling } from './telling.js';
 import { keptText, type WorkNews, workService } from './work.service.js';
 
 // Mycroft's core: the only voice the operator talks to in a thread it speaks
@@ -141,9 +144,10 @@ interface OpenAsk {
   row: QuestionRow;
   /**
    * What it is about: a piece of work that stopped on something, finished
-   * work that could not be delivered, or the thread handed over to look at.
+   * work that could not be delivered, the thread handed over to look at, or
+   * a step of its plan that failed or was set aside.
    */
-  about: 'item' | 'delivery' | 'handover';
+  about: 'item' | 'delivery' | 'handover' | 'plan';
   /** The work item it is about. */
   item: number | null;
   choices: QuestionOption[];
@@ -163,6 +167,10 @@ function openAskOf(questions: QuestionRow[]): OpenAsk | null {
   const piece = choices.find((o) => o.action?.do === 'continue_work')?.action;
   if (piece?.do === 'continue_work')
     return { row, about: 'item', item: piece.item, choices, wordsGoTo: null };
+  // About a step of the plan: its three choices take no words of their own,
+  // so anything typed is read by the model as a line.
+  if (choices.some((o) => o.action?.do === 'core_choice' && o.action.about === 'plan'))
+    return { row, about: 'plan', item: null, choices, wordsGoTo: null };
   const handover = choices.findIndex(
     (o) =>
       (o.action?.do === 'core_choice' && o.action.choice === 'change') ||
@@ -364,6 +372,8 @@ async function carryOut(
   steps: CoreStep[],
   items: WorkItemRow[],
   skills: LibrarySkill[],
+  /** The line the steps come from, when one was typed: pieces of one line are told of together. */
+  entry: ThreadEntryRow | null,
 ): Promise<Done> {
   const done: Done = { launch: [], notes: [] };
   const find = async (id: number) =>
@@ -377,10 +387,27 @@ async function carryOut(
         const repos = step.scratch
           ? []
           : (await workService.namedRepos(thread, step.repos ?? [])).repos;
+        // A model the operator asked for, as the catalogue names it; one it
+        // does not have is said so, and the usual routing chooses.
+        const model = step.model
+          ? modelNamed(
+              step.model,
+              (await modelOptionService.findEnabled())
+                .filter((m) => m.runtime === 'claude_code')
+                .map((m) => m.name),
+            )
+          : null;
+        if (step.model && !model)
+          done.notes.push(
+            `I know no model called "${step.model}" that a piece of work can run on, so "${step.title}" runs on the usual choice.`,
+          );
         const order = await workService.orderFor(thread.id, step.title, step.ask, {
           ...(step.scratch ? { scratch: true } : {}),
           ...(repos.length > 0 ? { repos } : {}),
           ...(named.length > 0 ? { skills: named } : {}),
+          ...(model ? { model } : {}),
+          ...(step.tell ? { tell: true } : {}),
+          ...(entry ? { line: entry.id } : {}),
         });
         done.launch.push((await workService.add(thread, order)).id);
       } else if (step.do === 'hold') {
@@ -678,7 +705,11 @@ export interface FixedTurn {
   still(): Promise<boolean>;
   /** What is said, from the model's words; null when the model gave none. */
   speak(reply: string | null, decision: CoreDecision | null): string;
-  /** What is done once the words are settled and before they are shown: the question that goes with them. */
+  /**
+   * What is done once the words are on record and shown: the question that
+   * goes with them. The message is in the conversation before its question
+   * appears, never the other way round.
+   */
   after(decision: CoreDecision | null, actor: Actor): Promise<void>;
 }
 
@@ -705,6 +736,9 @@ async function runTurn(
   /** What is shown to the operator: under their line, or by itself. */
   let spoken: string;
   let launch: number[] = [];
+  // The question the turn puts to the operator, raised once its words are on
+  // record: the message is in the conversation before the yellow box appears.
+  let afterRecord: (() => Promise<void>) | null = null;
   // The skill in use when the turn ends: as it was, unless the model takes one up or ends it.
   let skill = record.skill?.name ?? null;
 
@@ -759,7 +793,6 @@ async function runTurn(
       }
       if (fixed) {
         // Its shape is fixed: the model's words are used, and nothing else of its answer.
-        await fixed.after(decision, actor);
         const reply = fixed.speak(decision.reply, decision);
         turn = {
           action: fixed.action,
@@ -776,11 +809,14 @@ async function runTurn(
           { spoken: reply, calls, startedAt, skill },
           actor,
         );
+        // The question comes after its message is in the conversation.
+        await fixed.after(decision, actor);
+        await threadService.announce(threadId);
         return;
       }
       if (decision.endSkill) skill = null;
       await keepBrief(thread, briefId, decision, entry, actor);
-      const done = await carryOut(thread, decision.steps ?? [], items, skills);
+      const done = await carryOut(thread, decision.steps ?? [], items, skills, entry);
       launch = done.launch;
       // A plan laid out, or the thread's plan changed: Mycroft runs it from
       // here, and what was changed is said after the core's own words.
@@ -792,7 +828,12 @@ async function runTurn(
         done.notes.push(...planned.said);
         launch.push(...planned.launch);
       }
-      if (ask && decision.answer) {
+      const n0 = ask && decision.answer && 'choice' in decision.answer ? decision.answer.choice : 0;
+      if (ask?.about === 'plan' && decision.answer && !ask.choices[n0 - 1]) {
+        // The plan's question takes one of its three choices and no words of
+        // its own: anything else was read as a line, and the question stays.
+        done.notes.push('My question about the plan is still open: pick one of its choices.');
+      } else if (ask && decision.answer) {
         // The line answers the open question: a choice, or something else wanted.
         const n = 'choice' in decision.answer ? decision.answer.choice : null;
         const took =
@@ -838,7 +879,11 @@ async function runTurn(
             actor,
           );
       }
-      if (asking) await raiseAsk(thread, asking, decision.ask ?? null, actor);
+      // Asked once the turn's words are on record (below): message, then question.
+      if (asking) {
+        const put = decision.ask ?? null;
+        afterRecord = () => raiseAsk(thread, asking, put, actor);
+      }
       const reply = [decision.reply, ...done.notes].join('\n\n');
       turn = {
         action: decision.action,
@@ -859,15 +904,9 @@ async function runTurn(
       // What happened is still told, as it was handed over, when it could not
       // be put in the core's own words: a result must not go unseen. A piece
       // that needs the operator still asks them, in its worker's words.
-      if (asking)
-        await raiseAsk(thread, asking, null, actor).catch((e) =>
-          console.error('core could not raise a question', threadId, e),
-        );
+      if (asking) afterRecord = () => raiseAsk(thread, asking, null, actor);
       // A turn whose shape is fixed is still made, in code's own words.
-      if (fixed)
-        await fixed
-          .after(null, actor)
-          .catch((e) => console.error('core could not finish a fixed turn', threadId, e));
+      if (fixed) afterRecord = () => fixed.after(null, actor);
       const reply = fixed
         ? fixed.speak(null, null)
         : happened === undefined
@@ -885,25 +924,237 @@ async function runTurn(
   }
 
   await recordTurn(threadId, trigger, entry, turn, { spoken, calls, startedAt, skill }, actor);
+  if (afterRecord) {
+    await afterRecord().catch((e) => console.error('core could not raise a question', threadId, e));
+    await threadService.announce(threadId);
+  }
   // Workers are started once the answer is on record, so the operator never
   // waits on a start to read what was understood.
   for (const id of launch) void workService.launch(id);
 }
 
+// What is in hand in this process, so the check that picks up what a restart
+// left unanswered (recover) never takes up something a turn is already on:
+// lines being read, and pieces whose result is being dealt with.
+const linesInHand = new Set<number>();
+const itemsInHand = new Set<number>();
+
+// Whether a thread is handed over as it now stands (deliver.service.ts
+// registers itself): the handover then says what was made, and the last
+// piece's own "that is done" is not written beside it.
+let handsOver: ((thread: ThreadRow) => Promise<boolean>) | null = null;
+
+const UNDER_WAY = new Set(['waiting', 'working', 'held', 'needs_operator']);
+
+/**
+ * What is said of a piece that came to rest, by the rule (telling.ts): told
+ * now, told as the last of its plan or line with every piece of it, or not
+ * told yet. The facts are read from the record.
+ */
+async function tellingOf(
+  news: WorkNews,
+): Promise<{ do: 'tell' | 'quiet'; happened: string; why: string }> {
+  const item = news.item;
+  const order = readOrder(item.order);
+  const thread = await threadService.findById(item.thread_id);
+  let others = 0;
+  let pieces: GroupPiece[] = [{ title: item.title, state: item.state, result: null }];
+  let what: 'plan' | 'line' = 'line';
+  let planAsks = false;
+  if (item.planStep_id !== null) {
+    what = 'plan';
+    const step = await planStepService.findById(item.planStep_id);
+    const plan = step ? await planService.findById(step.plan_id) : undefined;
+    const steps = plan ? await planStepService.findForPlan(plan.id) : [];
+    const rest = steps.filter((s) => s.id !== item.planStep_id && s.state !== 'cancelled');
+    others = rest.filter((s) => ['waiting', 'started', 'held'].includes(s.state)).length;
+    pieces = steps
+      .filter((s) => s.state !== 'cancelled')
+      .map((s) => ({ title: s.title, state: s.state, result: s.result }));
+    // A step that failed stops its plan: the plan's own question tells of it.
+    planAsks = item.state === 'problem' && plan?.status === 'running';
+  } else if (order.line !== undefined) {
+    const same = (await workItemService.findForThread(item.thread_id)).filter(
+      (i) => i.state !== 'set_aside' && readOrder(i.order).line === order.line,
+    );
+    others = same.filter(
+      (i) => i.id !== item.id && (UNDER_WAY.has(i.state) || workService.isStarting(i.id)),
+    ).length;
+    pieces = [];
+    for (const i of same) {
+      const packet =
+        i.packet_id === null ? undefined : await resultPacketService.findById(i.packet_id);
+      pieces.push({ title: i.title, state: i.state, result: packet?.summary ?? i.note });
+    }
+  }
+  const findings = order.tell === true || (item.planStep_id === null && news.findings === true);
+  const last = item.state === 'done' && others === 0 && !findings && !order.fix;
+  const how = planAsks
+    ? 'quiet'
+    : telling({
+        state: item.state,
+        findings,
+        fix: order.fix === true,
+        others,
+        group: pieces.length,
+        // Asked only when it decides something: the last piece of its plan or line.
+        handover: last && thread && handsOver ? await handsOver(thread) : false,
+      });
+  if (how === 'quiet')
+    return {
+      do: 'quiet',
+      happened: news.told,
+      why: planAsks
+        ? 'its plan asks the operator about it'
+        : order.fix
+          ? 'a fix on the way to delivery'
+          : others > 0
+            ? `${others} more of its ${what} still to finish`
+            : 'the thread is handed over, which says what was made',
+    };
+  return {
+    do: 'tell',
+    happened: how === 'tell_group' ? `${groupHappened(what, pieces)}\n\n${news.told}` : news.told,
+    why: how,
+  };
+}
+
+/**
+ * Deal with something that happened to a piece of the thread's work: by the
+ * rule the operator is told of it, as a turn of the core's own, or nothing is
+ * said yet. Either way the piece is marked as dealt with, so a restart never
+ * leaves a result untold and never tells one twice.
+ */
+async function dealWith(
+  trigger: CoreTurnTrigger,
+  news: WorkNews,
+  /** The caller already marked the piece as in hand (a packet being taken in). */
+  held = false,
+): Promise<void> {
+  const item = news.item;
+  if (!held && itemsInHand.has(item.id)) return;
+  itemsInHand.add(item.id);
+  try {
+    const how = await tellingOf(news);
+    if (how.do === 'tell')
+      await coreService.turn(
+        item.thread_id,
+        trigger,
+        null,
+        undefined,
+        how.happened,
+        // It stopped on something only the operator can settle: the turn asks them.
+        item.state === 'needs_operator' ? item.id : undefined,
+      );
+    else console.log(`core: nothing said of work item ${item.id} ("${item.title}"): ${how.why}`);
+    await workService.dealtWith(item.id);
+  } catch (error) {
+    console.error('core could not deal with a piece of work', item.id, error);
+  } finally {
+    itemsInHand.delete(item.id);
+  }
+}
+
 /** Tell the operator of something that happened to the thread's work, as a turn of its own. */
 function tell(trigger: CoreTurnTrigger, news: WorkNews): void {
-  void coreService
-    .turn(
-      news.item.thread_id,
-      trigger,
+  void dealWith(trigger, news);
+}
+
+// Steps of plans a question is being put about right now, in this process.
+const stepsAsking = new Set<number>();
+
+/**
+ * A step of the thread's plan failed or was set aside (plan.service.ts finds
+ * it at every pass): the plan cannot go on by itself, so the operator is told
+ * and asked, once, with three fixed choices, the question in the core's own
+ * words. What remembers it was asked is the question, which names the step
+ * and the piece that did it: the same failure is never asked about twice.
+ */
+function askAboutStep(trouble: StepTrouble): void {
+  const { step, piece, waiting } = trouble;
+  if (stepsAsking.has(step.id)) return;
+  stepsAsking.add(step.id);
+  const about = (o: QuestionOption) =>
+    o.action?.do === 'core_choice' && o.action.about === 'plan' ? o.action : null;
+  const fresh = async (): Promise<boolean> => {
+    if (!(await corePlanService.stillTroubled(step.id))) return false;
+    const asked = await operatorQuestionService.findForThreads([trouble.thread_id]);
+    // One question about the plan at a time, and never the same failure twice.
+    return !asked.some((q) =>
+      (q.options as QuestionOption[]).some((o) => {
+        const a = about(o);
+        return (
+          a !== null &&
+          (q.status === 'open' || (a.step === step.id && a.work === (piece?.id ?? null)))
+        );
+      }),
+    );
+  };
+  const facts = {
+    key: step.key,
+    title: step.title,
+    state: step.state,
+    dependsOn: (step.dependsOn as string[] | null) ?? [],
+  };
+  const blocked = waiting.map((w) => ({
+    key: w.key,
+    title: w.title,
+    state: w.state,
+    dependsOn: (w.dependsOn as string[] | null) ?? [],
+  }));
+  const fixed: FixedTurn = {
+    action: 'ask',
+    still: fresh,
+    speak: (reply) =>
+      reply ??
+      `The step "${step.title}" of the plan ${step.state === 'failed' ? 'failed' : 'was set aside'}${piece?.note ? `: ${piece.note}` : '.'}`,
+    after: async (decision, actor) => {
+      await operatorQuestionService.create(
+        {
+          session_id: null,
+          thread_id: trouble.thread_id,
+          question: decision?.ask?.question ?? planTroubleQuestion(facts, blocked),
+          options: PLAN_CHOICES.map((c) => ({
+            label: c.label,
+            detail: c.detail,
+            action: {
+              do: 'core_choice',
+              about: 'plan',
+              choice: c.choice,
+              thread_id: trouble.thread_id,
+              step: step.id,
+              work: piece?.id ?? null,
+            },
+          })),
+          recommended: null,
+          blocking: false,
+          status: 'open',
+          answer: null,
+          answeredAt: null,
+          outcome: null,
+        },
+        actor,
+      );
+      if (piece) await workService.dealtWith(piece.id);
+    },
+  };
+  void (async () => {
+    if (!(await fresh())) return;
+    const news = piece ? await workService.newsOf(piece) : null;
+    await coreService.turn(
+      trouble.thread_id,
+      'plan',
       null,
       undefined,
-      news.told,
-      // It stopped on something only the operator can settle: the turn asks them.
-      news.item.state === 'needs_operator' ? news.item.id : undefined,
-    )
-    .catch((error) => console.error('core turn failed', news.item.thread_id, error));
+      planTroubleHappened(facts, news?.told ?? piece?.note ?? step.result, blocked),
+      undefined,
+      fixed,
+    );
+  })()
+    .catch((error) => console.error('core could not ask about a plan step', step.id, error))
+    .finally(() => stepsAsking.delete(step.id));
 }
+corePlanService.onStepTrouble(askAboutStep);
 
 async function answered(
   threadId: number,
@@ -1046,26 +1297,117 @@ export const coreService = {
         return;
       }
       came = 'problem';
-      await runTurn(item.thread_id, 'stalled', null, news.told);
+      // A step of a plan that failed is told of by the plan's own question.
+      if ((await tellingOf(news)).do === 'tell')
+        await runTurn(item.thread_id, 'stalled', null, news.told);
+      await workService.dealtWith(item.id);
     });
+    return came;
+  },
+
+  /** Be told whether a thread is handed over as it now stands (deliver.service.ts). */
+  onHandsOver(asks: (thread: ThreadRow) => Promise<boolean>): void {
+    handsOver = asks;
+  },
+
+  /**
+   * The operator's choice on a step of the plan that failed or was set
+   * aside, carried out, and said in the thread.
+   */
+  planChoice(
+    threadId: number,
+    stepId: number | undefined,
+    choice: PlanChoice,
+    actor: Actor,
+  ): Promise<string> {
+    return answered(threadId, actor, async () => {
+      const thread = await threadService.findById(threadId);
+      if (!thread || stepId === undefined)
+        return { text: 'That step is no longer there, so nothing was done.', launch: [] };
+      return corePlanService.settleStep(thread, stepId, choice);
+    });
+  },
+
+  /**
+   * Pick up what a restart left with no turn of the core, from the record
+   * alone (the turn queues and what is in hand live in this process, and go
+   * with it). Run at boot and by the stalled check:
+   *
+   * - a closing packet a worker filed that its piece never took in is taken
+   *   in now, as if it had just arrived;
+   * - a piece that came to rest and was never dealt with (`toldAt` is empty)
+   *   is dealt with: told, or by rule not told yet;
+   * - a line the operator typed that has no turn is read now.
+   *
+   * Whatever a turn of this process is already on is left to it.
+   */
+  async recover(): Promise<{ packets: number; pieces: number; lines: number }> {
+    const came = { packets: 0, pieces: 0, lines: 0 };
+    for (const thread of await threadService.findOpenCore()) {
+      for (const item of await workItemService.findForThread(thread.id)) {
+        if (itemsInHand.has(item.id) || workService.isStarting(item.id)) continue;
+        const stranded = await workService.strandedPacket(item);
+        if (stranded) {
+          const news = await workService.packet(
+            { id: stranded.session_id ?? item.session_id ?? 0, thread_id: item.workThread_id },
+            stranded,
+          );
+          if (!news) continue;
+          came.packets += 1;
+          if (item.planStep_id !== null)
+            await corePlanService.advance(thread.id).catch(() => undefined);
+          tell('packet', news);
+          continue;
+        }
+        if (item.toldAt !== null || item.finishedAt === null) continue;
+        const news = await workService.newsOf(item);
+        if (!news) continue;
+        came.pieces += 1;
+        tell(item.packet_id === null ? 'stalled' : 'packet', news);
+      }
+      for (const entry of await threadEntryService.findUnansweredPrompts([thread.id])) {
+        if (linesInHand.has(entry.id) || (await coreTurnService.existsForEntry(entry.id))) continue;
+        came.lines += 1;
+        heard(thread.id, entry);
+      }
+    }
     return came;
   },
 };
 
+/** Read a line the operator typed: it counts as in hand until its turn is on record. */
+function heard(threadId: number, entry: ThreadEntryRow, actor?: Actor): Promise<void> {
+  linesInHand.add(entry.id);
+  return coreService
+    .turn(threadId, 'line', entry, actor)
+    .finally(() => linesInHand.delete(entry.id));
+}
+
 // Lines typed in a thread the core speaks for come here (threads.service's say()).
-onCoreLine((thread, entry, actor) => coreService.turn(thread.id, 'line', entry, actor));
+onCoreLine((thread, entry, actor) => heard(thread.id, entry, actor));
 
 // A worker's packet (threads/packets.service.ts): recorded on its item, and
 // the operator is told what came of it. Not waited on: the worker's own call
 // is answered at once.
 onWorkPacket(async (session, packet) => {
-  const news = await workService.packet(session, packet);
-  if (!news) return;
-  // Its step of the thread's plan follows it, and the steps that waited on it
-  // are started, before the core speaks: the record it reads is then current.
-  if (news.item.planStep_id !== null)
-    await corePlanService.advance(news.item.thread_id).catch(() => undefined);
-  tell('packet', news);
+  // In hand from before its record changes, so the check that picks up
+  // results nothing dealt with (recover) never takes this one up as well.
+  const piece =
+    session.thread_id === null || packet.kind === 'progress'
+      ? undefined
+      : await workItemService.findForWorkThread(session.thread_id);
+  if (piece) itemsInHand.add(piece.id);
+  let news: WorkNews | null = null;
+  try {
+    news = await workService.packet(session, packet);
+    // Its step of the thread's plan follows it, and the steps that waited on it
+    // are started, before the core speaks: the record it reads is then current.
+    if (news && news.item.planStep_id !== null)
+      await corePlanService.advance(news.item.thread_id).catch(() => undefined);
+  } finally {
+    if (piece && !news) itemsInHand.delete(piece.id);
+  }
+  if (news) void dealWith('packet', news, piece !== undefined);
 });
 
 // A worker's turn ended (bridge.service.ts): one that handed nothing back is

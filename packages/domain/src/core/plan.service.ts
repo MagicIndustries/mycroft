@@ -10,13 +10,16 @@ import { threadService } from '../thread/thread.service.js';
 import { allFinished, planProblem, readySteps, type Step, stepPrompt } from '../threads/plan.js';
 import { workItemService } from '../workItem/workItem.service.js';
 import {
+  dependents,
   keyNamed,
+  type PlanChoice,
   type PlanLine,
   pieceOf,
   type StepDraft,
   stepKey,
   stepNumber,
   stepStateOf,
+  troubledSteps,
 } from './plan.js';
 import { keptText, workService } from './work.service.js';
 
@@ -49,6 +52,25 @@ const asStep = (row: PlanStepRow): Step => ({
 
 const reposOfStep = (row: PlanStepRow): string[] | null =>
   Array.isArray(row.repos) ? (row.repos as string[]) : null;
+
+const skillsOfStep = (row: PlanStepRow): string[] =>
+  Array.isArray(row.skills) ? (row.skills as string[]) : [];
+
+/** A step that failed or was set aside, with what the question about it is asked from. */
+export interface StepTrouble {
+  thread_id: number;
+  step: PlanStepRow;
+  /** The piece of work that did it; null when it never had one. */
+  piece: WorkItemRow | null;
+  /** The steps that cannot be done without it. */
+  waiting: PlanStepRow[];
+}
+
+// Told when a pass finds a step that failed or was set aside: the plan cannot
+// go on by itself, and the operator is asked (core.service.ts registers
+// itself, so this file never imports it). Told at every pass that finds one;
+// what remembers that it was asked is the question itself.
+let troubled: ((trouble: StepTrouble) => void) | null = null;
 
 // One pass at a time for each thread, so a step is never given two pieces.
 // Held in this process: one server runs a thread's plan.
@@ -137,9 +159,12 @@ async function pass(threadId: number): Promise<number[]> {
         .filter((d): d is PlanStepRow => !!d && d.state === 'done')
         .map((d) => ({ title: d.title, result: d.result }));
       const repos = reposOfStep(row);
+      const skills = skillsOfStep(row);
       const order = await workService.orderFor(threadId, row.title, stepPrompt(row.ask, deps), {
         ...(repos !== null && repos.length === 0 ? { scratch: true } : {}),
         ...(repos !== null && repos.length > 0 ? { repos } : {}),
+        ...(skills.length > 0 ? { skills } : {}),
+        ...(row.model ? { model: row.model } : {}),
       });
       const item = await workService.add(thread, order, null, row.id);
       launch.push(item.id);
@@ -147,6 +172,21 @@ async function pass(threadId: number): Promise<number[]> {
   }
   if (launch.length === 0 && allFinished(rows.map(asStep)))
     await planService.update(plan.id, { status: 'done', finishedAt: new Date() }, actor);
+  else if (!thread.closedAt && troubled) {
+    // A step that failed or was set aside: the plan would stand still on it
+    // and say nothing. The operator is asked, about one step at a time.
+    const [step] = troubledSteps(rows.map((r) => ({ ...asStep(r), row: r })));
+    if (step)
+      troubled({
+        thread_id: threadId,
+        step: step.row,
+        piece: pieceOf(pieces.get(step.row.id) ?? []),
+        waiting: dependents(
+          step.key,
+          rows.map((r) => ({ ...asStep(r), row: r })),
+        ).map((d) => d.row),
+      });
+  }
   await threadService.announce(threadId);
   return launch;
 }
@@ -191,9 +231,10 @@ async function addSteps(
         title: s.title.slice(0, 200),
         ask: s.ask,
         purpose: null,
-        model: null,
+        model: s.model?.slice(0, 64) ?? null,
         dependsOn: s.dependsOn,
         repos: s.repos,
+        skills: s.skills && s.skills.length > 0 ? s.skills : null,
         state: 'waiting',
         thread_id: null,
         result: null,
@@ -220,7 +261,7 @@ export interface PlanChange {
   add: StepDraft[];
 }
 
-async function amend(thread: ThreadRow, change: PlanChange): Promise<PlanDone> {
+async function amend(thread: ThreadRow, change: PlanChange, carryOn = true): Promise<PlanDone> {
   const actor = await systemActor();
   const plan =
     (await planService.findOpenForThread(thread.id)) ??
@@ -266,12 +307,117 @@ async function amend(thread: ThreadRow, change: PlanChange): Promise<PlanDone> {
     await addSteps(plan.id, adding, rows.length, actor);
     said.push(`Added to the plan: ${adding.map((s) => `"${s.title}"`).join(', ')}.`);
   }
+  if (!carryOn) return { said, launch: [] };
   if (plan.status !== 'running')
     await planService.update(plan.id, { status: 'running', finishedAt: null }, actor);
   return { said, launch: await pass(thread.id) };
 }
 
+/**
+ * Carry out the operator's choice on a step that failed or was set aside.
+ * Returns what was done, in words, and the pieces to start.
+ */
+async function settleStep(
+  thread: ThreadRow,
+  stepId: number,
+  choice: PlanChoice,
+): Promise<{ text: string; launch: number[] }> {
+  const actor = await systemActor();
+  const step = await planStepService.findById(stepId);
+  const plan = step ? await planService.findById(step.plan_id) : undefined;
+  if (!step || !plan || plan.thread_id !== thread.id)
+    return { text: 'That step is no longer in the plan, so nothing was done.', launch: [] };
+  const rows = await planStepService.findForPlan(plan.id);
+  const pieces = await piecesByStep(thread.id);
+  if (choice === 'stop_plan') {
+    // Every step not finished is dropped, and any piece of it under way is set aside.
+    const open = rows.filter((r) => r.state !== 'done' && r.state !== 'cancelled');
+    const done = await amend(thread, { cancel: open.map((r) => r.key), add: [] }, false);
+    await planService.update(plan.id, { status: 'stopped', finishedAt: new Date() }, actor);
+    await threadService.announce(thread.id);
+    const finished = rows.filter((r) => r.state === 'done');
+    return {
+      text: [
+        `I have stopped the plan. ${finished.length > 0 ? `What was finished stays as it is: ${finished.map((r) => `"${r.title}"`).join(', ')}.` : 'None of its steps had finished.'} Nothing more of it is started.`,
+        ...done.said,
+      ].join('\n'),
+      launch: [],
+    };
+  }
+  if (step.state !== 'failed' && step.state !== 'set_aside')
+    return {
+      text: `"${step.title}" no longer stands as failed or set aside, so nothing was changed.`,
+      launch: [],
+    };
+  if (choice === 'drop_step') {
+    const waiting = dependents(step.key, rows.map(asStep));
+    const done = await amend(thread, { cancel: [step.key, ...waiting.map((w) => w.key)], add: [] });
+    const left = rows.filter(
+      (r) =>
+        r.key !== step.key &&
+        !waiting.some((w) => w.key === r.key) &&
+        r.state !== 'done' &&
+        r.state !== 'cancelled',
+    );
+    return {
+      text: [
+        ...done.said,
+        left.length > 0
+          ? `The rest of the plan carries on: ${left.map((r) => `"${r.title}"`).join(', ')}.`
+          : 'Nothing else of the plan was still to do.',
+      ].join('\n'),
+      launch: done.launch,
+    };
+  }
+  // Try it again: a fresh piece of work takes the step, with why the last one stopped.
+  const piece = pieceOf(pieces.get(step.id) ?? []);
+  if (!piece) {
+    await planStepService.update(step.id, { state: 'waiting', result: null }, actor);
+    return {
+      text: `I am trying "${step.title}" again.`,
+      launch: await pass(thread.id),
+    };
+  }
+  const { fresh } = await workService.restart(
+    thread,
+    piece,
+    `An earlier attempt at this did not finish${piece.note ? `: ${piece.note}` : '.'} The operator said to try it again. Look at what is already there first, and carry on from it.`,
+    undefined,
+    'Set aside: tried again at your word.',
+  );
+  return {
+    text: `I am trying "${step.title}" again, as a fresh piece of work that picks up from what the last one left.`,
+    launch: [fresh.id],
+  };
+}
+
 export const corePlanService = {
+  /** Be told when a step of a running plan failed or was set aside, so the operator can be asked. */
+  onStepTrouble(told: (trouble: StepTrouble) => void): void {
+    troubled = told;
+  },
+
+  /** Carry out the operator's choice on a step that failed or was set aside. */
+  settleStep: (
+    thread: ThreadRow,
+    stepId: number,
+    choice: PlanChoice,
+  ): Promise<{ text: string; launch: number[] }> =>
+    inPass(thread.id, () => settleStep(thread, stepId, choice)),
+
+  /** Whether a step still stops its plan: it is failed or set aside, and its plan is running. */
+  async stillTroubled(stepId: number): Promise<boolean> {
+    const step = await planStepService.findById(stepId);
+    if (!step || step.state === 'cancelled') return false;
+    const plan = await planService.findById(step.plan_id);
+    if (plan?.status !== 'running') return false;
+    // Read from its piece as it stands now, not from the step's own row: a
+    // piece started again a moment ago has not been followed yet.
+    const piece = pieceOf((await piecesByStep(plan.thread_id)).get(step.id) ?? []);
+    const state = piece ? stepStateOf(piece.state) : step.state;
+    return state === 'failed' || state === 'set_aside';
+  },
+
   /**
    * Lay out a thread's work as a plan and start it: the steps that depend on
    * nothing become pieces of work at once (the limits and the order of pieces

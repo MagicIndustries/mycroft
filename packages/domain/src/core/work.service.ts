@@ -51,6 +51,8 @@ export interface WorkNews {
   item: WorkItemRow;
   /** What happened, as the core is told it. */
   told: string;
+  /** Its worker reported findings: the substance of research or a review (the packet's details). */
+  findings?: boolean;
 }
 
 /** Where a set-aside item's unfinished work was kept. */
@@ -256,7 +258,15 @@ export const workService = {
     threadId: number,
     title: string,
     ask: string,
-    more: { scratch?: boolean; skills?: string[]; repos?: string[] } = {},
+    more: {
+      scratch?: boolean;
+      skills?: string[];
+      repos?: string[];
+      model?: string;
+      tell?: boolean;
+      line?: number;
+      fix?: boolean;
+    } = {},
   ): Promise<WorkOrder> {
     const brief = await threadBriefService.findForThread(threadId);
     const amendments = brief ? await briefAmendmentService.findForBrief(brief.id) : [];
@@ -268,6 +278,10 @@ export const workService = {
       ...(more.scratch ? { scratch: true } : {}),
       ...(!more.scratch && more.repos && more.repos.length > 0 ? { repos: more.repos } : {}),
       ...(more.skills && more.skills.length > 0 ? { skills: more.skills } : {}),
+      ...(more.model ? { model: more.model } : {}),
+      ...(more.tell ? { tell: true } : {}),
+      ...(more.line !== undefined ? { line: more.line } : {}),
+      ...(more.fix ? { fix: true } : {}),
     };
   },
 
@@ -365,6 +379,7 @@ export const workService = {
         note: null,
         startedAt: null,
         finishedAt: null,
+        toldAt: null,
       },
       actor,
     );
@@ -413,15 +428,31 @@ export const workService = {
         return;
       }
       const worker = workerOf(item.worker);
-      const earlier = (await agentSessionService.findForThreads([place.id])).length;
+      const sessions = await agentSessionService.findForThreads([place.id]);
+      const earlier = sessions.length;
+      // A worker already there for a piece that stands as waiting: its start
+      // was in hand when the server went down, and the record never caught up.
+      // It is taken as the piece's worker; a second is never started beside it.
+      const there = sessions.filter((s) => s.state !== 'ended').at(-1);
+      if (there) {
+        await setState(item, {
+          state: 'working',
+          session_id: there.id,
+          startedAt: item.startedAt ?? there.createdAt,
+          note: null,
+        });
+        return;
+      }
+      const order = readOrder(item.order);
       const started = worker
-        ? await worker.start(readOrder(item.order), {
+        ? await worker.start(order, {
             item_id: item.id,
             thread_id: place.id,
             parent_id: item.thread_id,
             parent_title: parent.title,
             project_id: place.project_id,
-            model: place.model,
+            // The model the order names, when the operator asked for one; else the thread's.
+            model: order.model ?? place.model,
             earlier,
           })
         : { ok: false as const, error: `There is no worker of the kind "${item.worker}".` };
@@ -526,6 +557,10 @@ export const workService = {
         ...(before.scratch ? { scratch: true } : {}),
         ...(before.repos ? { repos: before.repos } : {}),
         ...(before.skills ? { skills: before.skills } : {}),
+        ...(before.model ? { model: before.model } : {}),
+        ...(before.tell ? { tell: true } : {}),
+        ...(before.line !== undefined ? { line: before.line } : {}),
+        ...(before.fix ? { fix: true } : {}),
       },
     );
     const order: WorkOrder = {
@@ -664,7 +699,58 @@ export const workService = {
     return {
       item: settled,
       told: `The piece of work "${settled.title}" ${how}. What was reported:\n\n${said}`,
+      findings: ((whole?.details as PacketDetails | null)?.findings ?? []).length > 0,
     };
+  },
+
+  /**
+   * What a piece that has come to rest is told of as, read again from the
+   * record: for a result that was recorded as the server went down, and never
+   * told (recover.ts). Null for a piece that has not come to rest.
+   */
+  async newsOf(item: WorkItemRow): Promise<WorkNews | null> {
+    if (item.state !== 'done' && item.state !== 'problem' && item.state !== 'needs_operator')
+      return null;
+    const whole =
+      item.packet_id === null ? undefined : await resultPacketService.findById(item.packet_id);
+    const how =
+      item.state === 'done'
+        ? 'is finished'
+        : item.state === 'needs_operator'
+          ? 'has stopped on something only the operator can settle'
+          : 'has stopped with a problem';
+    const said = whole
+      ? packetText({ ...whole, details: whole.details as PacketDetails | null }, true)
+      : (item.note ?? '(nothing was reported)');
+    return {
+      item,
+      told: `The piece of work "${item.title}" ${how}. What was reported:\n\n${said}`,
+      findings: ((whole?.details as PacketDetails | null)?.findings ?? []).length > 0,
+    };
+  },
+
+  /** Put on record that the core has dealt with what a piece came to (told it, or by rule said nothing yet). */
+  async dealtWith(itemId: number): Promise<void> {
+    await workItemService.update(itemId, { toldAt: new Date() }, await systemActor());
+  },
+
+  /**
+   * The closing packet a piece's worker filed that the piece's record never
+   * took in (the server went down as it arrived): the newest one filed under
+   * the piece's own thread since its worker started. Null when there is none.
+   */
+  async strandedPacket(
+    item: WorkItemRow,
+  ): Promise<{ id: number; kind: string; summary: string; session_id: number | null } | null> {
+    if (item.state !== 'working' || item.workThread_id === null) return null;
+    const since = item.startedAt?.getTime() ?? 0;
+    const closing = (await resultPacketService.findForThreads([item.workThread_id])).filter(
+      (p) => p.kind !== 'progress' && p.source === 'agent' && p.createdAt.getTime() >= since,
+    );
+    const last = closing.at(-1);
+    return last
+      ? { id: last.id, kind: last.kind, summary: last.summary, session_id: last.session_id }
+      : null;
   },
 
   /**

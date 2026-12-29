@@ -19,6 +19,15 @@ export const coreTurnRepository = {
       .limit(limit);
     return rows.reverse();
   },
+  /** Whether a typed line has a turn of the core on record: it was read and answered. */
+  async existsForEntry(entryId: number): Promise<boolean> {
+    const [row] = await db
+      .select({ id: coreTurn.id })
+      .from(coreTurn)
+      .where(eq(coreTurn.entry_id, entryId))
+      .limit(1);
+    return row !== undefined;
+  },
   /**
    * A thread's newest turns that no typed line set off (a result came back, a
    * problem, a stall), oldest of them first: what the core said by itself.

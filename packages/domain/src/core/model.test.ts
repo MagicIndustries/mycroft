@@ -264,3 +264,51 @@ describe('readDecision: repos and plans', () => {
     ).toBeUndefined();
   });
 });
+
+describe('readDecision: the model for a piece, and results told at once', () => {
+  it('reads the model the operator asked for and whether the result is told at once', () => {
+    const d = readDecision({
+      understood: 'You want the count, on haiku.',
+      reply: 'Started.',
+      work: [
+        {
+          do: 'start_work',
+          title: 'Count',
+          ask: 'Count them.',
+          scratch: true,
+          model: 'haiku',
+          tell: true,
+        },
+        { do: 'start_work', title: 'Plain', ask: 'Do it.', scratch: true, tell: 'yes' },
+      ],
+    });
+    expect(d?.steps).toEqual([
+      {
+        do: 'start_work',
+        title: 'Count',
+        ask: 'Count them.',
+        model: 'haiku',
+        tell: true,
+        scratch: true,
+      },
+      { do: 'start_work', title: 'Plain', ask: 'Do it.', scratch: true },
+    ]);
+  });
+
+  it('reads the skills and the model a plan step names', () => {
+    const d = readDecision({
+      understood: 'x',
+      reply: 'y',
+      plan: {
+        steps: [
+          { title: 'A', ask: 'Do A.', repos: [], skills: ['tdd'], model: 'haiku' },
+          { title: 'B', ask: 'Do B.', repos: [] },
+        ],
+      },
+    });
+    expect(d?.plan?.steps).toEqual([
+      { title: 'A', ask: 'Do A.', repos: [], dependsOn: [], skills: ['tdd'], model: 'haiku' },
+      { title: 'B', ask: 'Do B.', repos: [], dependsOn: [] },
+    ]);
+  });
+});
