@@ -89,6 +89,7 @@ async function restItems(threadId: number): Promise<RestItem[]> {
  * delivered (delivery.ts, unrecordedTrees). A worktree of a repo Mycroft
  * knows no folder for cannot be put on record, and is said so in the log.
  */
+const unknownTrees = new Set<string>();
 async function noteTrees(thread: ThreadRow): Promise<void> {
   const missing = unrecordedTrees(
     await repoTrees(thread.id),
@@ -100,6 +101,9 @@ async function noteTrees(thread: ThreadRow): Promise<void> {
     const hits = folders.filter((f) => basename(f.path) === basename(tree));
     const folder = hits.find((f) => f.project_id === thread.project_id) ?? hits[0];
     if (!folder) {
+      // Said once for each such repo, not at every look.
+      if (unknownTrees.has(tree)) continue;
+      unknownTrees.add(tree);
       console.warn(
         `core: thread ${thread.id} has a repo at ${tree} that Mycroft knows no folder for; its work there is not delivered`,
       );

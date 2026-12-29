@@ -9,6 +9,7 @@ import {
   MAX_ROUNDS,
   nextStep,
   stageAfter,
+  logExcerpt,
 } from './doneGate.js';
 
 const now = new Date('2026-12-27T12:00:00Z');
@@ -151,5 +152,30 @@ describe('the delivered line', () => {
     expect(line).toBe(
       `pull request #7 into main (${pr.url}); CI passed (1 checks); review passed with 1 concern`,
     );
+  });
+});
+
+describe('logExcerpt', () => {
+  const line = (text: string) => `checks\tRun pnpm test\t2026-12-29T04:22:31.5835571Z ${text}`;
+
+  it('gives a short log whole, without the job, step and time on each line', () => {
+    expect(logExcerpt([line('one'), line('two')].join('\n'), 100)).toBe('one\ntwo');
+  });
+
+  it('keeps the lines that say what failed when the log is too long for its end to hold them', () => {
+    const log = [
+      line('starting'),
+      line('× format: packages/shared/src/trial/b.test.ts'),
+      line('  expected single quotes'),
+      ...Array.from({ length: 400 }, (_, i) => line(`a warning about something else, number ${i}`)),
+      line('Found 1 error.'),
+    ].join('\n');
+    const excerpt = logExcerpt(log, 1500);
+    expect(excerpt.length).toBeLessThanOrEqual(1500);
+    expect(excerpt).toContain('× format: packages/shared/src/trial/b.test.ts');
+    expect(excerpt).toContain('expected single quotes');
+    expect(excerpt).toContain('Found 1 error.');
+    expect(excerpt).toContain('…');
+    expect(excerpt).not.toContain('2026-12-29T');
   });
 });

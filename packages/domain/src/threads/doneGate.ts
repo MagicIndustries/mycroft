@@ -50,6 +50,55 @@ export type SendBack =
 // failures is.
 export const LOG_EXCERPT_CHARS = 6000;
 
+// What marks a line of a CI log as saying what failed.
+const FAILS = /(^|[^a-z])(error|errors|failed|failure|fail)([^a-z]|$)|[×✖✗]/i;
+// DISPLAY CHOICES, not measured: how many lines before and after such a line
+// are kept with it.
+const BEFORE = 2;
+const AFTER = 8;
+
+/**
+ * The part of a failed CI log worth handing to the one who fixes it, within
+ * `cap` characters. GitHub's "job, step, time" prefix is taken off each line.
+ * A log that fits is given whole. Otherwise the lines that say what failed
+ * are kept with a few around each, from the first, and what room is left is
+ * filled from the log's end: the end alone is often warnings and a summary,
+ * with the failure itself far above (trial thread 49, 2026-12-29).
+ */
+export function logExcerpt(log: string, cap: number = LOG_EXCERPT_CHARS): string {
+  const lines = log
+    .split('\n')
+    .map((l) => l.replace(/^[^\t]*\t[^\t]*\t(\uFEFF)?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ''));
+  const whole = lines.join('\n').trim();
+  if (whole.length <= cap) return whole;
+  const keep = new Set<number>();
+  let used = 0;
+  for (let i = 0; i < lines.length && used < cap / 2; i++) {
+    if (!FAILS.test(lines[i] ?? '')) continue;
+    for (let j = Math.max(0, i - BEFORE); j <= Math.min(lines.length - 1, i + AFTER); j++)
+      if (!keep.has(j)) {
+        keep.add(j);
+        used += (lines[j] ?? '').length + 1;
+      }
+  }
+  // Each gap is marked with a line of its own, which the room left allows for.
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (keep.has(i)) continue;
+    const more = (lines[i] ?? '').length + 3;
+    if (used + more > cap) break;
+    keep.add(i);
+    used += more;
+  }
+  const out: string[] = [];
+  let last = -1;
+  for (const i of [...keep].sort((a, b) => a - b)) {
+    if (last >= 0 && i > last + 1) out.push('…');
+    out.push(lines[i] ?? '');
+    last = i;
+  }
+  return out.join('\n').slice(0, cap).trim();
+}
+
 /** What the gate knows of one branch when it looks. */
 export interface GateFacts {
   /** Files changed and not committed in the worktree. */

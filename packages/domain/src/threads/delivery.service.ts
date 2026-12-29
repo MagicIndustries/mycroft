@@ -35,7 +35,7 @@ import {
   type GateFacts,
   type GateStep,
   HELD,
-  LOG_EXCERPT_CHARS,
+  logExcerpt,
   nextStep,
   type SendBack,
   stageAfter,
@@ -239,7 +239,7 @@ async function failedLog(
     if (out) logs.push(out);
   }
   const all = logs.join('\n').trim();
-  return all ? all.slice(-LOG_EXCERPT_CHARS) : null;
+  return all ? logExcerpt(all) : null;
 }
 
 /** What the gate needs to know of one branch now. */
