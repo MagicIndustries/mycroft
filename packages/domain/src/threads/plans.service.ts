@@ -509,6 +509,8 @@ export const plansService = {
         purpose: r.purpose,
         threadId: r.thread_id,
         threadTitle: r.thread_id === null ? null : (threads.get(r.thread_id) ?? null),
+        detail: r.ask || null,
+        result: r.result,
       })),
     };
   },

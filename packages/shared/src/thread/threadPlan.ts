@@ -17,6 +17,10 @@ export const ThreadPlanViewSchema = z.object({
       purpose: z.string().nullable(),
       threadId: z.number().int().nullable(),
       threadTitle: z.string().nullable(),
+      /** What the step asks for, in full. */
+      detail: z.string().nullable(),
+      /** What it came to, once it has finished. */
+      result: z.string().nullable(),
     }),
   ),
 });

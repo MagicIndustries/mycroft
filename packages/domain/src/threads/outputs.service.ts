@@ -1,16 +1,21 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { fileKind, imageType, isReadable, pagesIn } from '@app/shared/thread/paths.js';
+import { fileKind, imageType, isReadable, pagesIn, pathsIn } from '@app/shared/thread/paths.js';
+import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
 import type { FileOpened, FileView, ThreadOutputs } from '@app/shared/thread/threadConsole.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { coreTurnService } from '../coreTurn/coreTurn.service.js';
+import { resultPacketService } from '../resultPacket/resultPacket.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
+import { workItemService } from '../workItem/workItem.service.js';
+import { workspaceRoot } from './workspace.js';
 
 // What a thread produced, and getting at a file it names. The console shows
 // pictures where they are mentioned, lists a thread's results beside it, and
@@ -131,6 +136,87 @@ async function pagesOf(threadId: number, titles: Map<number, string>) {
   return [...found.values()].sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
+// DISPLAY LIMITS, not measured figures: how deep a work item's folder is
+// read for what its worker made, how many files are taken from one folder,
+// and how many of the core's latest turns are read for the files they name.
+const FOLDER_DEPTH = 4;
+const FOLDER_FILES = 200;
+const TURNS_READ = 200;
+// Folders that hold tools and caches, never results.
+const NOT_RESULTS = new Set(['node_modules', '.git', '.claude', '.venv', 'dist', '.cache']);
+
+/** The files in a plain folder, to a depth. A repo brought into it is left out: git reads those. */
+async function filesIn(folder: string, depth = 0, found: string[] = []): Promise<string[]> {
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (found.length >= FOLDER_FILES) break;
+    const path = join(folder, entry.name);
+    if (entry.isFile() && !entry.name.startsWith('.')) found.push(path);
+    else if (
+      entry.isDirectory() &&
+      depth < FOLDER_DEPTH &&
+      !entry.name.startsWith('.') &&
+      !NOT_RESULTS.has(entry.name) &&
+      !existsSync(join(path, '.git'))
+    )
+      await filesIn(path, depth + 1, found);
+  }
+  return found;
+}
+
+/**
+ * What the work of a thread Mycroft's core speaks for produced, beyond what
+ * git shows: the files in the folders its pieces of work were done in (a
+ * worker asked to make a file makes it there, often with no repo at all), and
+ * the files named in what the pieces reported and in what the core said of
+ * them. A file a worker was asked to produce is a result, wherever it is.
+ * Each is listed once, under the piece of work it came from.
+ */
+async function coreFiles(
+  threadId: number,
+): Promise<{ path: string; root: string; thread_id: number; thread: string; own: boolean }[]> {
+  const thread = await threadService.findById(threadId);
+  if (!thread?.core) return [];
+  const out = new Map<
+    string,
+    { path: string; root: string; thread_id: number; thread: string; own: boolean }
+  >();
+  const add = (path: string, root: string, thread_id: number, title: string) => {
+    if (!out.has(path))
+      out.set(path, { path, root, thread_id, thread: title, own: thread_id === threadId });
+  };
+  const named = (text: string | null | undefined): string[] =>
+    text
+      ? pathsIn(text)
+          .map((p) => expand(p.trim()))
+          .filter((p) => isAbsolute(p))
+          .map((p) => resolve(p))
+      : [];
+  const items = (await workItemService.findForThread(threadId)).filter(
+    (i) => i.workThread_id !== null,
+  );
+  for (const item of items) {
+    const folder = join(workspaceRoot(), `t${item.workThread_id}`);
+    for (const path of await filesIn(folder))
+      add(path, folder, item.workThread_id as number, item.title);
+  }
+  const titleOf = new Map(items.map((i) => [i.workThread_id as number, i.title]));
+  for (const packet of await resultPacketService.findForThreads([...titleOf.keys()])) {
+    const details = (packet.details ?? {}) as PacketDetails;
+    const texts = [
+      packet.summary,
+      packet.body,
+      ...(details.outputs ?? []).map((o) => o.at),
+      ...(details.changes ?? []),
+    ];
+    for (const text of texts)
+      for (const path of named(text))
+        add(path, dirname(path), packet.thread_id, titleOf.get(packet.thread_id) ?? '');
+  }
+  for (const turn of await coreTurnService.latestForThread(threadId, TURNS_READ))
+    for (const path of named(turn.reply)) add(path, dirname(path), threadId, thread.title);
+  return [...out.values()];
+}
+
 export const outputsService = {
   /**
    * What a thread and the threads under it produced: every file their
@@ -176,12 +262,37 @@ export const outputsService = {
         });
       }
     }
+    // A thread the core speaks for: what its pieces of work made in their own
+    // folders, and the files their results and the core's replies name.
+    const plain = new Set<string>();
+    const listedAlready = new Set(items.map((i) => i.path));
+    for (const file of await coreFiles(threadId)) {
+      if (listedAlready.has(file.path)) continue;
+      const info = await stat(file.path).catch(() => null);
+      if (!info?.isFile()) continue;
+      const rel = relative(file.root, file.path);
+      plain.add(file.path);
+      items.push({
+        path: file.path,
+        name: basename(file.path),
+        folder: rel.includes(sep) ? rel.slice(0, rel.lastIndexOf(sep)) : '',
+        kind: fileKind(file.path),
+        size: info.size,
+        changedAt: info.mtime,
+        thread_id: file.thread_id,
+        thread: file.thread,
+        own: file.own,
+        earlier: 0,
+      });
+    }
     items.sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime());
     // One file carried forward through several threads is one result: the
-    // newest copy is listed, and how many older ones there are.
+    // newest copy is listed, and how many older ones there are. Files made
+    // outside a repo are each their own: two pieces of work may each make a
+    // file of one name.
     const newest = new Map<string, ThreadOutputs['items'][number]>();
     for (const item of items) {
-      const key = `${item.folder}/${item.name}`;
+      const key = plain.has(item.path) ? item.path : `${item.folder}/${item.name}`;
       const kept = newest.get(key);
       if (kept) kept.earlier += 1;
       else newest.set(key, item);
