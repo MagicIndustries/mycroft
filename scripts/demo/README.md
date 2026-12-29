@@ -45,3 +45,4 @@ The long-running threads and the project each belongs to are in `THREADS` in
 gives each thread the operator's name and checks it ended up under its
 project (or unfiled), prints `filing: N of N as expected`, and exits non-zero
 on any mismatch.
+Trial D1 line, safe to remove.
