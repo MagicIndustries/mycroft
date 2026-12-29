@@ -142,6 +142,18 @@ export interface UndoFacts {
   undone: { back: string; dropped: string; kept: string | null } | null;
 }
 
+/**
+ * Whether the last thing done in a thread was a restart, which is the one
+ * thing "undo" takes back. `turns` are the thread's turns of the core, oldest
+ * first. A turn with nothing said (a worker's message dealt with in code and
+ * only put on record) is not something done in the operator's sight, so it
+ * does not stand between a restart and its undo; anything that was said does.
+ */
+export function lastWasRestart(turns: readonly { action: string; reply: string }[]): boolean {
+  const last = turns.filter((t) => t.reply.trim() !== '').at(-1);
+  return last?.action.split(',').includes('restart_work') === true;
+}
+
 /** What is said to an undo. */
 export function undoText(f: UndoFacts): string {
   if (!f.undone) return 'The last thing I did here was not a restart, so there is nothing to undo.';

@@ -69,6 +69,7 @@ import { PLAN_CHOICES, type PlanChoice, planTroubleHappened, planTroubleQuestion
 import { corePlanService, type StepTrouble } from './plan.service.js';
 import {
   haltText,
+  lastWasRestart,
   readChoice,
   readShortcut,
   SHORTCUT_UNDERSTOOD,
@@ -499,8 +500,8 @@ async function shortcutReply(
   if (kind === 'status') return { reply: statusText(record), launch: [] };
   if (kind === 'undo') {
     // Only straight after a restart: anything said since stands in the way.
-    const [last] = await coreTurnService.latestForThread(thread.id, 1);
-    const undone = last?.action.split(',').includes('restart_work')
+    // A turn with nothing said (a worker's message put on record) does not.
+    const undone = lastWasRestart(await coreTurnService.latestSpokenForThread(thread.id, 1))
       ? await workService.undo(thread)
       : null;
     return {

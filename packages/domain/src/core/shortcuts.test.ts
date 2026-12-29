@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CoreRecord } from './context.js';
-import { haltText, readChoice, readShortcut, statusText, undoText } from './shortcuts.js';
+import {
+  haltText,
+  lastWasRestart,
+  readChoice,
+  readShortcut,
+  statusText,
+  undoText,
+} from './shortcuts.js';
 
 const record: CoreRecord = {
   title: 'Klik pictures',
@@ -133,6 +140,27 @@ describe("the core's shortcuts", () => {
     expect(said).toContain('brought back "Count up"');
     expect(said).toContain('stopped "Count down"');
     expect(said).toContain('kept at /tmp/t9');
+  });
+
+  const restart = { action: 'restart_work', reply: 'I have started it again with that change.' };
+  const quiet = { action: 'nothing', reply: '' };
+
+  it('undoes straight after a restart, also one done with other steps', () => {
+    expect(lastWasRestart([restart])).toBe(true);
+    expect(lastWasRestart([{ action: 'pass_note,restart_work', reply: 'Done.' }])).toBe(true);
+  });
+
+  it('does not let a turn with nothing said stand between a restart and its undo', () => {
+    // A worker's message dealt with in code is put on record with no reply.
+    expect(lastWasRestart([restart, quiet])).toBe(true);
+    expect(lastWasRestart([restart, quiet, { action: 'take_message', reply: '  ' }])).toBe(true);
+  });
+
+  it('has nothing to undo once something else was said, or when nothing was', () => {
+    expect(lastWasRestart([restart, { action: 'reply', reply: 'It is half way.' }])).toBe(false);
+    expect(lastWasRestart([restart, quiet, { action: 'undo', reply: 'Undone.' }])).toBe(false);
+    expect(lastWasRestart([quiet])).toBe(false);
+    expect(lastWasRestart([])).toBe(false);
   });
 });
 
