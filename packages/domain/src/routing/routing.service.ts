@@ -128,12 +128,16 @@ export const routingService = {
   async suggest(
     input: RouteRequest,
     actor: Actor,
+    // Only models of this runtime are chosen among: a piece of work of the
+    // core's runs on Claude Code's models only (core.service's modelFor), so
+    // the router must not hand it one of another runtime either.
+    only?: { runtime: string },
   ): Promise<RouteSuggestion | { error: string } | null> {
     const project =
       input.project_id === undefined ? undefined : await projectService.findById(input.project_id);
     if (input.project_id !== undefined && !project) return null;
 
-    const options = await catalogue();
+    const options = (await catalogue()).filter((o) => !only || o.runtime === only.runtime);
     await ensureStartingTiers();
     const started = Date.now();
     // Records first. What the work is for picks the models preferred for it,

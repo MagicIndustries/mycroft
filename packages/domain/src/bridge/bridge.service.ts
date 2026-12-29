@@ -1129,6 +1129,8 @@ export const bridgeService = {
       startedBy: AgentStartedBy;
       parent_session_id: number | null;
       replaces_session_id?: number | null;
+      /** The one runtime the router may choose a model of, when it chooses. */
+      runtime?: string;
     } = {
       startedBy: 'operator',
       parent_session_id: null,
@@ -1154,6 +1156,7 @@ export const bridgeService = {
             purpose: input.purpose ?? null,
           },
           actor,
+          by.runtime ? { runtime: by.runtime } : undefined,
         ),
       );
       if (route && !('error' in route)) ({ model, reason, id: route_id } = route);

@@ -75,6 +75,17 @@ describe("the core's decision", () => {
     expect(read?.action).toBe('pass_note,restart_work,stop_work,hold,resume');
   });
 
+  it('keeps the model the operator named for a restarted piece', () => {
+    const read = readDecision({
+      understood: 'a',
+      reply: 'b',
+      work: [{ do: 'restart_work', work: 5, change: 'The same, smaller.', model: ' opus ' }],
+    });
+    expect(read?.steps).toEqual([
+      { do: 'restart_work', work: 5, change: 'The same, smaller.', model: 'opus' },
+    ]);
+  });
+
   it('leaves out an entry without what its kind needs, and a kind it does not know', () => {
     const read = readDecision({
       understood: 'a',

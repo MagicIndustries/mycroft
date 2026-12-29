@@ -119,7 +119,10 @@ export const claudeCodeWorker: Worker = {
       actor,
       made.cwd,
       order.ask,
-      { startedBy: 'mycroft', parent_session_id: null },
+      // The router chooses among Claude Code's models only: a worker on
+      // another runtime (the local Qwen, 2026-12-29) ended its turn twice
+      // without handing anything back.
+      { startedBy: 'mycroft', parent_session_id: null, runtime: 'claude_code' },
     );
     if (!started) return { ok: false, error: 'Its project no longer exists.' };
     if ('error' in started) return { ok: false, error: started.error };

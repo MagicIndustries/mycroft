@@ -64,7 +64,14 @@ export type CoreStep =
   /** End a piece of work and set it aside. */
   | { do: 'stop_work'; work: number }
   /** Set a piece of work aside and start it afresh with a change. */
-  | { do: 'restart_work'; work: number; change: string; title?: string }
+  | {
+      do: 'restart_work';
+      work: number;
+      change: string;
+      title?: string;
+      /** The model the fresh worker is to run on, when the operator's line asked for one. */
+      model?: string;
+    }
   /** Hold everything in the thread where it is. */
   | { do: 'hold' }
   /** Set going again everything that was held. */
@@ -274,7 +281,7 @@ What you return
     - "model": the model the piece's worker is to run on, in the operator's word for it ("haiku", "sonnet", "opus"), only when their line asks for one for this work ("use haiku for this", "do it on opus"). Leave it out otherwise: the usual routing then chooses, and you never choose a model yourself.
     - "tell": true when what the piece finds out or makes is itself what the operator asked to be told or shown: research, a question answered, a file or a figure they asked to see. Its result is then told to them the moment it finishes. Leave it out for work whose result is a change made.
   - "pass_note" with "work" (the item's number) and "text": add something to a piece of work that is under way. The worker gets the text while it works and carries on.
-  - "restart_work" with "work" and "change": set a piece of work aside and start it afresh with the change. "change" says what is now wanted instead, in full. Give "title" too when the old title no longer fits what is wanted.
+  - "restart_work" with "work" and "change": set a piece of work aside and start it afresh with the change. "change" says what is now wanted instead, in full. Give "title" too when the old title no longer fits what is wanted. Give "model" too, as for "start_work", when the operator's line asks for the piece to run on a named model ("use opus for that check"); never say in "reply" that a piece runs on a model unless you gave "model" for it.
   - "stop_work" with "work": end one piece of work and set it aside.
   - "hold": hold everything in the thread where it is. "resume": set going again what was held.
 
@@ -459,7 +466,10 @@ function readStep(value: unknown): CoreStep | null {
   if (kind === 'restart_work') {
     const change = text(s['change'], ASK_CHARS);
     const title = text(s['title'], TITLE_CHARS);
-    return change ? { do: kind, work, change, ...(title ? { title } : {}) } : null;
+    const model = text(s['model'], SKILL_NAME_CHARS);
+    return change
+      ? { do: kind, work, change, ...(title ? { title } : {}), ...(model ? { model } : {}) }
+      : null;
   }
   return null;
 }

@@ -543,6 +543,8 @@ export const workService = {
     title?: string,
     /** Why the old item is set aside, when it is not that what is wanted changed. */
     why = 'Set aside: what is wanted changed.',
+    /** The model the fresh piece's worker runs on, when the operator named one; else the old piece's. */
+    model?: string,
   ): Promise<{ fresh: WorkItemRow; old: WorkItemRow; kept: Kept }> {
     // What a piece that stopped on a question or a problem left is worth
     // reading; what a piece going the wrong way left is not to be carried on.
@@ -557,7 +559,7 @@ export const workService = {
         ...(before.scratch ? { scratch: true } : {}),
         ...(before.repos ? { repos: before.repos } : {}),
         ...(before.skills ? { skills: before.skills } : {}),
-        ...(before.model ? { model: before.model } : {}),
+        ...((model ?? before.model) ? { model: (model ?? before.model) as string } : {}),
         ...(before.tell ? { tell: true } : {}),
         ...(before.line !== undefined ? { line: before.line } : {}),
         ...(before.fix ? { fix: true } : {}),

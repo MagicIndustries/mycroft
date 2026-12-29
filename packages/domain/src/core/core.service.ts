@@ -471,7 +471,20 @@ async function carryOut(
           const where = keptText(kept);
           if (where) done.notes.push(`What "${item.title}" had done is kept: ${where}.`);
         } else {
-          const { fresh, kept } = await workService.restart(thread, item, step.change, step.title);
+          // A model the operator named for the fresh piece, read against what exists.
+          const model = step.model ? await modelFor(step.model) : null;
+          if (step.model && !model)
+            done.notes.push(
+              `I know no model called "${step.model}" that a piece of work can run on, so "${step.title ?? item.title}" runs on the usual choice.`,
+            );
+          const { fresh, kept } = await workService.restart(
+            thread,
+            item,
+            step.change,
+            step.title,
+            undefined,
+            model ?? undefined,
+          );
           done.launch.push(fresh.id);
           const where = keptText(kept);
           done.notes.push(
