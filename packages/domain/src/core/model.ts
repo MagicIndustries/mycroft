@@ -35,6 +35,8 @@ export const CORE_ACTIONS = [
   'ask',
   'take_answer',
   'use_skill',
+  'set_plan',
+  'amend_plan',
 ] as const;
 export type CoreAction = (typeof CORE_ACTIONS)[number];
 
@@ -46,6 +48,8 @@ export type CoreStep =
       ask: string;
       /** It only reads and writes plain files in the thread's folder, and touches no repo. */
       scratch?: boolean;
+      /** The repos it reads or changes, by name; absent when it does not say. */
+      repos?: string[];
       /** Skills from the library its worker is to read first, by name. */
       skills?: string[];
     }
@@ -59,6 +63,16 @@ export type CoreStep =
   | { do: 'hold' }
   /** Set going again everything that was held. */
   | { do: 'resume' };
+
+/** One step of a plan, as the core lays it out. */
+export interface CorePlanStep {
+  title: string;
+  ask: string;
+  /** The repos it touches, by name; empty for a step that only reads and writes plain files. */
+  repos: string[];
+  /** The steps that must be done first, as the model named them ("s1"). */
+  dependsOn: string[];
+}
 
 export interface CoreBriefChange {
   summary?: string;
@@ -106,6 +120,10 @@ export interface CoreDecision {
   ask?: CoreAsk;
   /** How the line answers the question that is open; absent when it does not. */
   answer?: CoreAnswer;
+  /** The thread's work laid out as a plan of steps, which Mycroft then runs. */
+  plan?: { steps: CorePlanStep[] };
+  /** A change to the plan the thread has: steps dropped, steps added. */
+  amendPlan?: { cancel: string[]; add: CorePlanStep[] };
   /** A skill from the library to take up, by name. */
   useSkill?: string;
   /** The skill in use is finished, or the operator has moved on. */
@@ -126,6 +144,17 @@ export interface CoreModel {
   /** Read the line. Throws when no usable decision came back. */
   decide(input: CoreInput): Promise<CoreDecision>;
 }
+
+const PLAN_STEP_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    ask: { type: 'string' },
+    repos: { type: 'array', items: { type: 'string' } },
+    depends_on: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['title', 'ask'],
+} as const;
 
 export const CORE_SCHEMA = {
   type: 'object',
@@ -152,9 +181,22 @@ export const CORE_SCHEMA = {
           text: { type: 'string' },
           change: { type: 'string' },
           scratch: { type: 'boolean' },
+          repos: { type: 'array', items: { type: 'string' } },
           skills: { type: 'array', items: { type: 'string' } },
         },
         required: ['do'],
+      },
+    },
+    plan: {
+      type: 'object',
+      properties: { steps: { type: 'array', items: PLAN_STEP_SCHEMA } },
+      required: ['steps'],
+    },
+    amend_plan: {
+      type: 'object',
+      properties: {
+        cancel: { type: 'array', items: { type: 'string' } },
+        add: { type: 'array', items: PLAN_STEP_SCHEMA },
       },
     },
     ask: {
@@ -195,10 +237,12 @@ What you return
   - "summary": one or two sentences saying what the whole work is.
   - "wants": what the operator wants from it, as it stands now, with every change so far applied. Write it whole, not as a difference from before.
   - "amendment": one sentence saying what this line changed about what is wanted. Give it whenever a brief already exists and the line changes what is wanted. Leave it out when you are writing the first brief.
+- "plan" and "amend_plan": see "Plans" below. Leave each out unless that section says to give it.
 - "ask", "answer", "use_skill" and "end_skill": see "When a piece of work needs the operator", "When a question of yours is open" and "Skills" below. Leave each out unless its section says to give it.
 - "work": what you do about the thread's work, as a list, in order. Leave it out when the line only asks or remarks. Each entry has "do" and what that needs:
-  - "start_work" with "title" and "ask": start one new piece of work. "title" is a few words naming it. "ask" is everything the worker needs, written so that someone who has seen nothing else could do it: what to make or find out, where, any limits, and what done looks like. The worker sees only the ask and the brief, never this conversation, so put in the ask every detail the operator gave. One line can ask for several separate things, such as a list: give one "start_work" for each thing that can be done on its own. Two more things may be given with it:
+  - "start_work" with "title" and "ask": start one new piece of work. "title" is a few words naming it. "ask" is everything the worker needs, written so that someone who has seen nothing else could do it: what to make or find out, where, any limits, and what done looks like. The worker sees only the ask and the brief, never this conversation, so put in the ask every detail the operator gave. A line that asks for three or more separate things, such as a list, is laid out as a plan instead (see "Plans"). Three more things may be given with it:
     - "scratch": true when the piece only reads and writes plain files in the thread's folder and touches none of the thread's repos (notes, research, a document). Leave it out for anything that reads or changes code in a repo.
+    - "repos": the repos the piece reads or changes, by name, from the record's list of the thread's repos; or a repo from the record's list of other repos on this machine, which is then brought into the thread for the piece. Give it for every piece that is not scratch. When you are not sure whether a piece touches a repo, name the repo rather than calling it scratch.
     - "skills": names from the skills index, when the piece should be done the way a skill sets out (for example "tdd" for work to be done test first). Its worker reads them before it starts. Name a skill only when the operator asked for it or the work plainly calls for it.
   - "pass_note" with "work" (the item's number) and "text": add something to a piece of work that is under way. The worker gets the text while it works and carries on.
   - "restart_work" with "work" and "change": set a piece of work aside and start it afresh with the change. "change" says what is now wanted instead, in full. Give "title" too when the old title no longer fits what is wanted.
@@ -217,7 +261,21 @@ A piece that is finished, set aside or has a problem cannot take a note: start a
 
 Where the work is done
 
-Every piece of a thread's work is done in the thread's one folder, so a later piece can read the files an earlier one made there: when a piece builds on another's result, say in its ask which file to read. The record says which repos the thread has. Pieces that work in a repo run one after the other, in the order you start them; scratch pieces run alongside. You may start several at once all the same: the ones that must wait do so by themselves, and the record says what each waits for.
+Every piece of a thread's work is done in the thread's one folder, so a later piece can read the files an earlier one made there: when a piece builds on another's result, say in its ask which file to read. The record says which repos the thread has. Pieces that touch the same repo run one after the other, in the order you start them; pieces on different repos run together, and scratch pieces run alongside anything. You may start several at once all the same: the ones that must wait do so by themselves, and the record says what each waits for.
+
+Plans
+
+When one line asks for three or more separate things (a list), or the work is big enough to need steps done in an order, lay it out as a plan and do not give "start_work" for those things. Give "plan" with "steps", in the order you would do them. Each step has:
+- "title": a few words naming it.
+- "ask": everything its worker needs, written as for "start_work": the worker sees only the ask and the brief.
+- "repos": the repos the step reads or changes, by name, as for "start_work"; an empty list for a step that only reads and writes plain files.
+- "depends_on": the steps that must be done before it can start, named "s1", "s2" and so on: the steps are numbered in the order you give them. Leave it empty for a step that needs nothing from the others. A step is given the results of the steps it depends on, so name a dependency only where one step truly needs another's result.
+The plan starts at once and Mycroft runs it: every step whose dependencies are done becomes a piece of work by itself and is started, within the limits and the order of pieces in one repo. You never start a plan's step yourself, and when a step finishes you start nothing for the next ones. In "reply" say that you laid the work out as a plan and how many steps it has; the operator sees the plan as a checklist beside the conversation. One or two things that need no order are plain "start_work", with no plan.
+
+The record shows the plan the thread has, each step with its name ("s2") and where it stands. When a line changes that plan, give "amend_plan":
+- "cancel": the names of the steps to drop ("the third" is "s3"). A step under way is stopped and what it did is kept.
+- "add": new steps, written as above. They are numbered on from the plan's last step, and may depend on steps already there.
+To change what a step asks: if its piece of work is under way, "restart_work" that piece with the change; if it has not started, cancel it and add it afresh. What was dropped and added is listed after your reply for you, so "reply" only says in a sentence what you did. A line that adds work to a thread whose plan is finished may also add steps to it with "amend_plan", which sets the plan going again.
 
 When a piece of work needs the operator
 
@@ -285,11 +343,36 @@ const BRIEF_CHARS = 2000;
 const TITLE_CHARS = 120;
 const ASK_CHARS = 8000;
 const MAX_STEPS = 12;
+// PLACEHOLDER, not measured: the most steps one answer may put in a plan or add to one.
+const MAX_PLAN_STEPS = 24;
 
 const itemNumber = (value: unknown): number | null => {
   const n = typeof value === 'string' ? Number(value.replace(/^#/, '')) : value;
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null;
 };
+
+/** A list of names (repos, steps), read: what is not a name is left out. */
+const names = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : []).flatMap((name) =>
+    typeof name === 'number' ? [String(name)] : (text(name, SKILL_NAME_CHARS) ?? []),
+  );
+
+/** The steps of a plan, read; a step without a title or an ask is left out. */
+function readPlanSteps(value: unknown): CorePlanStep[] {
+  return (Array.isArray(value) ? value : []).slice(0, MAX_PLAN_STEPS).flatMap((v) => {
+    const s = (v ?? {}) as Record<string, unknown>;
+    const ask = text(s['ask'], ASK_CHARS);
+    if (!ask) return [];
+    return [
+      {
+        title: text(s['title'], TITLE_CHARS) ?? ask.slice(0, 60),
+        ask,
+        repos: names(s['repos']),
+        dependsOn: names(s['depends_on']),
+      },
+    ];
+  });
+}
 
 /** One entry of "work", read; null when it lacks what its kind needs. */
 function readStep(value: unknown): CoreStep | null {
@@ -307,6 +390,9 @@ function readStep(value: unknown): CoreStep | null {
       title: text(s['title'], TITLE_CHARS) ?? ask.slice(0, 60),
       ask,
       ...(s['scratch'] === true ? { scratch: true } : {}),
+      ...(s['scratch'] !== true && names(s['repos']).length > 0
+        ? { repos: names(s['repos']) }
+        : {}),
       ...(skills.length > 0 ? { skills } : {}),
     };
   }
@@ -359,10 +445,18 @@ function readAnswer(value: unknown): CoreAnswer | null {
 export function actionOf(
   brief: CoreBriefChange | undefined,
   steps: CoreStep[],
-  more: { ask?: boolean; answer?: boolean; useSkill?: boolean } = {},
+  more: {
+    ask?: boolean;
+    answer?: boolean;
+    useSkill?: boolean;
+    plan?: boolean;
+    amendPlan?: boolean;
+  } = {},
 ): string {
   const kinds = [
     ...(brief ? ['set_brief'] : []),
+    ...(more.plan ? ['set_plan'] : []),
+    ...(more.amendPlan ? ['amend_plan'] : []),
     ...steps.map((s) => s.do),
     ...(more.ask ? ['ask'] : []),
     ...(more.answer ? ['take_answer'] : []),
@@ -396,18 +490,26 @@ export function readDecision(answer: unknown): CoreDecision | null {
   const ask = readAsk(a['ask']);
   const answers = readAnswer(a['answer']);
   const useSkill = text(a['use_skill'], SKILL_NAME_CHARS);
+  const planSteps = readPlanSteps(((a['plan'] ?? {}) as Record<string, unknown>)['steps']);
+  const amending = (a['amend_plan'] ?? {}) as Record<string, unknown>;
+  const amendPlan = { cancel: names(amending['cancel']), add: readPlanSteps(amending['add']) };
+  const amends = amendPlan.cancel.length > 0 || amendPlan.add.length > 0;
   return {
     understood,
     action: actionOf(changes ? brief : undefined, steps, {
       ask: ask !== null,
       answer: answers !== null,
       useSkill: useSkill !== undefined,
+      plan: planSteps.length > 0,
+      amendPlan: amends,
     }),
     reply,
     ...(changes ? { brief } : {}),
     ...(steps.length > 0 ? { steps } : {}),
     ...(ask ? { ask } : {}),
     ...(answers ? { answer: answers } : {}),
+    ...(planSteps.length > 0 ? { plan: { steps: planSteps } } : {}),
+    ...(amends ? { amendPlan } : {}),
     ...(useSkill ? { useSkill } : {}),
     ...(a['end_skill'] === true ? { endSkill: true } : {}),
   };

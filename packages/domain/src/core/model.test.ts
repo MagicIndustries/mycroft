@@ -212,3 +212,55 @@ describe('skills', () => {
     expect(CORE_SYSTEM).toContain('at most three "choices"');
   });
 });
+
+describe('readDecision: repos and plans', () => {
+  it('reads the repos a piece names, and none for a scratch piece', () => {
+    const d = readDecision({
+      understood: 'You want two things.',
+      reply: 'Started.',
+      work: [
+        { do: 'start_work', title: 'A', ask: 'Do A.', repos: ['hub'] },
+        { do: 'start_work', title: 'B', ask: 'Do B.', scratch: true, repos: ['hub'] },
+      ],
+    });
+    expect(d?.steps).toEqual([
+      { do: 'start_work', title: 'A', ask: 'Do A.', repos: ['hub'] },
+      { do: 'start_work', title: 'B', ask: 'Do B.', scratch: true },
+    ]);
+  });
+
+  it('reads a plan, and records it as set_plan', () => {
+    const d = readDecision({
+      understood: 'You want four things.',
+      reply: 'I laid them out as a plan of two steps.',
+      plan: {
+        steps: [
+          { title: 'Notes', ask: 'Write notes.', repos: [] },
+          { title: 'Header', ask: 'Add it.', repos: ['hub'], depends_on: ['s1', 1] },
+          { title: 'No ask' },
+        ],
+      },
+    });
+    expect(d?.action).toBe('set_plan');
+    expect(d?.plan?.steps).toEqual([
+      { title: 'Notes', ask: 'Write notes.', repos: [], dependsOn: [] },
+      { title: 'Header', ask: 'Add it.', repos: ['hub'], dependsOn: ['s1', '1'] },
+    ]);
+  });
+
+  it('reads a change to the plan, and nothing from an empty one', () => {
+    const d = readDecision({
+      understood: 'Drop the third and add one.',
+      reply: 'Done.',
+      amend_plan: { cancel: ['s3'], add: [{ title: 'New', ask: 'Do it.' }] },
+    });
+    expect(d?.action).toBe('amend_plan');
+    expect(d?.amendPlan).toEqual({
+      cancel: ['s3'],
+      add: [{ title: 'New', ask: 'Do it.', repos: [], dependsOn: [] }],
+    });
+    expect(
+      readDecision({ understood: 'x', reply: 'y', amend_plan: {} })?.amendPlan,
+    ).toBeUndefined();
+  });
+});

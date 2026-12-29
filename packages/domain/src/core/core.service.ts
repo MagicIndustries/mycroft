@@ -1,4 +1,5 @@
 import { createSystemActor, type Actor } from '@hodor/core';
+import { basename } from 'node:path';
 import type { CoreTurnTrigger } from '@app/shared/coreTurn/coreTurn.constants.js';
 import type { Delivery as DeliveryRow } from '@app/shared/delivery/delivery.schemas.js';
 import type { QuestionOption } from '@app/shared/operatorQuestion/question.js';
@@ -17,6 +18,7 @@ import { loadService } from '../node/load.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { forThread } from '../ownCall/context.js';
 import { planService } from '../plan/plan.service.js';
+import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { planStepService } from '../planStep/planStep.service.js';
 import {
   isCoreAsk,
@@ -49,6 +51,7 @@ import {
   MAX_CHOICES,
 } from './model.js';
 import { readOrder } from './order.js';
+import { corePlanService } from './plan.service.js';
 import {
   haltText,
   readChoice,
@@ -161,12 +164,16 @@ function openAskOf(questions: QuestionRow[]): OpenAsk | null {
   if (piece?.do === 'continue_work')
     return { row, about: 'item', item: piece.item, choices, wordsGoTo: null };
   const handover = choices.findIndex(
-    (o) => o.action?.do === 'release_batch' && o.action.core === 'change',
+    (o) =>
+      (o.action?.do === 'core_choice' && o.action.choice === 'change') ||
+      (o.action?.do === 'release_batch' && o.action.core === 'change'),
   );
   if (handover >= 0)
     return { row, about: 'handover', item: null, choices, wordsGoTo: handover + 1 };
   const back = choices.findIndex(
-    (o) => o.action?.do === 'settle_delivery' && o.action.how === 'send_back',
+    (o) =>
+      (o.action?.do === 'core_choice' && o.action.choice === 'send_back') ||
+      (o.action?.do === 'settle_delivery' && o.action.how === 'send_back'),
   );
   return { row, about: 'delivery', item: null, choices, wordsGoTo: back >= 0 ? back + 1 : null };
 }
@@ -222,15 +229,18 @@ async function recordOf(thread: ThreadRow): Promise<{
   skills: LibrarySkill[];
 }> {
   const brief = await threadBriefService.findForThread(thread.id);
-  const [amendments, items, questions, turns, repos, skills, deliveries] = await Promise.all([
-    brief ? briefAmendmentService.findForBrief(brief.id) : [],
-    workItemService.findForThread(thread.id),
-    operatorQuestionService.findOpenForThread(thread.id),
-    coreTurnService.latestForThread(thread.id, RECENT_TURNS),
-    workService.reposOf(thread),
-    skillsFor(thread),
-    deliveryService.findForThread(thread.id) as Promise<DeliveryRow[]>,
-  ]);
+  const [amendments, items, questions, turns, repos, skills, deliveries, plan, folders] =
+    await Promise.all([
+      brief ? briefAmendmentService.findForBrief(brief.id) : [],
+      workItemService.findForThread(thread.id),
+      operatorQuestionService.findOpenForThread(thread.id),
+      coreTurnService.latestForThread(thread.id, RECENT_TURNS),
+      workService.reposOf(thread),
+      skillsFor(thread),
+      deliveryService.findForThread(thread.id) as Promise<DeliveryRow[]>,
+      corePlanService.lines(thread.id),
+      projectFolderService.findAll(),
+    ]);
   const listed: CoreItem[] = [];
   for (const i of items) {
     const packet =
@@ -260,6 +270,10 @@ async function recordOf(thread: ThreadRow): Promise<{
       // Turns that failed said nothing worth reading back.
       turns: turns.filter((t) => t.ok).map((t) => ({ understood: t.understood, reply: t.reply })),
       repos,
+      otherRepos: [...new Set(folders.map((f) => basename(f.path)))]
+        .filter((name) => !repos.includes(name))
+        .sort(),
+      plan,
       // Where the finished work stands on its way to delivered, repo by repo.
       deliveries: deliveries.map(deliveryLine),
       delivering: deliveries.some(inMotion),
@@ -359,8 +373,13 @@ async function carryOut(
       if (step.do === 'start_work') {
         // Only skills the library has are named to a worker.
         const named = (step.skills ?? []).filter((name) => skills.some((k) => k.name === name));
+        // The repos it names, as the thread and this machine know them.
+        const repos = step.scratch
+          ? []
+          : (await workService.namedRepos(thread, step.repos ?? [])).repos;
         const order = await workService.orderFor(thread.id, step.title, step.ask, {
           ...(step.scratch ? { scratch: true } : {}),
+          ...(repos.length > 0 ? { repos } : {}),
           ...(named.length > 0 ? { skills: named } : {}),
         });
         done.launch.push((await workService.add(thread, order)).id);
@@ -763,6 +782,16 @@ async function runTurn(
       await keepBrief(thread, briefId, decision, entry, actor);
       const done = await carryOut(thread, decision.steps ?? [], items, skills);
       launch = done.launch;
+      // A plan laid out, or the thread's plan changed: Mycroft runs it from
+      // here, and what was changed is said after the core's own words.
+      for (const planned of [
+        decision.plan ? await corePlanService.set(thread, decision.plan.steps, line || null) : null,
+        decision.amendPlan ? await corePlanService.amend(thread, decision.amendPlan) : null,
+      ]) {
+        if (!planned) continue;
+        done.notes.push(...planned.said);
+        launch.push(...planned.launch);
+      }
       if (ask && decision.answer) {
         // The line answers the open question: a choice, or something else wanted.
         const n = 'choice' in decision.answer ? decision.answer.choice : null;
@@ -1031,7 +1060,12 @@ onCoreLine((thread, entry, actor) => coreService.turn(thread.id, 'line', entry, 
 // is answered at once.
 onWorkPacket(async (session, packet) => {
   const news = await workService.packet(session, packet);
-  if (news) tell('packet', news);
+  if (!news) return;
+  // Its step of the thread's plan follows it, and the steps that waited on it
+  // are started, before the core speaks: the record it reads is then current.
+  if (news.item.planStep_id !== null)
+    await corePlanService.advance(news.item.thread_id).catch(() => undefined);
+  tell('packet', news);
 });
 
 // A worker's turn ended (bridge.service.ts): one that handed nothing back is

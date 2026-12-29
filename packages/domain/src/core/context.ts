@@ -1,3 +1,5 @@
+import { type PlanLine, planLine } from './plan.js';
+
 // What Mycroft's core has in front of it when it reads a line: the thread's
 // record, laid out as text. The record in the database is the core's memory;
 // each call starts from this and nothing else. Pure: the rows are handed in.
@@ -17,6 +19,10 @@ export interface CoreRecord {
   turns: { understood: string; reply: string }[];
   /** The repos the thread works in, by name; absent or empty when it has none. */
   repos?: string[];
+  /** Other repos on this machine a piece of work can name, which is then brought into the thread. */
+  otherRepos?: string[];
+  /** The thread's newest plan, with where each step stands; absent or null when it has none. */
+  plan?: { status: string; steps: PlanLine[] } | null;
   /**
    * Where the thread's finished work stands on its way to delivered, a line
    * for each repo it changed ("emagineer-core: pull request #12, checks
@@ -120,10 +126,21 @@ export function contextText(record: CoreRecord): string {
   out.push(
     '',
     repos.length > 0
-      ? `Repos in this thread: ${repos.join(', ')}. Pieces that work in a repo run one after the other; scratch pieces run alongside.`
+      ? `Repos in this thread: ${repos.join(', ')}. Pieces that touch the same repo run one after the other; pieces on different repos, and scratch pieces, run together.`
       : 'Repos in this thread: none. Every piece works in the plain folder, and they can run together.',
+    ...((record.otherRepos ?? []).length > 0
+      ? [
+          `Other repos on this machine, brought into the thread when a piece names one: ${(record.otherRepos ?? []).join(', ')}.`,
+        ]
+      : []),
     '',
   );
+  if (record.plan && record.plan.steps.length > 0)
+    out.push(
+      `The thread's plan (${record.plan.status === 'running' ? 'running: Mycroft starts each step when the steps it depends on are done' : record.plan.status === 'done' ? 'every step is finished' : record.plan.status}):`,
+      ...record.plan.steps.map(planLine),
+      '',
+    );
   const deliveries = record.deliveries ?? [];
   if (deliveries.length > 0)
     out.push(

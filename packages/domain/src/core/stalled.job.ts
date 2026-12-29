@@ -3,6 +3,7 @@ import { limitsService } from '../limits/limits.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
+import { corePlanService } from './plan.service.js';
 import { coreService } from './core.service.js';
 import { coreDeliverService } from './deliver.service.js';
 import { type StalledFacts, stalledItems } from './stalled.js';
@@ -71,6 +72,9 @@ export const coreStalledJob = defineJob<Record<string, never>>({
         if (came === 'problem') problems += 1;
       }
     }
+    // A plan stalls too: a step that became ready with nobody there to start
+    // it (the server was restarted) is started now.
+    await corePlanService.advanceAll();
     // Finished work stalls too: commits in a repo that nothing is delivering.
     // Every open thread the core speaks for is looked at, whether or not it
     // has work still to do, and each repo it changed by itself.
