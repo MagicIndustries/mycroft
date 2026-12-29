@@ -20,6 +20,9 @@ export const planStep = pgTable('plan_step', {
   // core runs the plan (core/plan.service.ts): none is a step that only reads
   // and writes plain files. Null for a step run as a thread of its own.
   repos: jsonb('repos').$type<string[]>(),
+  // Skills from Mycroft's library the step's worker is to read first, by
+  // name, when Mycroft's core runs the plan. Null when it names none.
+  skills: jsonb('skills').$type<string[]>(),
   state: varchar('state', { length: 255 }).$type<PlanStepState>().notNull(),
   thread_id: integer('thread_id').references(() => thread.id, { onDelete: 'restrict' }),
   result: text('result'),

@@ -40,6 +40,12 @@ export const workItem = pgTable('work_item', {
   note: text('note'),
   startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }),
   finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
+  // When the core dealt with what the piece came to: it told the operator, or
+  // decided by rule that nothing was to be said yet (core/telling.ts). Null
+  // while the piece has not come to rest, or its result has not been dealt
+  // with: a result that arrived as the server went down is found by this and
+  // dealt with after the restart (core/recover.ts).
+  toldAt: timestamp('told_at', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

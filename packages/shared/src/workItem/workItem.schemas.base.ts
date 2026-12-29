@@ -20,6 +20,7 @@ export const WorkItemSchemaBase = z.object({
   note: z.string().nullable(),
   startedAt: z.coerce.date().nullable(),
   finishedAt: z.coerce.date().nullable(),
+  toldAt: z.coerce.date().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
