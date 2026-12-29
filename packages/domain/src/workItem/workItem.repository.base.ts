@@ -34,7 +34,7 @@ export const workItemRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(workItem[query.sortBy]) : desc(workItem[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${workItem.title}) like ${match}`, sql`lower(${workItem.state}) like ${match}`, sql`lower(${workItem.worker}) like ${match}`)
+      ? or(sql`lower(${workItem.title}) like ${match}`, sql`lower(${workItem.state}) like ${match}`, sql`lower(${workItem.worker}) like ${match}`, sql`lower(${workItem.note}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(workItem).where(listWhere)

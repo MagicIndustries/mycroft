@@ -21,6 +21,18 @@ export const workItem = pgTable('work_item', {
   replaces_id: integer('replaces_id').references((): AnyPgColumn => workItem.id, {
     onDelete: 'restrict',
   }),
+  // The thread its worker works in: results, folders and delivery are all
+  // kept by thread, so each piece of work has one of its own (kind `item`),
+  // under the thread it belongs to. Null until its first worker is started.
+  workThread_id: integer('work_thread_id').references(() => thread.id, { onDelete: 'restrict' }),
+  // How many times a worker that ended with nothing to show was started again
+  // from the order (core/stalled.ts).
+  restarts: integer('restarts').notNull().default(0),
+  // Where its unfinished work was kept when it was set aside: the folder, and
+  // the commits made to hold what was not committed. Null when never set aside.
+  setAside: jsonb('set_aside'),
+  // Why it stands as it does, in words: what it waits for, or what went wrong.
+  note: text('note'),
   startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }),
   finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
   // -- domain columns here --

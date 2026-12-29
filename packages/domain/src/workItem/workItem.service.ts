@@ -8,4 +8,7 @@ export const workItemService = {
   ...base,
   // -- custom domain methods below --
   findForThread: (threadId: number) => repo.findForThread(threadId),
+  findForThreads: (threadIds: number[]) => repo.findForThreads(threadIds),
+  findForWorkThread: (workThreadId: number) => repo.findForWorkThread(workThreadId),
+  findUnfinished: () => repo.findUnfinished(),
 };
