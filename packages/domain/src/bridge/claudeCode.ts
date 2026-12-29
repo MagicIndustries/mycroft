@@ -45,6 +45,20 @@ async function shareProjects(configDir: string): Promise<void> {
   linked.add(configDir);
 }
 
+/**
+ * Further plugin folders every session is given, beside Mycroft's own:
+ * MYCROFT_EXTRA_PLUGIN_DIRS, paths separated by ":". Unset, a session gets
+ * Mycroft's plugin alone. An instance sets it to try a set of skills (the
+ * test instance carries Matt Pocock's) without the main one loading them.
+ */
+export function extraPluginArgs(value = process.env['MYCROFT_EXTRA_PLUGIN_DIRS']): string[] {
+  return (value ?? '')
+    .split(':')
+    .map((dir) => dir.trim())
+    .filter(Boolean)
+    .flatMap((dir) => ['--plugin-dir', dir]);
+}
+
 /** The operator's own user-level skills (~/.claude/skills), each switched off. */
 async function userSkillsOff(): Promise<Record<string, string>> {
   try {
@@ -235,6 +249,7 @@ export const claudeCode = {
           '--no-chrome',
           '--plugin-dir',
           pluginDir,
+          ...extraPluginArgs(),
           '--settings',
           settings,
         ],
@@ -285,6 +300,7 @@ export const claudeCode = {
           '--no-chrome',
           '--plugin-dir',
           pluginDir,
+          ...extraPluginArgs(),
           // The same settings it was started with, so it keeps reporting usage.
           '--settings',
           await sessionSettings(pluginDir),
