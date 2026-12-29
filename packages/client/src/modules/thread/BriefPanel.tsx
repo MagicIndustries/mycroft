@@ -1,29 +1,18 @@
 import type { ThreadPlanView } from '@app/shared/thread/threadPlan.js';
 import { useState } from 'react';
 import { cn } from '../../lib/utils.js';
-import { briefAmendmentApi } from '../briefAmendment/briefAmendment.api.js';
-import { planStepApi } from '../planStep/planStep.api.js';
-import { threadBriefApi } from '../threadBrief/threadBrief.api.js';
-import {
-  type AmendmentLike,
-  amendmentsOf,
-  type BriefLike,
-  briefOf,
-  STEP_MARK,
-  type StepLike,
-  stepDetail,
-} from './coreRecord.js';
+import { STEP_MARK, type StepLike, stepDetail } from './coreRecord.js';
 import { threadApi } from './thread.api.js';
+import { coreQuery } from './WorkList.js';
 
 // The brief of a thread Mycroft's core speaks for: what the thread is about,
 // its plan as a checklist when it has one, and what Mycroft understands the
 // operator to want, with each later change on its own line.
 //
-// The generated list routes have no filter by thread, brief or plan, so each
-// reads its newest page (200, the most a route gives) and the rows wanted are
-// picked out in the browser. Every key sits under the console's own, so the
-// console's live refresh refetches them.
-const NEWEST = { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'desc' } as const;
+// The brief, its changes and the plan's step details are read for this one
+// thread from the console's own route (`GET /console/core`), the same request
+// the work list makes, so nothing is lost to a list's page size. Every key
+// sits under the console's own, so the console's live refresh refetches them.
 
 const HEADING = 'text-[11px] uppercase tracking-wide text-muted-foreground';
 
@@ -34,14 +23,7 @@ export function BriefPanel({
   threadId: number;
   queryKey: readonly unknown[];
 }) {
-  const briefs = threadBriefApi.list.useQuery({
-    queryKey: [...queryKey, 'core', 'briefs'],
-    queryData: { query: NEWEST },
-  });
-  const amendments = briefAmendmentApi.list.useQuery({
-    queryKey: [...queryKey, 'core', 'amendments'],
-    queryData: { query: NEWEST },
-  });
+  const core = threadApi.core.useQuery(coreQuery(queryKey, threadId));
   // The same request, under the same key, as the plan in the Stats tab.
   const planAnswer = threadApi.plan.useQuery({
     queryKey: [...queryKey, 'plan', threadId],
@@ -49,20 +31,16 @@ export function BriefPanel({
   });
   // Nothing is drawn until the first answer, and a refresh keeps what is
   // shown until the new answer is in.
-  if (!briefs.data) {
-    return briefs.isError ? (
+  if (!core.data) {
+    return core.isError ? (
       <p className="mb-4 text-muted-foreground">The brief could not be read.</p>
     ) : null;
   }
-  if (briefs.data.status !== 200) {
+  if (core.data.status !== 200) {
     return <p className="mb-4 text-muted-foreground">The brief could not be read.</p>;
   }
-  const brief = briefOf(briefs.data.body.items as BriefLike[], threadId);
+  const { brief, amendments: changes, steps } = core.data.body;
   const plan = planAnswer.data?.status === 200 ? planAnswer.data.body.plan : null;
-  const changes =
-    brief && amendments.data?.status === 200
-      ? amendmentsOf(amendments.data.body.items as AmendmentLike[], brief.id)
-      : [];
   if (!brief && !plan) return <p className="mb-4 text-muted-foreground">No brief yet.</p>;
   return (
     <div className="mb-4 space-y-3">
@@ -71,7 +49,7 @@ export function BriefPanel({
       ) : (
         <p className="text-muted-foreground">No brief yet.</p>
       )}
-      {plan ? <PlanChecklist key={plan.id} plan={plan} queryKey={queryKey} /> : null}
+      {plan ? <PlanChecklist key={plan.id} plan={plan} records={steps} /> : null}
       {brief ? (
         <div className={cn(plan && 'border-t pt-2')}>
           <p className={HEADING}>What I understand you want</p>
@@ -95,18 +73,17 @@ export function BriefPanel({
 }
 
 /** The plan as a checklist; a step opens in place to show what it was asked to do. */
-function PlanChecklist({ plan, queryKey }: { plan: ThreadPlanView; queryKey: readonly unknown[] }) {
+function PlanChecklist({
+  plan,
+  records,
+}: {
+  plan: ThreadPlanView;
+  /** What each step was asked and what came of it, from the thread's record. */
+  records: readonly StepLike[];
+}) {
   // The steps the operator opened. Only a click changes it, so a refresh
   // leaves open what was open.
   const [open, setOpen] = useState<readonly string[]>([]);
-  // A step's detail is on the step record, not in the plan the console is
-  // sent; it is read once a step is first opened.
-  const steps = planStepApi.list.useQuery({
-    queryKey: [...queryKey, 'core', 'planSteps'],
-    queryData: { query: NEWEST },
-    enabled: open.length > 0,
-  });
-  const records = steps.data?.status === 200 ? (steps.data.body.items as StepLike[]) : null;
   const done = plan.steps.filter((step) => step.state === 'done').length;
   return (
     <div className="border-t pt-2">
@@ -117,7 +94,7 @@ function PlanChecklist({ plan, queryKey }: { plan: ThreadPlanView; queryKey: rea
         {plan.steps.map((step) => {
           const mark = STEP_MARK[step.state];
           const shown = open.includes(step.key);
-          const detail = records ? stepDetail(records, plan.id, step.key) : null;
+          const detail = stepDetail(records, plan.id, step.key);
           return (
             <li key={step.key} className="flex gap-1.5">
               <span aria-hidden="true" className={cn('shrink-0', mark.tone)}>
@@ -150,10 +127,8 @@ function PlanChecklist({ plan, queryKey }: { plan: ThreadPlanView; queryKey: rea
                           </span>
                         ) : null}
                       </>
-                    ) : records || steps.isError ? (
-                      'No more detail for this step.'
                     ) : (
-                      '…'
+                      'No more detail for this step.'
                     )}
                   </span>
                 ) : null}

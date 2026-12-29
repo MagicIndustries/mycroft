@@ -1904,6 +1904,26 @@ export const threadsService = {
           text: turn.reply,
           who: null,
         });
+    if (row.core) {
+      // The conversation of a thread the core speaks for is the operator's
+      // lines and what Mycroft said back, and nothing else: what its pieces of
+      // work did, said and recorded is the core's to read and to tell, and is
+      // seen in the Work list and Output tabs. The questions here are the ones
+      // Mycroft itself put to the operator in this thread.
+      for (const q of await operatorQuestionService.findForThreads([threadId]))
+        if (q.session_id === null)
+          items.push({
+            key: `q${q.id}`,
+            at: q.createdAt,
+            kind: 'question',
+            voice: 'speaks',
+            text: q.question,
+            who: null,
+            question: questionView(q),
+          });
+      items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
+      return { thread: card, items, history: await typedBy(entries) };
+    }
     // Where it came from, and what split out of it.
     const lifecycle = (key: string, at: Date, text: string) =>
       items.push({ key, at, kind: 'lifecycle', voice: 'background', text, who: null });

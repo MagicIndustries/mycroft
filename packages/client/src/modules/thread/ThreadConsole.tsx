@@ -25,7 +25,14 @@ import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { pagesIn } from '@app/shared/thread/paths.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
 import { BriefPanel } from './BriefPanel.js';
-import { CORE_TABS, PLAIN_TABS, type PanelTab, tabFor, tabLabel } from './coreRecord.js';
+import {
+  CORE_TABS,
+  coreCardWord,
+  PLAIN_TABS,
+  type PanelTab,
+  tabFor,
+  tabLabel,
+} from './coreRecord.js';
 import { PlanPanel } from './PlanPanel.js';
 import { PurposeMark } from './PurposeMark.js';
 import { QuestionCard } from './QuestionCard.js';
@@ -79,6 +86,7 @@ import {
   caretAtEdge,
   completeName,
   handle,
+  inList,
   listThreads,
   step,
   targetOf,
@@ -812,6 +820,8 @@ function Rail({
                         );
                     const working = thread.state === 'running';
                     const whose = whoseMark(thread);
+                    // A thread Mycroft's core speaks for says how its work stands, in a word.
+                    const coreWord = thread.core ? coreCardWord(thread.coreState) : null;
                     return (
                       <li
                         key={thread.id}
@@ -942,7 +952,18 @@ function Rail({
                                   : `${thread.mail.count} ${thread.mail.count === 1 ? 'message' : 'messages'} waiting to reach its session`,
                               )
                             : null}
-                          {needs ? (
+                          {coreWord ? (
+                            <span
+                              className={cn(
+                                'shrink-0 text-[11px]',
+                                coreWord.tone,
+                                thread.coreState === 'needs_you' &&
+                                  'rounded bg-warning/20 px-1.5 font-semibold',
+                              )}
+                            >
+                              {coreWord.word}
+                            </span>
+                          ) : needs ? (
                             <span className="shrink-0 rounded bg-warning/20 px-1.5 text-[11px] font-semibold text-warning">
                               Needs you
                             </span>
@@ -2564,7 +2585,9 @@ export function ThreadConsole() {
   const listed = useMemo(
     () =>
       listThreads(
-        everyThread.filter((t) => t.owner !== 'mycroft' || (showOwn && grouping !== 'project')),
+        inList(everyThread).filter(
+          (t) => t.owner !== 'mycroft' || (showOwn && grouping !== 'project'),
+        ),
         grouping,
       ),
     [everyThread, showOwn, grouping],

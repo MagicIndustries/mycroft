@@ -59,10 +59,11 @@ export const STEP_MARK: Record<PlanStepState, Mark> = {
 
 export interface WorkItemLike {
   id: number;
-  thread_id: number;
   title: string;
   state: WorkItemState;
   replaces_id: number | null;
+  /** Why it stands as it does, when there is a reason on record. */
+  note?: string | null;
 }
 
 export interface WorkRow {
@@ -72,54 +73,28 @@ export interface WorkRow {
   /** It was started again after the operator changed what they asked for. */
   restarted: boolean;
   setAside: boolean;
+  /** What it waits for, in words: only for a piece still to start. */
+  waitsFor: string | null;
 }
 
 /**
- * One thread's work items as rows: the newest first, so the latest is in view
+ * A thread's work items as rows: the newest first, so the latest is in view
  * without scrolling, and whatever was set aside at the bottom. A row's place
  * depends only on when it was added and whether it was set aside, so a change
  * of state (waiting to working to done) never moves it.
  */
-export function workRows(items: readonly WorkItemLike[], threadId: number): WorkRow[] {
+export function workRows(items: readonly WorkItemLike[]): WorkRow[] {
   const rows = items
-    .filter((item) => item.thread_id === threadId)
     .map((item) => ({
       id: item.id,
       title: item.title,
       state: item.state,
       restarted: item.replaces_id !== null,
       setAside: item.state === 'set_aside',
+      waitsFor: item.state === 'waiting' ? (item.note ?? null) : null,
     }))
     .sort((a, b) => b.id - a.id);
   return [...rows.filter((row) => !row.setAside), ...rows.filter((row) => row.setAside)];
-}
-
-export interface BriefLike {
-  id: number;
-  thread_id: number;
-  summary: string;
-  wants: string;
-}
-
-/** The thread's brief; the newest, should there ever be more than one. */
-export function briefOf<T extends BriefLike>(briefs: readonly T[], threadId: number): T | null {
-  return (
-    briefs.filter((brief) => brief.thread_id === threadId).sort((a, b) => b.id - a.id)[0] ?? null
-  );
-}
-
-export interface AmendmentLike {
-  id: number;
-  brief_id: number;
-  text: string;
-}
-
-/** A brief's changes in the order they were made: the newest last. */
-export function amendmentsOf<T extends AmendmentLike>(
-  amendments: readonly T[],
-  briefId: number,
-): T[] {
-  return amendments.filter((a) => a.brief_id === briefId).sort((a, b) => a.id - b.id);
 }
 
 export interface StepLike {
@@ -137,4 +112,21 @@ export function stepDetail(
 ): { ask: string; result: string | null } | null {
   const step = steps.find((s) => s.plan_id === planId && s.key === key);
   return step ? { ask: step.ask, result: step.result } : null;
+}
+
+/** How a thread Mycroft's core speaks for stands, as its card in the list says it. */
+export type CoreCardState = 'working' | 'needs_you' | 'problem' | 'held' | 'quiet';
+
+/**
+ * The word on a core thread's card in the list: working, needs you, has a
+ * problem, held. Nothing when the thread is quiet, or is not the core's.
+ */
+export function coreCardWord(
+  state: CoreCardState | undefined,
+): { word: string; tone: string } | null {
+  if (state === 'working') return { word: 'working', tone: 'text-primary' };
+  if (state === 'needs_you') return { word: 'needs you', tone: 'text-warning' };
+  if (state === 'problem') return { word: 'has a problem', tone: 'text-destructive' };
+  if (state === 'held') return { word: 'held', tone: 'text-muted-foreground' };
+  return null;
 }

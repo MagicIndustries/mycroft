@@ -24,6 +24,14 @@ export const STATE_LABEL: Record<ThreadCard['state'], string> = {
   done: 'Done',
 };
 
+/**
+ * The threads the list shows. The thread a piece of the core's work is done
+ * in (kind `item`) is never one of them: the thread it belongs to shows its
+ * pieces in the Work list tab, and its card says how they stand.
+ */
+export const inList = <T extends Pick<ThreadCard, 'kind'>>(threads: readonly T[]): T[] =>
+  threads.filter((t) => t.kind !== 'item');
+
 /** Threads in list order: by state, most pressing first, then most recently active. */
 export function orderThreads(threads: ThreadCard[]): ThreadCard[] {
   const at = (t: ThreadCard) => new Date(t.activeAt).getTime();

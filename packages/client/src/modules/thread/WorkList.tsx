@@ -1,16 +1,18 @@
 import { cn } from '../../lib/utils.js';
-import { workItemApi } from '../workItem/workItem.api.js';
-import { WORK_MARK, type WorkItemLike, workRows } from './coreRecord.js';
+import { WORK_MARK, workRows } from './coreRecord.js';
+import { threadApi } from './thread.api.js';
 
 // The work list of a thread Mycroft's core speaks for: everything it has
 // started for the thread, each with where it stands, in plain words.
 //
-// The generated list route has no filter by thread, so this reads the newest
-// page of every thread's items (200, the most the route gives) and keeps this
-// thread's in the browser. The key sits under the console's own, so the
-// console's live refresh refetches it; it is the same for every thread, so
-// moving between threads shows what is already held with no blank moment.
-const NEWEST = { page: 1, pageSize: 200, sortBy: 'id', sortDir: 'desc' } as const;
+// Read for this one thread from the console's own route (`GET /console/core`),
+// so nothing is lost to a list's page size. The key sits under the console's
+// own, so the console's live refresh refetches it; the brief reads the same
+// request under the same key, so the two tabs share one answer.
+export const coreQuery = (queryKey: readonly unknown[], threadId: number) => ({
+  queryKey: [...queryKey, 'core', threadId],
+  queryData: { query: { thread_id: threadId } },
+});
 
 export function WorkList({
   threadId,
@@ -19,10 +21,7 @@ export function WorkList({
   threadId: number;
   queryKey: readonly unknown[];
 }) {
-  const answer = workItemApi.list.useQuery({
-    queryKey: [...queryKey, 'core', 'workItems'],
-    queryData: { query: NEWEST },
-  });
+  const answer = threadApi.core.useQuery(coreQuery(queryKey, threadId));
   // Nothing is drawn until the first answer, and a refresh keeps what is
   // shown until the new answer is in: the list never blanks or jumps.
   if (!answer.data) {
@@ -33,7 +32,7 @@ export function WorkList({
   if (answer.data.status !== 200) {
     return <p className="mb-4 text-muted-foreground">The work list could not be read.</p>;
   }
-  const rows = workRows(answer.data.body.items as WorkItemLike[], threadId);
+  const rows = workRows(answer.data.body.items);
   if (rows.length === 0) {
     return <p className="mb-4 text-muted-foreground">Nothing has been started yet.</p>;
   }
@@ -53,6 +52,9 @@ export function WorkList({
               <span className={mark.tone}>{mark.word}</span>
               {row.restarted ? (
                 <span className="block text-muted-foreground">restarted with your change</span>
+              ) : null}
+              {row.waitsFor ? (
+                <span className="block text-muted-foreground">{row.waitsFor}</span>
               ) : null}
             </span>
           </li>

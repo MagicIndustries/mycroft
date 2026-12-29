@@ -7,6 +7,7 @@ import {
   pictureKey,
   caretAtEdge,
   completeName,
+  inList,
   listThreads,
   needsYou,
   orderThreads,
@@ -512,5 +513,16 @@ describe('statusOf', () => {
     expect(s.headline).toBe('Done and closed');
     expect(s.detail).toContain('report went back to "t191"');
     expect(s.detail).toContain('1 thread under it is still open');
+  });
+});
+
+describe('inList', () => {
+  it('leaves out the threads pieces of the core’s work are done in', () => {
+    const all = [
+      { ...card(1, 'Rename the tables', 'running', '2026-12-29'), kind: 'work' },
+      { ...card(2, 'Find every use', 'running', '2026-12-29'), kind: 'item', parent_id: 1 },
+      { ...card(3, 'A helper', 'running', '2026-12-29'), kind: 'helper', parent_id: 1 },
+    ] as ThreadCard[];
+    expect(inList(all).map((t) => t.id)).toEqual([1, 3]);
   });
 });
