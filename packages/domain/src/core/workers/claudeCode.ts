@@ -1,3 +1,4 @@
+import { basename, join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import { SESSION_MODEL_AUTO } from '@app/shared/agentSession/agentSession.constants.js';
 import { agentSessionService } from '../../agentSession/agentSession.service.js';
@@ -8,6 +9,7 @@ import { listed } from '../../bridge/listed.js';
 import { consoleService } from '../../console/console.service.js';
 import { projectFolderService } from '../../projectFolder/projectFolder.service.js';
 import { quotaService } from '../../quota/quota.service.js';
+import { mergeRelayService } from '../../threads/mergeRelay.service.js';
 import { sessionName } from '../../threads/state.js';
 import { prepareWorkspace } from '../../threads/workspace.js';
 import { orderPrompt } from '../order.js';
@@ -70,6 +72,12 @@ export const claudeCodeWorker: Worker = {
     );
     if ('error' in made)
       return { ok: false, error: `No place to work could be made: ${made.error}` };
+    // The repo brought in is put on record for the thread the piece belongs
+    // to, so its finished work there is delivered (core/deliver.service.ts).
+    if (folder && made.made !== undefined)
+      await mergeRelayService
+        .note(place.parent_id, folder.id, join(made.cwd, basename(folder.path)), made.made)
+        .catch(() => undefined);
     const started = await bridgeService.start(
       {
         project_id: place.project_id,

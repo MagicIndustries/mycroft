@@ -4,6 +4,7 @@ import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.se
 import { threadService } from '../thread/thread.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
 import { coreService } from './core.service.js';
+import { coreDeliverService } from './deliver.service.js';
 import { type StalledFacts, stalledItems } from './stalled.js';
 import { workService } from './work.service.js';
 
@@ -11,8 +12,10 @@ import { workService } from './work.service.js';
 // still for no reason on record is moved: an item that waits with room to
 // start is started, and one recorded as under way whose worker is gone is
 // started again from its order, once. A second loss makes it a problem, and
-// the core tells the operator (core.service's lost()). What decides whether a
-// thread has stalled is stalled.ts; this gathers the facts and acts.
+// the core tells the operator (core.service's lost()). Finished work that
+// nothing is delivering is taken through the done gate (deliver.service's
+// unstall()). What decides whether a thread has stalled is stalled.ts; this
+// gathers the facts and acts.
 //
 // A worker's ending is usually heard at once, over its own hooks. This is for
 // the ones that are not: a process killed outright, a server that was down.
@@ -68,8 +71,19 @@ export const coreStalledJob = defineJob<Record<string, never>>({
         if (came === 'problem') problems += 1;
       }
     }
+    // Finished work stalls too: commits in a repo that nothing is delivering.
+    // Every open thread the core speaks for is looked at, whether or not it
+    // has work still to do, and each repo it changed by itself.
+    let delivering = 0;
+    for (const thread of await threadService.findOpenCore())
+      delivering += (
+        await coreDeliverService.unstall(thread).catch((error) => {
+          console.error('core could not check a thread for undelivered work', thread.id, error);
+          return [];
+        })
+      ).length;
     ctx.run.note(
-      `${unfinished.length} piece(s) of work unfinished; ${started} started that waited with room; ${restarted} started again after their worker was lost; ${problems} called a problem`,
+      `${unfinished.length} piece(s) of work unfinished; ${started} started that waited with room; ${restarted} started again after their worker was lost; ${problems} called a problem; ${delivering} repo(s) of finished work taken to be delivered`,
     );
   },
 });

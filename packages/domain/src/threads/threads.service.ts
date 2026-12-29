@@ -222,8 +222,13 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
   ]);
   // The work items of the threads Mycroft's core speaks for: their state is
   // what those threads show (state.ts, coreState).
-  const workItems = await workItemService.findForThreads(
-    rows.filter((r) => r.core).map((r) => r.id),
+  const coreIds = rows.filter((r) => r.core).map((r) => r.id);
+  const workItems = await workItemService.findForThreads(coreIds);
+  // And their finished work on its way to delivered: held by Mycroft, so at work.
+  const delivering = new Set(
+    (await deliveryService.findForThreads(coreIds))
+      .filter((d) => d.stage !== 'delivered' && d.stage !== 'stuck')
+      .map((d) => d.thread_id),
   );
   const ownUse = new Map(
     (await ownCallService.useByThread(ids)).map(({ thread_id, ...use }) => [thread_id, use]),
@@ -373,7 +378,12 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     // A thread the core speaks for stands as its work items do.
     const pieces = workItems.filter((i) => i.thread_id === row.id);
     const core = row.core
-      ? coreState({ closedAt: row.closedAt, items: pieces, questions: question ? 1 : 0 })
+      ? coreState({
+          closedAt: row.closedAt,
+          items: pieces,
+          questions: question ? 1 : 0,
+          delivering: delivering.has(row.id),
+        })
       : undefined;
     const asks = pieces.find((i) => i.state === 'needs_operator');
     const blocked = stuck

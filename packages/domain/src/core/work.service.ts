@@ -68,6 +68,11 @@ export interface Kept {
 // this file never imports it.
 let trouble: ((threadId: number, news: WorkNews) => void) | null = null;
 
+// Told when a piece of work comes to rest (it finished, stopped on a question
+// or a problem, or was set aside): the thread's repos may now be free for its
+// finished work to be delivered (deliver.service.ts registers itself).
+let rested: ((item: WorkItemRow) => void) | null = null;
+
 // Items a start is in hand for, in this process. A start takes a moment (the
 // place is made ready, the worker launched and heard from), and nothing else
 // may start, or call lost, an item in that moment.
@@ -218,6 +223,11 @@ export const workService = {
   /** Be told when something goes wrong with a piece of work outside a turn of the core. */
   onTrouble(told: (threadId: number, news: WorkNews) => void): void {
     trouble = told;
+  },
+
+  /** Be told when a piece of work comes to rest. */
+  onRest(told: (item: WorkItemRow) => void): void {
+    rested = told;
   },
 
   /** Whether a start of this item is in hand right now. */
@@ -434,6 +444,7 @@ export const workService = {
     const kept = await keep(aside);
     const row = await setState(aside, { setAside: kept });
     await closeWorkThread(row, true);
+    rested?.(row);
     return { item: row, kept };
   },
 
@@ -574,6 +585,7 @@ export const workService = {
     // A piece that waited for this one to be out of the repo may start now.
     void this.startWaiting().catch(() => undefined);
     if (state === 'done') await closeWorkThread(settled, true);
+    rested?.(settled);
     const whole = await resultPacketService.findById(packet.id);
     const said = whole
       ? packetText(
@@ -624,6 +636,7 @@ export const workService = {
       note: 'It stopped without handing its work back.',
     });
     void endWorker(failed).catch(() => undefined);
+    rested?.(failed);
     return {
       item: failed,
       told: `The piece of work "${failed.title}" stopped without handing its work back, though it was asked to. Its last words were:\n\n${(said ?? '(nothing)').slice(0, 2000)}`,
@@ -661,6 +674,7 @@ export const workService = {
       note: 'It ended twice with nothing to show.',
     });
     await endWorker(failed, true);
+    rested?.(failed);
     return {
       item: failed,
       told: `The piece of work "${failed.title}" ended twice without handing anything back: once, then again after it was started afresh. It has not been started a third time. Whatever it did is in ${folderOf(failed) ?? 'its folder'}.`,
