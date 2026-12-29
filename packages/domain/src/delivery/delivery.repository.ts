@@ -27,12 +27,23 @@ export const deliveryRepository = {
       .where(inArray(delivery.thread_id, threadIds))
       .orderBy(asc(delivery.id));
   },
-  /** The delivery of one branch of one thread. */
-  async findForBranch(threadId: number, branch: string): Promise<DeliveryRow | undefined> {
+  /**
+   * The delivery of one thread's branch in one repo, by the worktree it is
+   * in. A thread has one branch name for every repo it works in, so the
+   * branch alone does not say which repo: a thread's second repo was taken
+   * for its first, and had no delivery of its own.
+   */
+  async findForBranch(
+    threadId: number,
+    branch: string,
+    tree: string,
+  ): Promise<DeliveryRow | undefined> {
     const [row] = await db
       .select()
       .from(delivery)
-      .where(and(eq(delivery.thread_id, threadId), eq(delivery.branch, branch)))
+      .where(
+        and(eq(delivery.thread_id, threadId), eq(delivery.branch, branch), eq(delivery.tree, tree)),
+      )
       .limit(1);
     return row;
   },

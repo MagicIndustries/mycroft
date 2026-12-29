@@ -22,6 +22,7 @@ import { deploymentsService, onDeploymentFinished } from '../deploy/deployments.
 import { noteOwn } from '../orchestrator/own.js';
 import { askClaude } from '../ownCall/ask.js';
 import { forThread } from '../ownCall/context.js';
+import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { planService } from '../plan/plan.service.js';
 import { planStepService } from '../planStep/planStep.service.js';
 import { resultPacketService } from '../resultPacket/resultPacket.service.js';
@@ -949,7 +950,7 @@ async function recordFor(
   w: WorktreeRow,
   actor: Actor,
 ): Promise<DeliveryRow | null> {
-  const found = await deliveryService.findForBranch(thread.id, w.branch);
+  const found = await deliveryService.findForBranch(thread.id, w.branch, w.tree);
   if (found) return found as DeliveryRow;
   const base = (await baseOf(w.tree)).replace(/^origin\//, '');
   if (base === 'HEAD') return null;
@@ -980,6 +981,53 @@ async function recordFor(
 
 export type GateOutcome = 'none' | 'moving' | 'delivered';
 
+/**
+ * Finished work in a repo whose remote is not on GitHub, in a thread the core
+ * speaks for. There is no pull request, check or review to take it through,
+ * and the gate used to say nothing at all about such a repo: its facts could
+ * not be read, so its work sat with nobody holding it. The branch is pushed
+ * to the remote it has, and the operator is asked what is to count as
+ * delivered. Asked once for the work as it stands; new commits ask again.
+ */
+async function pushOnly(
+  thread: ThreadRow,
+  w: WorktreeRow,
+  d: DeliveryRow | null,
+  remote: string,
+  actor: Actor,
+): Promise<GateOutcome> {
+  const head = await git(w.tree, 'rev-parse', 'HEAD');
+  const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
+  if (!head || ahead === 0) return 'none';
+  const row = d ?? (await recordFor(thread, w, actor));
+  if (!row) return 'none';
+  if (row.headSha === head && (row.stage === 'stuck' || row.stage === 'delivered'))
+    return row.stage === 'delivered' ? 'delivered' : 'moving';
+  const pushed = (await git(w.tree, 'push', '--quiet', 'origin', w.branch)) !== null;
+  const why = pushed
+    ? `its remote (${remote}) is not on GitHub, so the branch ${w.branch} is pushed there, and no pull request, checks or review can be made for it`
+    : `its remote (${remote}) is not on GitHub, and pushing the branch ${w.branch} to it failed`;
+  const stuck = (await deliveryService.update(
+    row.id,
+    {
+      stage: 'stuck',
+      headSha: head,
+      reason: why,
+      deliveredAt: null,
+      ...(pushed ? { pushedAt: new Date() } : {}),
+    },
+    actor,
+  )) as DeliveryRow;
+  await noteOwn({
+    kind: 'delivery',
+    thread_id: thread.id,
+    summary: `${pushed ? 'Pushed' : 'Could not push'} ${w.branch} of ${w.name} (${head.slice(0, 7)}) to a remote that is not on GitHub; the operator is asked`,
+    failed: !pushed,
+  });
+  await askOperator(thread, stuck, why, actor);
+  return 'moving';
+}
+
 /** Move one branch as far as it will go now. */
 async function moveBranch(
   thread: ThreadRow,
@@ -991,10 +1039,23 @@ async function moveBranch(
   const slug = await slugOf(w.tree);
   if (!slug) return 'none';
   let d =
-    ((await deliveryService.findForBranch(thread.id, w.branch)) as DeliveryRow | undefined) ?? null;
+    ((await deliveryService.findForBranch(thread.id, w.branch, w.tree)) as
+      | DeliveryRow
+      | undefined) ?? null;
   // Delivered, then worked on again: the new commits go through the gate afresh.
   if (d?.stage === 'delivered' && deliveredAt(d, await git(w.tree, 'rev-parse', 'HEAD')))
     return 'delivered';
+  const remote = await git(w.tree, 'remote', 'get-url', 'origin');
+  // Not when the "remote" is the operator's own checkout (a repo with no
+  // remote of its own, which Mycroft cloned from the checkout): nothing is
+  // ever pushed into a checkout of theirs.
+  if (
+    thread.core &&
+    remote &&
+    !/github\.com[:/]/i.test(remote) &&
+    !(await projectFolderService.findAll()).some((f) => f.path === remote)
+  )
+    return pushOnly(thread, w, d, remote, actor);
   // In a thread the core speaks for the gate looks again and again (the
   // stalled check): work that waits on the operator's answer is left waiting.
   if (thread.core && how === 'watch' && d?.stage === 'stuck') return 'moving';
@@ -1109,7 +1170,7 @@ async function hasGatedWork(thread: ThreadRow): Promise<boolean> {
     const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
     const status = await git(w.tree, 'status', '--porcelain');
     if (ahead > 0 || (status ?? '') !== '') {
-      const d = await deliveryService.findForBranch(thread.id, w.branch);
+      const d = await deliveryService.findForBranch(thread.id, w.branch, w.tree);
       const head = await git(w.tree, 'rev-parse', 'HEAD');
       if (deliveredAt(d as DeliveryRow | undefined, head) && !status) continue;
       return true;
@@ -1237,8 +1298,9 @@ async function standing(
     const dirty = ((await git(w.tree, 'status', '--porcelain')) ?? '') !== '';
     const head = await git(w.tree, 'rev-parse', 'HEAD');
     const d =
-      ((await deliveryService.findForBranch(thread.id, w.branch)) as DeliveryRow | undefined) ??
-      null;
+      ((await deliveryService.findForBranch(thread.id, w.branch, w.tree)) as
+        | DeliveryRow
+        | undefined) ?? null;
     out.push({
       repo: w.name,
       tree: w.tree,
