@@ -144,6 +144,8 @@ export interface CoreInput {
   line: string;
   /** What happened, for a turn nothing typed set off (a result came back, a worker was lost). */
   happened?: string;
+  /** The line is read a second time: a restart cut its first reading short. */
+  again?: boolean;
 }
 
 export interface CoreModel {
@@ -560,7 +562,7 @@ export function claudeCoreModel(name: string = coreModelName()): CoreModel {
         job: 'core',
         model: name,
         system: CORE_SYSTEM,
-        prompt: corePrompt(input.record, input.line, input.happened),
+        prompt: corePrompt(input.record, input.line, input.happened, input.again === true),
         schema: CORE_SCHEMA,
         timeoutMs: CORE_TIMEOUT_MS,
       });

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type CoreRecord, contextText, corePrompt, RECENT_TURNS, skillText } from './context.js';
+import {
+  type CoreRecord,
+  contextText,
+  corePrompt,
+  READ_AGAIN,
+  RECENT_TURNS,
+  skillText,
+} from './context.js';
 
 const empty: CoreRecord = {
   title: 'Klik pictures',
@@ -149,6 +156,15 @@ describe('what else the core is shown', () => {
     expect(prompt).toContain('You: Which tables are in scope?');
     expect(prompt.indexOf('SKILL IN USE')).toBeLessThan(prompt.indexOf("THE OPERATOR'S LINE"));
     expect(corePrompt(empty, 'hello')).not.toContain('SKILL IN USE');
+  });
+
+  it('says when a line is read a second time after a restart, and only then', () => {
+    const again = corePrompt(empty, 'start the count', undefined, true);
+    expect(again).toContain(READ_AGAIN);
+    expect(again.indexOf(READ_AGAIN)).toBeLessThan(again.indexOf("THE OPERATOR'S LINE"));
+    expect(corePrompt(empty, 'start the count')).not.toContain('SECOND TIME');
+    // What happened with nothing typed is never a second reading of a line.
+    expect(corePrompt(empty, '', 'A piece finished.', true)).not.toContain('SECOND TIME');
   });
 
   it('says a skill just taken up has nothing said under it yet', () => {

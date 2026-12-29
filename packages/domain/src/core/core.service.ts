@@ -721,6 +721,8 @@ async function runTurn(
   /** The work item that stopped on something only the operator can settle, when that is what happened. */
   asksAbout?: number,
   fixed?: FixedTurn,
+  /** The line is read a second time: a restart cut its first reading short. */
+  again = false,
 ): Promise<void> {
   const startedAt = Date.now();
   const actor = await systemActor();
@@ -772,7 +774,12 @@ async function runTurn(
     let asked = Date.now();
     const decide = (rec: CoreRecord) =>
       forThread(threadId, () =>
-        using.decide({ record: rec, line, ...(happened === undefined ? {} : { happened }) }),
+        using.decide({
+          record: rec,
+          line,
+          ...(happened === undefined ? {} : { happened }),
+          ...(again ? { again: true } : {}),
+        }),
       );
     try {
       let decision = await decide(record);
@@ -1243,8 +1250,12 @@ export const coreService = {
     asksAbout?: number,
     /** A turn whose shape code fixes, which the model only puts in words. */
     fixed?: FixedTurn,
+    /** The line is read a second time: a restart cut its first reading short. */
+    again = false,
   ): Promise<void> {
-    return inTurn(threadId, () => runTurn(threadId, trigger, entry, happened, asksAbout, fixed));
+    return inTurn(threadId, () =>
+      runTurn(threadId, trigger, entry, happened, asksAbout, fixed, again),
+    );
   },
 
   /**
@@ -1368,7 +1379,9 @@ export const coreService = {
       for (const entry of await threadEntryService.findUnansweredPrompts([thread.id])) {
         if (linesInHand.has(entry.id) || (await coreTurnService.existsForEntry(entry.id))) continue;
         came.lines += 1;
-        heard(thread.id, entry);
+        // Its first reading may have been cut short after it changed the
+        // record: the model is told so, and does only what is still missing.
+        void heard(thread.id, entry, undefined, true);
       }
     }
     return came;
@@ -1376,10 +1389,16 @@ export const coreService = {
 };
 
 /** Read a line the operator typed: it counts as in hand until its turn is on record. */
-function heard(threadId: number, entry: ThreadEntryRow, actor?: Actor): Promise<void> {
+function heard(
+  threadId: number,
+  entry: ThreadEntryRow,
+  actor?: Actor,
+  again = false,
+): Promise<void> {
   linesInHand.add(entry.id);
   return coreService
-    .turn(threadId, 'line', entry, actor)
+    .turn(threadId, 'line', entry, actor, undefined, undefined, undefined, again)
+    .catch((error) => console.error('core turn failed', threadId, error))
     .finally(() => linesInHand.delete(entry.id));
 }
 
