@@ -55,12 +55,12 @@ export interface StalledRepo {
   undelivered: boolean;
   /** The stage of its delivery; null when it has none yet. */
   stage: string | null;
+  /** No piece of the thread's work that touches this repo is still to do (delivery.ts, atRest). */
+  atRest: boolean;
 }
 
 export interface UndeliveredFacts {
   closed: boolean;
-  /** No piece of the thread's work is at its repos (delivery.ts, atRest). */
-  atRest: boolean;
   /** The gate is looking at the thread right now. */
   looking: boolean;
   repos: StalledRepo[];
@@ -73,15 +73,15 @@ const HELD_ELSEWHERE = new Set(['pushed', 'checks_running', 'stuck']);
 
 /**
  * The repos of a thread whose finished work nobody holds: commits that are
- * not delivered, no piece of work at the repo, and no delivery that is
+ * not delivered, no piece of work still to do at that repo, and no delivery that is
  * moving or waiting on someone. Every repo the thread changed is looked at,
  * each by itself: one repo's delivery says nothing about another's. The
  * stalled check starts the gate for these and never lets them sit.
  */
 export function undeliveredRepos(facts: UndeliveredFacts): string[] {
-  if (facts.closed || !facts.atRest || facts.looking) return [];
+  if (facts.closed || facts.looking) return [];
   return facts.repos
-    .filter((r) => r.undelivered && !(r.stage !== null && HELD_ELSEWHERE.has(r.stage)))
+    .filter((r) => r.atRest && r.undelivered && !(r.stage !== null && HELD_ELSEWHERE.has(r.stage)))
     .map((r) => r.repo);
 }
 

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import { SESSION_MODEL_AUTO } from '@app/shared/agentSession/agentSession.constants.js';
@@ -8,10 +9,11 @@ import { claudeCode } from '../../bridge/claudeCode.js';
 import { listed } from '../../bridge/listed.js';
 import { consoleService } from '../../console/console.service.js';
 import { projectFolderService } from '../../projectFolder/projectFolder.service.js';
+import { projectLinksService } from '../../projectLinks/projectLinks.service.js';
 import { quotaService } from '../../quota/quota.service.js';
 import { mergeRelayService } from '../../threads/mergeRelay.service.js';
 import { sessionName } from '../../threads/state.js';
-import { prepareWorkspace } from '../../threads/workspace.js';
+import { addRepo, prepareWorkspace } from '../../threads/workspace.js';
 import { orderPrompt } from '../order.js';
 import { descendantsOf, endProcs, leavingsIn, listProcs, type Proc } from '../processes.js';
 import type { Worker, WorkerRef } from '../worker.js';
@@ -63,13 +65,8 @@ export const claudeCodeWorker: Worker = {
     // pieces: its folder, and its worktree of the project's repo on the
     // thread's one branch. A worker is given one piece, so it is not told how
     // work is laid out in parts.
-    const made = await prepareWorkspace(
-      place.parent_id,
-      sessionName(place.parent_id, place.parent_title, 0).replace(/^t\d+-/, ''),
-      folder?.path ?? null,
-      null,
-      false,
-    );
+    const slug = sessionName(place.parent_id, place.parent_title, 0).replace(/^t\d+-/, '');
+    const made = await prepareWorkspace(place.parent_id, slug, folder?.path ?? null, null, false);
     if ('error' in made)
       return { ok: false, error: `No place to work could be made: ${made.error}` };
     // The repo brought in is put on record for the thread the piece belongs
@@ -78,13 +75,35 @@ export const claudeCodeWorker: Worker = {
       await mergeRelayService
         .note(place.parent_id, folder.id, join(made.cwd, basename(folder.path)), made.made)
         .catch(() => undefined);
+    // A repo the order names that is not in the folder yet is brought in the
+    // same way, on the thread's branch, and put on record, so the piece never
+    // has to fetch one for itself and its work there is delivered.
+    const brought: string[] = [];
+    const missing = (order.repos ?? []).filter((name) => !existsSync(join(made.cwd, name, '.git')));
+    if (missing.length > 0) {
+      const known = await projectFolderService.findAll();
+      for (const name of missing) {
+        const hit = known.find((f) => basename(f.path) === name);
+        if (!hit) continue;
+        const added = await addRepo(place.parent_id, slug, hit.path);
+        if ('error' in added)
+          return { ok: false, error: `The repo ${name} could not be brought in: ${added.error}` };
+        await mergeRelayService
+          .note(place.parent_id, hit.id, added.tree, added.made)
+          .catch(() => undefined);
+        await projectLinksService
+          .add(place.parent_id, hit.project_id, 'repo', actor)
+          .catch(() => undefined);
+        brought.push(...added.told.slice(0, 3));
+      }
+    }
     const started = await bridgeService.start(
       {
         project_id: place.project_id,
         title,
         task: order.title.slice(0, 200) || 'work',
         model: place.model ?? workerModel(),
-        body: orderPrompt(order, made.brief),
+        body: orderPrompt(order, [made.brief, ...brought].join('\n')),
         thread_id: place.thread_id,
         purpose: null,
       },

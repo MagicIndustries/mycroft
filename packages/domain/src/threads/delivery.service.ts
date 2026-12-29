@@ -95,8 +95,8 @@ export const reviewModel = () => process.env['MYCROFT_REVIEW_MODEL'] || 'opus';
  * never imports it.
  */
 export interface CoreGate {
-  /** Whether no piece of the thread's work is at its repos, so the gate may take what is in them. */
-  atRest(thread: ThreadRow): Promise<boolean>;
+  /** Whether no piece of the thread's work is still to do at this repo of it, so the gate may take what is in it. */
+  atRest(thread: ThreadRow, repo: string): Promise<boolean>;
   /** What was asked for and what the pieces reported, for the pull request and the reviewer. */
   asked(thread: ThreadRow): Promise<{ asks: string[]; report: string | null }>;
   /** Finished work goes back to be fixed: a fresh piece of work is started for it. */
@@ -290,7 +290,7 @@ async function factsOf(
 async function applies(thread: ThreadRow, worktree: WorktreeRow): Promise<boolean> {
   // A thread the core speaks for: its work in a repo goes through the gate
   // once no piece of work is at that repo. Never carried on by another thread.
-  if (thread.core) return coreGate ? coreGate.atRest(thread) : false;
+  if (thread.core) return coreGate ? coreGate.atRest(thread, worktree.name) : false;
   const step = await planStepService.findByThread(thread.id);
   if (step) {
     // A plan step: carried on by a step that depends on it, or by the plan's
@@ -1260,6 +1260,13 @@ export const deliveryGateService = {
   isLooking: (threadId: number): boolean => looking.has(threadId),
   /** Where each repo a thread changed stands at the gate. */
   standing,
+  /** Carry out the operator's answer on a thread's built work: send it back, take it as delivered, or leave it. */
+  settle: (
+    threadId: number,
+    how: 'send_back' | 'deliver' | 'look',
+    typed: string | undefined,
+    actor: Actor,
+  ): Promise<string> => settle({ how, items: [{ n: 1, thread_id: threadId }] }, typed, actor),
   /** Merge a thread's delivered pull requests, deploying nothing. Returns what was done, in words. */
   merge: (threadId: number, actor: Actor): Promise<string> =>
     release({ how: 'merge', items: [{ n: 1, thread_id: threadId }] }, undefined, actor),

@@ -34,8 +34,30 @@ export interface WorkOrder {
    * (work.service's launch).
    */
   scratch?: boolean;
+  /**
+   * The repos of the thread the piece will read or change, by name. Pieces
+   * that share a repo go one after the other; pieces on different repos run
+   * together (sequence.ts), and a repo's finished work is delivered once no
+   * piece that touches it is still to do. Absent on a piece that is not
+   * scratch: it may touch any of the thread's repos (touchedRepos).
+   */
+  repos?: string[];
   /** Skills from Mycroft's library the worker is to read before it starts, by name. */
   skills?: string[];
+}
+
+/**
+ * The repos a piece touches, given the repos its thread has: none for a
+ * scratch piece, the ones its order names, and every repo of the thread when
+ * it names none (an order from before pieces named their repos, or one whose
+ * writer did not say: the careful reading is that it may touch any of them).
+ */
+export function touchedRepos(
+  order: Pick<WorkOrder, 'scratch' | 'repos'>,
+  threadRepos: readonly string[],
+): string[] {
+  if (order.scratch) return [];
+  return order.repos && order.repos.length > 0 ? [...order.repos] : [...threadRepos];
 }
 
 const AGAIN: Record<NonNullable<WorkOrder['again']>, string> = {
@@ -73,6 +95,9 @@ export function readOrder(value: unknown): WorkOrder {
       : {}),
     ...(again === 'ended' || again === 'held' || again === 'undone' ? { again } : {}),
     ...(o['scratch'] === true ? { scratch: true } : {}),
+    ...(Array.isArray(o['repos']) && o['repos'].some((r) => str(r))
+      ? { repos: o['repos'].flatMap((r) => str(r) ?? []) }
+      : {}),
     ...(Array.isArray(o['skills']) && o['skills'].some((k) => str(k))
       ? { skills: o['skills'].flatMap((k) => str(k) ?? []) }
       : {}),
@@ -83,6 +108,12 @@ export function readOrder(value: unknown): WorkOrder {
 // thread's work is done in it, so one can read what another made.
 export const SHARED_PLACE =
   'Other pieces of the same work are done in this folder too, some before you and some at the same time: files already here were made by them. Read them freely when your work builds on them. Change or remove only what your own piece is asked to.';
+
+// A worker once cloned a repo for itself inside the thread's folder: its work
+// there was on no branch Mycroft knows, and nothing delivered it. Said to
+// every worker, whatever its piece.
+export const OWN_REPOS =
+  'Work in a repo only in the worktree of it Mycroft put in this folder. Never clone a repo, run git init or make a worktree yourself: Mycroft pushes and delivers only from the worktrees it provided, so work committed in a repo you made yourself cannot be delivered. If the work needs a repo that is not in the folder, call list_repos and then bring_repo, and work in the worktree that gives you.';
 
 /**
  * The first and only prompt a worker is given: where it is, the ask, the
@@ -95,6 +126,16 @@ export function orderPrompt(order: WorkOrder, place: string): string {
     '',
     place.trim(),
     SHARED_PLACE,
+    ...(order.scratch
+      ? [
+          'This piece touches no repo: do it in plain files in the folder, and leave any repo in the folder as it is.',
+        ]
+      : order.repos && order.repos.length > 0
+        ? [
+            `This piece works in ${order.repos.length === 1 ? `the repo ${order.repos[0]}` : `the repos ${order.repos.join(' and ')}`}: ${order.repos.length === 1 ? 'the worktree of that name' : 'the worktrees of those names'} in the folder. Leave any other repo in the folder as it is.`,
+          ]
+        : []),
+    OWN_REPOS,
     '',
     `THE WORK: ${order.title}`,
     '',

@@ -1,4 +1,6 @@
-import { basename } from 'node:path';
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type { Delivery as DeliveryRow } from '@app/shared/delivery/delivery.schemas.js';
 import type { QuestionOption } from '@app/shared/operatorQuestion/question.js';
@@ -6,9 +8,11 @@ import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schema
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import { authService } from '../auth/auth.service.js';
 import { briefAmendmentService } from '../briefAmendment/briefAmendment.service.js';
+import { coreTurnService } from '../coreTurn/coreTurn.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
+import { onQuestionAction } from '../questions/questions.service.js';
 import { resultPacketService } from '../resultPacket/resultPacket.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadBriefService } from '../threadBrief/threadBrief.service.js';
@@ -17,7 +21,7 @@ import type { SendBack } from '../threads/doneGate.js';
 import { mergeRelayService } from '../threads/mergeRelay.service.js';
 import { outputsService } from '../threads/outputs.service.js';
 import { packetText } from '../threads/packets.js';
-import { repoTrees } from '../threads/workspace.js';
+import { git, reposRoot, repoTrees, threadFolder } from '../threads/workspace.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
 import { coreService, type FixedTurn } from './core.service.js';
@@ -26,7 +30,9 @@ import {
   carryHandover,
   deliveredText,
   fixOrder,
+  type FoundRepo,
   HANDOVER_CHOICES,
+  type HandoverChoice,
   type HandoverContent,
   handoverDue,
   type HandoverFacts,
@@ -40,10 +46,12 @@ import {
   sentBackText,
   STUCK_CHOICES,
   stuckHappened,
+  strayRepos,
+  strayText,
   stuckQuestion,
   unrecordedTrees,
 } from './delivery.js';
-import { readOrder } from './order.js';
+import { corePlanService } from './plan.service.js';
 import { undeliveredRepos } from './stalled.js';
 import { workService } from './work.service.js';
 
@@ -55,7 +63,10 @@ import { workService } from './work.service.js';
 // - When a piece of work comes to rest, every repo in the thread's folder is
 //   put on record and the gate looks at the thread: each repo it changed is
 //   pushed, given its pull request, checked and reviewed, one delivery for
-//   each repo.
+//   each repo. A repo is taken once no piece that touches that repo is still
+//   to do, whatever is going on in the thread's other repos.
+// - A repo in the folder that Mycroft did not provide (a worker cloned it)
+//   cannot be delivered from: the operator is told so, once.
 // - Where the gate would send work back to a session, a fresh piece of work
 //   is started with the failure in its order ("Fix: checks failing on …").
 // - Where the gate cannot move the work by itself, the core asks the
@@ -72,14 +83,70 @@ async function systemActor(): Promise<Actor> {
   return system;
 }
 
-/** The thread's pieces of work, as far as the gate asks. */
-async function restItems(threadId: number): Promise<RestItem[]> {
-  return (await workItemService.findForThread(threadId)).map((i) => ({
+/**
+ * The thread's pieces of work, as far as the gate asks, each with the repos
+ * it touches. A step of the thread's plan that has no piece yet is work
+ * still to come at its repos, and counts as a piece waiting to start.
+ */
+async function restItems(thread: ThreadRow): Promise<RestItem[]> {
+  const repos = await workService.reposOf(thread);
+  const items: RestItem[] = (await workItemService.findForThread(thread.id)).map((i) => ({
     state: i.state,
-    scratch: readOrder(i.order).scratch === true,
+    repos: workService.touches(i, repos),
     starting: workService.isStarting(i.id),
     finishedAt: i.finishedAt,
   }));
+  for (const step of await corePlanService.pending(thread.id))
+    items.push({ state: 'waiting', repos: step.repos ?? repos, starting: false, finishedAt: null });
+  return items;
+}
+
+/** The folders in a thread's folder, and one level under them, that hold a git repo. */
+async function reposFound(threadId: number): Promise<FoundRepo[]> {
+  const top = threadFolder(threadId);
+  const found: FoundRepo[] = [];
+  const dirs = async (folder: string) =>
+    (await readdir(folder, { withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git')
+      .map((e) => join(folder, e.name));
+  for (const folder of await dirs(top)) {
+    const here = existsSync(join(folder, '.git'));
+    // Inside a repo nothing further is looked for: what is in it is its own.
+    for (const path of here ? [folder] : await dirs(folder)) {
+      if (!existsSync(join(path, '.git'))) continue;
+      const common = await git(path, 'rev-parse', '--git-common-dir');
+      found.push({ path, gitDir: common === null ? null : resolve(path, common) });
+    }
+  }
+  return found;
+}
+
+// PLACEHOLDER, not measured: how many of a thread's latest turns are read to
+// see whether a stray repo was already told of. Replace it with a query for
+// the turn itself if threads come to have more turns than this.
+const STRAY_TURNS = 500;
+
+/**
+ * Tell the operator of any repo in the thread's folder that Mycroft did not
+ * provide (a worker cloned or made it): work there cannot be delivered. Said
+ * once for each such repo; the thread's own record of turns is what
+ * remembers it was said.
+ */
+async function tellStray(thread: ThreadRow): Promise<string[]> {
+  const stray = strayRepos(await reposFound(thread.id), reposRoot());
+  if (stray.length === 0) return stray;
+  const told = (await coreTurnService.latestForThread(thread.id, STRAY_TURNS)).filter(
+    (t) => t.action === 'stray_repo',
+  );
+  for (const path of stray) {
+    if (told.some((t) => t.reply.includes(path))) continue;
+    await coreService.say(thread.id, 'delivery', {
+      action: 'stray_repo',
+      understood: 'A piece of work made a repo of its own, which I cannot deliver from.',
+      reply: strayText(path),
+    });
+  }
+  return stray;
 }
 
 /**
@@ -91,8 +158,11 @@ async function restItems(threadId: number): Promise<RestItem[]> {
  */
 const unknownTrees = new Set<string>();
 async function noteTrees(thread: ThreadRow): Promise<void> {
+  // A repo a worker made for itself is never put on record: the operator is
+  // told of it instead, since nothing can deliver from it.
+  const stray = await tellStray(thread);
   const missing = unrecordedTrees(
-    await repoTrees(thread.id),
+    (await repoTrees(thread.id)).filter((tree) => !stray.includes(tree)),
     await threadWorktreeService.findForThread(thread.id),
   );
   if (missing.length === 0) return;
@@ -126,12 +196,22 @@ const deliveredNow = new Map<number, DeliveryRow[]>();
 
 type QuestionRow = Awaited<ReturnType<typeof operatorQuestionService.findOpenForThread>>[number];
 const optionsOf = (q: { options: unknown }) => (q.options ?? []) as QuestionOption[];
+// A question asked before the core's questions had an action of their own
+// carries the older one, and is still known for what it is.
 const isStuckAsk = (q: QuestionRow) =>
   q.session_id === null &&
-  optionsOf(q).some((o) => o.action?.do === 'settle_delivery' && o.action.core === true);
+  optionsOf(q).some(
+    (o) =>
+      (o.action?.do === 'core_choice' && o.action.about === 'delivery') ||
+      (o.action?.do === 'settle_delivery' && o.action.core === true),
+  );
 const isHandoverAsk = (q: { session_id: number | null; options: unknown }) =>
   q.session_id === null &&
-  optionsOf(q).some((o) => o.action?.do === 'release_batch' && o.action.core !== undefined);
+  optionsOf(q).some(
+    (o) =>
+      (o.action?.do === 'core_choice' && o.action.about === 'handover') ||
+      (o.action?.do === 'release_batch' && o.action.core !== undefined),
+  );
 
 async function withdraw(q: QuestionRow, why: string, actor: Actor): Promise<void> {
   await operatorQuestionService.update(q.id, { status: 'withdrawn', outcome: why }, actor);
@@ -149,13 +229,19 @@ async function handoverFacts(
   ]);
   const last = questions.filter(isHandoverAsk).at(-1);
   const signature = optionsOf(last ?? { options: [] }).flatMap((o) =>
-    o.action?.do === 'release_batch' && o.action.signature ? [o.action.signature] : [],
+    (o.action?.do === 'core_choice' || o.action?.do === 'release_batch') && o.action.signature
+      ? [o.action.signature]
+      : [],
   )[0];
   return {
     deliveries,
     facts: {
       closed: thread.closedAt !== null,
-      items: items.map((i) => ({ id: i.id, state: i.state })),
+      items: [
+        ...items.map((i) => ({ id: i.id, state: i.state })),
+        // A step of the plan with no piece yet is work still to come.
+        ...(await corePlanService.pending(thread.id)).map((s) => ({ id: -s.id, state: 'waiting' })),
+      ],
       deliveries,
       // A repo the operator said to leave as it is is settled, not waiting.
       undelivered: standing.filter((s) => s.undelivered && !(s.delivery && isSettled(s.delivery)))
@@ -206,7 +292,6 @@ function handOver(thread: ThreadRow, content: HandoverContent, signature: string
       // One question: an earlier handover's, still open, is taken back.
       for (const q of await operatorQuestionService.findOpenForThread(thread.id))
         if (isHandoverAsk(q)) await withdraw(q, 'Handed over again.', actor);
-      const items = [{ n: 1, thread_id: thread.id }];
       await operatorQuestionService.create(
         {
           session_id: null,
@@ -215,7 +300,13 @@ function handOver(thread: ThreadRow, content: HandoverContent, signature: string
           options: HANDOVER_CHOICES.map((c) => ({
             label: c.label,
             detail: c.detail,
-            action: { do: 'release_batch', how: c.how, items, core: c.core, signature },
+            action: {
+              do: 'core_choice',
+              about: 'handover',
+              choice: c.core,
+              thread_id: thread.id,
+              signature,
+            },
           })),
           recommended: null,
           blocking: false,
@@ -273,7 +364,7 @@ const UNDERSTOOD: Record<SendBack['why'], string> = {
 };
 
 onCoreGate({
-  atRest: async (thread) => atRest(await restItems(thread.id)),
+  atRest: async (thread, repo) => atRest(await restItems(thread), repo),
 
   // What the operator asked for is their own lines (the gate reads those) and
   // the brief the core keeps from them; the orders the core wrote for its
@@ -307,7 +398,11 @@ onCoreGate({
   // A send-back is a fresh piece of work, with the failure in its order.
   async sendBack(thread, d, back) {
     const { title, ask } = fixOrder(d, back);
-    const item = await workService.add(thread, await workService.orderFor(thread.id, title, ask));
+    // The fix is work in that one repo: it waits on, and holds up, nothing else.
+    const item = await workService.add(
+      thread,
+      await workService.orderFor(thread.id, title, ask, { repos: [d.repo] }),
+    );
     void workService.launch(item.id);
     // The operator's own send-back is said by the turn that answers them.
     if (back.why !== 'operator')
@@ -331,7 +426,6 @@ onCoreGate({
       after: async (decision, actor) => {
         for (const q of await operatorQuestionService.findOpenForThread(thread.id))
           if (isStuckAsk(q)) await withdraw(q, 'Asked again.', actor);
-        const items = [{ n: 1, thread_id: thread.id }];
         await operatorQuestionService.create(
           {
             session_id: null,
@@ -340,7 +434,12 @@ onCoreGate({
             options: STUCK_CHOICES.map((c) => ({
               label: c.label,
               detail: c.detail,
-              action: { do: 'settle_delivery', how: c.how, items, core: true },
+              action: {
+                do: 'core_choice',
+                about: 'delivery',
+                choice: c.choice,
+                thread_id: thread.id,
+              },
             })),
             recommended: null,
             blocking: false,
@@ -374,12 +473,13 @@ onCoreGate({
     coreService.answered(threadId, actor, async () => ({ text: await work(), launch: [] })),
 });
 
-// The handover's question, answered: merge, change something, or not now.
-onCoreRelease(async (action, typed, actor) => {
-  const threadId = action.items[0]?.thread_id;
-  if (threadId === undefined || action.core === undefined)
-    return 'That question names no thread, so nothing was done.';
-  const choice = action.core;
+/** The handover's question, answered: merge, change something, or not now. */
+function carryHandoverChoice(
+  choice: HandoverChoice,
+  threadId: number,
+  typed: string | undefined,
+  actor: Actor,
+): Promise<string> {
   return coreService.answered(threadId, actor, async () => ({
     text: await carryHandover(choice, threadId, typed, {
       merge: (id) => deliveryGateService.merge(id, actor),
@@ -398,6 +498,28 @@ onCoreRelease(async (action, typed, actor) => {
     }),
     launch: [],
   }));
+}
+
+// A handover asked before the core's questions had an action of their own.
+onCoreRelease(async (action, typed, actor) => {
+  const threadId = action.items[0]?.thread_id;
+  if (threadId === undefined || action.core === undefined)
+    return 'That question names no thread, so nothing was done.';
+  return carryHandoverChoice(action.core, threadId, typed, actor);
+});
+
+// A choice on one of the core's own questions: the thread handed over, or
+// finished work that could not be delivered. What was done is said by the
+// core, in the thread.
+const SETTLE_AS = { deliver: 'deliver', send_back: 'send_back', leave: 'look' } as const;
+onQuestionAction('core_choice', async (action, typed, actor) => {
+  const { choice } = action;
+  if (choice === 'merge' || choice === 'change' || choice === 'not_now')
+    return carryHandoverChoice(choice, action.thread_id, typed, actor);
+  return coreService.answered(action.thread_id, actor, async () => ({
+    text: await deliveryGateService.settle(action.thread_id, SETTLE_AS[choice], typed, actor),
+    launch: [],
+  }));
 });
 
 // A piece of work came to rest: the thread's repos may be free for the gate.
@@ -407,8 +529,8 @@ workService.onRest((item) => {
   void (async () => {
     const thread = await threadService.findById(item.thread_id);
     if (!thread?.core || thread.closedAt) return;
-    const scratch = readOrder(item.order).scratch === true;
-    await look(thread, item.state === 'done' && !scratch ? 'finished' : 'again');
+    const touches = workService.touches(item, await workService.reposOf(thread)).length > 0;
+    await look(thread, item.state === 'done' && touches ? 'finished' : 'again');
   })().catch((error) => console.error('core could not look at finished work', item.id, error));
 });
 
@@ -425,14 +547,15 @@ export const coreDeliverService = {
     await noteTrees(thread);
     const standing = await deliveryGateService.standing(thread);
     if (standing.length === 0) return [];
+    const items = await restItems(thread);
     const stalled = undeliveredRepos({
       closed: false,
-      atRest: atRest(await restItems(thread.id)),
       looking: deliveryGateService.isLooking(thread.id),
       repos: standing.map((s) => ({
         repo: s.repo,
         undelivered: s.undelivered,
         stage: s.delivery?.stage ?? null,
+        atRest: atRest(items, s.repo),
       })),
     });
     if (stalled.length > 0) {

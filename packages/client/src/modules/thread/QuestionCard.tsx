@@ -1,4 +1,4 @@
-import type { QuestionOption } from '@app/shared/operatorQuestion/question.js';
+import type { CoreChoice, QuestionOption } from '@app/shared/operatorQuestion/question.js';
 import type { TranscriptItem } from '@app/shared/thread/threadConsole.js';
 import { cn } from '../../lib/utils.js';
 import { Markdown } from '../../ui/Markdown.js';
@@ -8,6 +8,16 @@ import { PurposeMark } from './PurposeMark.js';
 // question, and once answered, the option chosen and what came of it. An open
 // one is answered in the yellow box at the foot of the thread (NeedsDock), the
 // one place every question is answered (the operator, 2026-12-28).
+
+/** What each choice of Mycroft's own questions does, said as it is. */
+const CORE_CHOICE_DOES: Record<CoreChoice, string> = {
+  deliver: 'counts the work as delivered as it stands, and merges nothing',
+  send_back: 'starts a fresh piece of work with your notes and the review',
+  leave: 'leaves the work as it is, undelivered, until you say',
+  merge: 'merges the pull requests, and deploys nothing',
+  change: 'merges nothing; what you type next becomes work',
+  not_now: 'changes nothing; this stays here for when you are ready',
+};
 
 /** What choosing an option makes Mycroft do, in words. */
 function willDo(option: QuestionOption): string | null {
@@ -32,6 +42,7 @@ function willDo(option: QuestionOption): string | null {
         : 'sends nothing';
   if (action.do === 'continue_work')
     return action.change ? 'carries the piece of work on that way' : 'leaves the piece as it is';
+  if (action.do === 'core_choice') return CORE_CHOICE_DOES[action.choice];
   return `says it in thread ${action.thread}`;
 }
 

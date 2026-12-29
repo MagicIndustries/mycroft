@@ -39,7 +39,7 @@ type Row = NonNullable<Awaited<ReturnType<typeof operatorQuestionService.findByI
 
 type Carried = Extract<
   QuestionAction,
-  { do: 'settle_delivery' | 'release_batch' | 'deploy_to' | 'continue_work' }
+  { do: 'settle_delivery' | 'release_batch' | 'deploy_to' | 'continue_work' | 'core_choice' }
 >;
 type Carrier = (action: Carried, typed: string | undefined, actor: Actor) => Promise<string>;
 const carriers = new Map<Carried['do'], Carrier>();
@@ -80,6 +80,7 @@ export function onCoreAskTyped(handler: CoreTyped): void {
 /** Whether an option's action is one only Mycroft's core offers, in a thread it speaks for. */
 const isCoreAction = (action: QuestionAction | undefined): boolean =>
   action?.do === 'continue_work' ||
+  action?.do === 'core_choice' ||
   (action?.do === 'settle_delivery' && action.core === true) ||
   (action?.do === 'release_batch' && action.core !== undefined);
 
@@ -112,7 +113,8 @@ async function carryOut(
     action.do === 'settle_delivery' ||
     action.do === 'release_batch' ||
     action.do === 'deploy_to' ||
-    action.do === 'continue_work'
+    action.do === 'continue_work' ||
+    action.do === 'core_choice'
   ) {
     // Only on Mycroft's own question: a session cannot offer to redirect the core's work.
     if (action.do === 'continue_work' && row.session_id !== null)

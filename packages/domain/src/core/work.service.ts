@@ -17,8 +17,8 @@ import { threadBriefService } from '../threadBrief/threadBrief.service.js';
 import { packetText } from '../threads/packets.js';
 import { git, isRepo, repoTrees, threadFolder, workspaceRoot } from '../threads/workspace.js';
 import { workItemService } from '../workItem/workItem.service.js';
-import { readOrder, type WorkOrder } from './order.js';
-import { waitsFor, waitText } from './sequence.js';
+import { readOrder, touchedRepos, type WorkOrder } from './order.js';
+import { sharedRepos, waitsFor, waitText } from './sequence.js';
 import { afterDeath } from './stalled.js';
 import { DEFAULT_WORKER, registerWorker, type WorkerRef, workerOf } from './worker.js';
 import { claudeCodeWorker } from './workers/claudeCode.js';
@@ -71,7 +71,15 @@ let trouble: ((threadId: number, news: WorkNews) => void) | null = null;
 // Told when a piece of work comes to rest (it finished, stopped on a question
 // or a problem, or was set aside): the thread's repos may now be free for its
 // finished work to be delivered (deliver.service.ts registers itself).
-let rested: ((item: WorkItemRow) => void) | null = null;
+const rested: ((item: WorkItemRow) => void)[] = [];
+const atRest = (item: WorkItemRow): void => {
+  for (const told of rested) told(item);
+};
+
+// Told whenever a piece of work comes to stand differently (it started, it
+// finished, it was set aside): the step of a plan it does follows it
+// (plan.service.ts registers itself).
+const changed: ((item: WorkItemRow) => void)[] = [];
 
 // Items a start is in hand for, in this process. A start takes a moment (the
 // place is made ready, the worker launched and heard from), and nothing else
@@ -153,17 +161,20 @@ async function reposOf(thread: { id: number; project_id: number | null }): Promi
  * Keep what an item's worker left unfinished, so setting the item aside
  * loses nothing. In a repo, what is not committed is committed on the
  * thread's branch as "Set aside: <title>"; what is in the plain folder stays
- * where it is. Nothing is pushed. A piece that touched no repo commits
- * nothing: what is uncommitted in a repo is then another piece's.
+ * where it is. Nothing is pushed. Only the repos the piece touches
+ * are committed in: what is uncommitted in another is another piece's.
  */
 async function keep(item: WorkItemRow): Promise<Kept> {
   const folder = folderOf(item);
   const commits: Kept['commits'] = [];
+  const all = await repoTrees(item.thread_id);
+  const touched = touchedRepos(
+    readOrder(item.order),
+    all.map((tree) => basename(tree)),
+  );
   const trees = ownFolder(item)
     ? await repoTrees(item.workThread_id as number)
-    : readOrder(item.order).scratch
-      ? []
-      : await repoTrees(item.thread_id);
+    : all.filter((tree) => touched.includes(basename(tree)));
   for (const tree of trees) {
     const changed = ((await git(tree, 'status', '--porcelain')) ?? '').split('\n').filter(Boolean);
     if (changed.length === 0) continue;
@@ -198,6 +209,8 @@ async function setState(
 ): Promise<WorkItemRow> {
   const row = await workItemService.update(item.id, patch, await systemActor());
   await threads.announce(item.thread_id);
+  if (row && patch.state !== undefined && patch.state !== item.state)
+    for (const told of changed) told(row);
   return row ?? item;
 }
 
@@ -227,7 +240,12 @@ export const workService = {
 
   /** Be told when a piece of work comes to rest. */
   onRest(told: (item: WorkItemRow) => void): void {
-    rested = told;
+    rested.push(told);
+  },
+
+  /** Be told when a piece of work comes to stand differently. */
+  onChange(told: (item: WorkItemRow) => void): void {
+    changed.push(told);
   },
 
   /** Whether a start of this item is in hand right now. */
@@ -238,7 +256,7 @@ export const workService = {
     threadId: number,
     title: string,
     ask: string,
-    more: { scratch?: boolean; skills?: string[] } = {},
+    more: { scratch?: boolean; skills?: string[]; repos?: string[] } = {},
   ): Promise<WorkOrder> {
     const brief = await threadBriefService.findForThread(threadId);
     const amendments = brief ? await briefAmendmentService.findForBrief(brief.id) : [];
@@ -248,12 +266,41 @@ export const workService = {
       brief: brief ? { summary: brief.summary, wants: brief.wants } : null,
       amendments: amendments.map((a) => a.text),
       ...(more.scratch ? { scratch: true } : {}),
+      ...(!more.scratch && more.repos && more.repos.length > 0 ? { repos: more.repos } : {}),
       ...(more.skills && more.skills.length > 0 ? { skills: more.skills } : {}),
     };
   },
 
   /** The repos a thread works in, by name. */
   reposOf,
+
+  /** The repos of its thread a piece touches, by name; none for a scratch piece. */
+  touches: (item: Pick<WorkItemRow, 'order'>, threadRepos: readonly string[]): string[] =>
+    touchedRepos(readOrder(item.order), threadRepos),
+
+  /**
+   * Repo names as the core gave them, read against what there is: the
+   * thread's own repos, and every repo on this machine Mycroft knows a folder
+   * for (one of those is brought into the thread when its piece starts). A
+   * name that answers to neither is left out and handed back as unknown.
+   */
+  async namedRepos(
+    thread: { id: number; project_id: number | null },
+    names: readonly string[],
+  ): Promise<{ repos: string[]; unknown: string[] }> {
+    const known = [
+      ...(await reposOf(thread)),
+      ...(await projectFolderService.findAll()).map((f) => basename(f.path)),
+    ];
+    const repos: string[] = [];
+    const unknown: string[] = [];
+    for (const name of names) {
+      const hit = known.find((k) => k.toLowerCase() === name.trim().toLowerCase());
+      if (!hit) unknown.push(name);
+      else if (!repos.includes(hit)) repos.push(hit);
+    }
+    return { repos, unknown };
+  },
 
   /**
    * Add a piece of work to a thread: its order, and a thread of its own for
@@ -263,6 +310,8 @@ export const workService = {
     thread: ThreadRow,
     order: WorkOrder,
     replaces_id: number | null = null,
+    /** The step of the thread's plan this piece does, when it does one. */
+    planStep_id: number | null = null,
   ): Promise<WorkItemRow> {
     const actor = await systemActor();
     const place = await threads.create(
@@ -309,6 +358,7 @@ export const workService = {
         session_id: null,
         packet_id: null,
         replaces_id,
+        planStep_id,
         workThread_id: place.id,
         restarts: 0,
         setAside: null,
@@ -344,7 +394,7 @@ export const workService = {
         if (item.note !== why) await setState(item, { note: why });
         return;
       }
-      // Pieces that work in the thread's repo go one after the other (sequence.ts).
+      // Pieces that touch the same repo go one after the other (sequence.ts).
       const parent = await threads.findById(item.thread_id);
       if (!parent) return;
       const repos = await reposOf(parent);
@@ -352,13 +402,13 @@ export const workService = {
         id: i.id,
         title: i.title,
         state: i.state,
-        scratch: readOrder(i.order).scratch === true,
+        repos: touchedRepos(readOrder(i.order), repos),
         starting: starting.has(i.id),
       }));
       const mine = all.find((i) => i.id === item.id);
-      const before = mine ? waitsFor(mine, all, repos) : null;
-      if (before) {
-        const why = waitText(before, repos);
+      const before = mine ? waitsFor(mine, all) : null;
+      if (before && mine) {
+        const why = waitText(before, sharedRepos(mine, before));
         if (item.note !== why) await setState(item, { note: why });
         return;
       }
@@ -444,7 +494,7 @@ export const workService = {
     const kept = await keep(aside);
     const row = await setState(aside, { setAside: kept });
     await closeWorkThread(row, true);
-    rested?.(row);
+    atRest(row);
     return { item: row, kept };
   },
 
@@ -474,6 +524,7 @@ export const workService = {
       before.ask,
       {
         ...(before.scratch ? { scratch: true } : {}),
+        ...(before.repos ? { repos: before.repos } : {}),
         ...(before.skills ? { skills: before.skills } : {}),
       },
     );
@@ -482,7 +533,8 @@ export const workService = {
       change: before.change ? `${before.change}\n\nThen: ${change}` : change,
       replaces: { title: item.title, kept: keptText(kept), useful },
     };
-    const fresh = await this.add(thread, order, item.id);
+    // It does the same step of the thread's plan as the piece it takes the place of.
+    const fresh = await this.add(thread, order, item.id, item.planStep_id);
     return { fresh, old, kept };
   },
 
@@ -576,7 +628,10 @@ export const workService = {
       packet_id: packet.id,
       session_id: session.id,
       finishedAt: new Date(),
-      note: state === 'done' ? null : packet.summary.slice(0, 500),
+      // A piece that stopped on a question keeps the whole of it: the operator
+      // reads it as it was put. PLACEHOLDERS, not measured: both lengths.
+      note:
+        state === 'done' ? null : packet.summary.slice(0, state === 'needs_operator' ? 4000 : 500),
     });
     reminded.delete(session.id);
     // Ended once its report has been answered: the call it is making now is
@@ -585,7 +640,7 @@ export const workService = {
     // A piece that waited for this one to be out of the repo may start now.
     void this.startWaiting().catch(() => undefined);
     if (state === 'done') await closeWorkThread(settled, true);
-    rested?.(settled);
+    atRest(settled);
     const whole = await resultPacketService.findById(packet.id);
     const said = whole
       ? packetText(
@@ -636,7 +691,7 @@ export const workService = {
       note: 'It stopped without handing its work back.',
     });
     void endWorker(failed).catch(() => undefined);
-    rested?.(failed);
+    atRest(failed);
     return {
       item: failed,
       told: `The piece of work "${failed.title}" stopped without handing its work back, though it was asked to. Its last words were:\n\n${(said ?? '(nothing)').slice(0, 2000)}`,
@@ -674,7 +729,7 @@ export const workService = {
       note: 'It ended twice with nothing to show.',
     });
     await endWorker(failed, true);
-    rested?.(failed);
+    atRest(failed);
     return {
       item: failed,
       told: `The piece of work "${failed.title}" ended twice without handing anything back: once, then again after it was started afresh. It has not been started a third time. Whatever it did is in ${folderOf(failed) ?? 'its folder'}.`,

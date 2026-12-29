@@ -7,6 +7,15 @@ import { THREAD_RELATION } from '../thread/thread.constants.js';
 // console shows it as a card; the choice goes back without any model reading
 // it on the way, and an option's action is carried out by Mycroft itself.
 
+/**
+ * The choices of the core's own questions. On finished work it could not
+ * deliver: take it as delivered as it is, send it back with the operator's
+ * notes, or leave it. On the thread handed over: merge it, change something,
+ * or not now.
+ */
+export const CORE_CHOICE = ['deliver', 'send_back', 'leave', 'merge', 'change', 'not_now'] as const;
+export type CoreChoice = (typeof CORE_CHOICE)[number];
+
 /** What Mycroft does when an option is chosen. */
 export const QuestionActionSchema = z.discriminatedUnion('do', [
   // The choice goes back to the session that asked (the default).
@@ -45,8 +54,9 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
     how: z.enum(['merge_deploy', 'merge', 'look']),
     items: z.array(z.object({ n: z.number().int(), thread_id: z.number().int() })).min(1),
     /**
-     * Set on the "ready for you" question of a thread Mycroft's core speaks
-     * for (domain core/deliver.service.ts), and says which of its three
+     * Set on a "ready for you" question asked before the core's questions
+     * had an action of their own (core_choice, below); still carried out for
+     * those. It says which of its three
      * choices this is: merge what is delivered, change something (the
      * operator's next line becomes work), or not now. The core carries it
      * out and says what it did in the thread. `signature` is what the
@@ -74,11 +84,24 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
     item: z.number().int(),
     change: z.string().trim().min(1).optional(),
   }),
+  // A choice on a question Mycroft's core asks about a thread it speaks for
+  // that is not about one piece of work (domain core/deliver.service.ts):
+  // finished work it could not deliver, or the thread handed over, ready to
+  // look at. The core carries the choice out and says in the thread what it
+  // did. `signature` is what a handover stood on, so the same one is not made
+  // twice. Carried out only on a question Mycroft asked.
+  z.object({
+    do: z.literal('core_choice'),
+    about: z.enum(['delivery', 'handover']),
+    choice: z.enum(CORE_CHOICE),
+    thread_id: z.number().int(),
+    signature: z.string().max(2000).optional(),
+  }),
   z.object({
     do: z.literal('settle_delivery'),
     how: z.enum(['send_back', 'deliver', 'look']),
     items: z.array(z.object({ n: z.number().int(), thread_id: z.number().int() })).min(1),
-    /** True on a question Mycroft's core asked in a thread it speaks for: words typed in answer are the core's to read first. */
+    /** True on a question Mycroft's core asked before its questions had an action of their own (core_choice); still carried out for those. */
     core: z.boolean().optional(),
   }),
 ]);

@@ -39,8 +39,8 @@ export const isSettled = (d: { stage: string; reason: string | null }): boolean 
 /** One piece of a thread's work, as far as the gate asks. */
 export interface RestItem {
   state: string;
-  /** It touches none of the thread's repos. */
-  scratch: boolean;
+  /** The repos of the thread it touches, by name; none for a scratch piece (order.ts, touchedRepos). */
+  repos: readonly string[];
   /** A start of it is in hand right now. */
   starting: boolean;
   /** When it came to rest; null while it has not. */
@@ -48,13 +48,20 @@ export interface RestItem {
 }
 
 /**
- * Whether the thread's repos are at rest, so the gate may take what is in
- * them. Pieces that work in a repo share the thread's one worktree of it
+ * Whether one repo of the thread is at rest, so the gate may take what is in
+ * it. Pieces that touch a repo share the thread's one worktree of it
  * (sequence.ts), so any one of them under way, still to start, held part way
- * or stopped on a question means the branch is not finished.
+ * or stopped on a question means its branch is not finished. Pieces that
+ * touch only other repos, or none, say nothing about this one: a thread's
+ * second repo is delivered when its own pieces are done, whatever is still
+ * going on in the first.
+ *
+ * A repo no piece named (a worker changed it all the same) is judged by every
+ * piece that touches any repo: the careful reading.
  */
-export function atRest(items: readonly RestItem[]): boolean {
-  const inRepo = items.filter((i) => !i.scratch);
+export function atRest(items: readonly RestItem[], repo: string): boolean {
+  const named = items.filter((i) => i.repos.includes(repo));
+  const inRepo = named.length > 0 ? named : items.filter((i) => i.repos.length > 0);
   if (
     inRepo.some(
       (i) =>
@@ -75,6 +82,30 @@ export function atRest(items: readonly RestItem[]): boolean {
     .sort((a, b) => (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0))[0];
   return last?.state === 'done';
 }
+
+/** A folder in a thread's folder that holds a git repo, as the scan found it. */
+export interface FoundRepo {
+  /** The folder. */
+  path: string;
+  /** Where its git data is kept (git's common dir), resolved to a full path. */
+  gitDir: string | null;
+}
+
+/**
+ * The repos in a thread's folder that Mycroft did not provide. Every repo
+ * Mycroft brings in is a worktree of its own clone, so its git data is under
+ * Mycroft's repos root; one whose git data is anywhere else was cloned or
+ * made by a worker. Nothing knows its branch or where it would be pushed, so
+ * work there cannot be delivered, and the operator is told so.
+ */
+export function strayRepos(found: readonly FoundRepo[], reposRoot: string): string[] {
+  const root = reposRoot.endsWith('/') ? reposRoot : `${reposRoot}/`;
+  return found.filter((f) => f.gitDir === null || !f.gitDir.startsWith(root)).map((f) => f.path);
+}
+
+/** What the operator is told, once, of a repo a worker made for itself. */
+export const strayText = (path: string): string =>
+  `A piece of work made a copy of a repo for itself at ${path}, instead of working in a worktree I provide. I deliver only from the worktrees I set up: each is on this thread's branch in my own clone of the repo, and that is what I push, open a pull request from, check and review. So anything committed in that copy is not delivered: it stays on this machine, on no branch I know. If that work is wanted, tell me which repo it belongs in and I will have it done again there.`;
 
 /**
  * The repo worktrees in a thread's folder that nothing has on record. A repo
@@ -268,16 +299,23 @@ export const deliveredText = (d: DeliveryFacts): string =>
 /** The three ways the operator can settle a delivery that is stuck, as outcomes, in this order. */
 export const STUCK_CHOICES = [
   {
+    choice: 'deliver',
     how: 'deliver',
     label: 'Deliver it as it is',
     detail: 'It counts as delivered with the checks and review as they stand.',
   },
   {
+    choice: 'send_back',
     how: 'send_back',
     label: 'Keep trying, with my notes',
     detail: 'Type what should change; a fresh piece of work takes your notes and the review.',
   },
-  { how: 'look', label: 'Leave it', detail: 'Nothing more is done with it until you say.' },
+  {
+    choice: 'leave',
+    how: 'look',
+    label: 'Leave it',
+    detail: 'Nothing more is done with it until you say.',
+  },
 ] as const;
 
 /** The question as code puts it, when the core's model gave none. */

@@ -19,6 +19,8 @@ import {
   type RestItem,
   sentBackText,
   STUCK_CHOICES,
+  strayRepos,
+  strayText,
   unrecordedTrees,
 } from './delivery.js';
 import { HELD } from '../threads/doneGate.js';
@@ -26,7 +28,7 @@ import { HELD } from '../threads/doneGate.js';
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 29, 10, minute));
 const piece = (state: string, over: Partial<RestItem> = {}): RestItem => ({
   state,
-  scratch: false,
+  repos: ['core'],
   starting: false,
   finishedAt: state === 'done' || state === 'set_aside' || state === 'problem' ? at(0) : null,
   ...over,
@@ -50,30 +52,68 @@ const delivery = (over: Partial<DeliveryFacts> = {}): DeliveryFacts => ({
 });
 
 describe('atRest', () => {
-  it('is at rest when the last piece at the repos finished', () => {
-    expect(atRest([piece('done')])).toBe(true);
+  it('is at rest when the last piece at the repo finished', () => {
+    expect(atRest([piece('done')], 'core')).toBe(true);
   });
 
   it('is not at rest while a piece is under way, waiting, starting, held or asking', () => {
     for (const state of ['working', 'waiting', 'held', 'needs_operator'])
-      expect(atRest([piece('done'), piece(state)])).toBe(false);
-    expect(atRest([piece('done'), piece('done', { starting: true })])).toBe(false);
+      expect(atRest([piece('done'), piece(state)], 'core')).toBe(false);
+    expect(atRest([piece('done'), piece('done', { starting: true })], 'core')).toBe(false);
   });
 
   it('takes no notice of pieces that touch no repo', () => {
-    expect(atRest([piece('done'), piece('working', { scratch: true })])).toBe(true);
-    expect(atRest([piece('done', { scratch: true })])).toBe(false);
+    expect(atRest([piece('done'), piece('working', { repos: [] })], 'core')).toBe(true);
+    expect(atRest([piece('done', { repos: [] })], 'core')).toBe(false);
   });
 
-  it('is not at rest when the piece last at the repos was stopped or failed', () => {
-    expect(atRest([piece('done'), piece('set_aside', { finishedAt: at(5) })])).toBe(false);
-    expect(atRest([piece('done'), piece('problem', { finishedAt: at(5) })])).toBe(false);
+  it('judges each repo by the pieces that touch it', () => {
+    // The thread's second repo is finished while work goes on in the first:
+    // the second is delivered now, and the first is not yet.
+    const items = [piece('working', { repos: ['core'] }), piece('done', { repos: ['app'] })];
+    expect(atRest(items, 'app')).toBe(true);
+    expect(atRest(items, 'core')).toBe(false);
+    // A piece that touches both holds both.
+    const both = [piece('done', { repos: ['app'] }), piece('waiting', { repos: ['core', 'app'] })];
+    expect(atRest(both, 'app')).toBe(false);
+  });
+
+  it('judges a repo no piece named by every piece that touches a repo', () => {
+    expect(atRest([piece('done', { repos: ['core'] })], 'other')).toBe(true);
+    expect(atRest([piece('working', { repos: ['core'] })], 'other')).toBe(false);
+  });
+
+  it('is not at rest when the piece last at the repo was stopped or failed', () => {
+    expect(atRest([piece('done'), piece('set_aside', { finishedAt: at(5) })], 'core')).toBe(false);
+    expect(atRest([piece('done'), piece('problem', { finishedAt: at(5) })], 'core')).toBe(false);
     // A piece set aside and then replaced by one that finished: the branch is finished work.
-    expect(atRest([piece('set_aside'), piece('done', { finishedAt: at(5) })])).toBe(true);
+    expect(atRest([piece('set_aside'), piece('done', { finishedAt: at(5) })], 'core')).toBe(true);
   });
 
   it('is not at rest with no work at all', () => {
-    expect(atRest([])).toBe(false);
+    expect(atRest([], 'core')).toBe(false);
+  });
+});
+
+describe('strayRepos', () => {
+  it("finds the repos whose git data is not under Mycroft's own clones", () => {
+    expect(
+      strayRepos(
+        [
+          { path: '/work/t9/core', gitDir: '/home/repos/o/core.git' },
+          { path: '/work/t9/clone', gitDir: '/work/t9/clone/.git' },
+          { path: '/work/t9/sub/made', gitDir: null },
+          // A folder beside the root whose name only starts the same is not under it.
+          { path: '/work/t9/near', gitDir: '/home/repos-old/x.git' },
+        ],
+        '/home/repos',
+      ),
+    ).toEqual(['/work/t9/clone', '/work/t9/sub/made', '/work/t9/near']);
+  });
+
+  it('says why work there cannot be delivered', () => {
+    expect(strayText('/work/t9/clone')).toContain('/work/t9/clone');
+    expect(strayText('/work/t9/clone')).toContain('is not delivered');
   });
 });
 
