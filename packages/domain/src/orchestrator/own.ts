@@ -94,6 +94,7 @@ function ownThreadId(which: OwnThread): Promise<number> {
           stoppedAt: null,
           seenAt: null,
           resultWakes: false,
+          core: false,
         },
         await systemActor(),
       );

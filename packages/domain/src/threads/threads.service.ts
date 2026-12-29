@@ -896,8 +896,13 @@ async function typedBy(entries: ThreadEntryRow[]): Promise<string[]> {
 }
 
 /** A new thread's first moments: name it, file it under a project, start it. */
-async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Promise<void> {
-  launching.add(entry.id);
+async function open(
+  thread: ThreadRow,
+  entry: ThreadEntryRow,
+  actor: Actor,
+  starts = true,
+): Promise<void> {
+  if (starts) launching.add(entry.id);
   let current = thread;
   try {
     // Records first: the repos and projects the words name. The model below
@@ -949,7 +954,8 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
     }
   } finally {
     // launch() takes the entry over; it is never left marked as in hand here.
-    await launch(current, entry, actor);
+    // A thread the core speaks for (`starts` false) is only named and filed.
+    if (starts) await launch(current, entry, actor);
   }
 }
 
@@ -1028,6 +1034,8 @@ export async function splitOff(
       attention: null,
       stoppedAt: null,
       seenAt: null,
+      // Only a thread the operator starts on its own is the core's.
+      core: false,
     },
     actor,
   );
@@ -1161,6 +1169,25 @@ export function onBrief(handler: BriefHandler): void {
 let deleteAsker: ((thread: ThreadRow, actor: Actor) => Promise<void>) | null = null;
 export function onDeleteAsked(ask: (thread: ThreadRow, actor: Actor) => Promise<void>): void {
   deleteAsker = ask;
+}
+/**
+ * Mycroft's core (core/core.service.ts), which reads every line typed in a
+ * thread it speaks for (`thread.core`) in place of a session. It registers
+ * itself here, so this file never imports the core. It settles when the line
+ * has been answered.
+ */
+type CoreLine = (thread: ThreadRow, entry: ThreadEntryRow, actor: Actor) => Promise<void>;
+let coreLine: CoreLine | null = null;
+export function onCoreLine(handler: CoreLine): void {
+  coreLine = handler;
+}
+/** Hand a line to the core; it counts as being read until the core has answered it. */
+function heardByCore(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): void {
+  if (!coreLine) return;
+  handling.add(entry.id);
+  void coreLine(thread, entry, actor)
+    .catch((error) => console.error('core turn failed', thread.id, error))
+    .finally(() => handling.delete(entry.id));
 }
 const firstLineHandlers: FirstLineHandler[] = [];
 export function onFirstLine(handler: FirstLineHandler): void {
@@ -1514,6 +1541,9 @@ async function startThread(
       stoppedAt: null,
       seenAt: null,
       resultWakes: false,
+      // Mycroft's core speaks for a thread started while it is switched on
+      // (MYCROFT_CORE=1; core/core.service.ts). Never set otherwise.
+      core: process.env['MYCROFT_CORE'] === '1',
     },
     actor,
   );
@@ -1522,7 +1552,12 @@ async function startThread(
     : undefined;
   if (moved) await threadService.announce(0);
   const entry = moved ?? (await addEntry(thread.id, 'prompt', text, true, actor));
-  void open(thread, entry, actor);
+  if (thread.core && coreLine) {
+    // The core reads the line; the thread is still named and filed, and no
+    // session is started for it.
+    heardByCore(thread, entry, actor);
+    void open(thread, entry, actor, false);
+  } else void open(thread, entry, actor);
   return said(
     'started',
     thread.id,
@@ -2353,6 +2388,13 @@ export const threadsService = {
         target.id,
         `Deleting "${target.title}" needs your yes: it is asked in the yellow box below.`,
       );
+    }
+
+    // A thread Mycroft's core speaks for: the line goes to the core, never to
+    // a session (core/core.service.ts). /new and a closed thread go on as ever.
+    if (line.do === 'prompt' && !line.fresh && target?.core && !target.closedAt && coreLine) {
+      heardByCore(target, await addEntry(target.id, 'prompt', line.text, viaGeneral, actor), actor);
+      return said('sent', target.id, 'Mycroft is reading it.');
     }
 
     if (line.do === 'prompt') {

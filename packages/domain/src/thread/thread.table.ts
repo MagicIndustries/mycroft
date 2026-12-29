@@ -69,6 +69,11 @@ export const thread = pgTable('thread', {
   // own words, when no session is asking: the thread needs them until they
   // answer in it or close it. Null when there is nothing.
   attention: text('attention'),
+  // Whether Mycroft's core speaks for this thread (core/core.service.ts): each
+  // line the operator types is read by Mycroft itself with the thread's record
+  // in front of it, never handed to a session as a prompt. Set when the thread
+  // is made and never changed, so an older thread keeps the way it was run.
+  core: boolean('core').notNull().default(false),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });
