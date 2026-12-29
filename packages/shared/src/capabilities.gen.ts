@@ -4,8 +4,10 @@ import { accessRequestCapabilities } from './accessRequest/accessRequest.capabil
 import { accountCapabilities } from './account/account.capabilities.js';
 import { agentSessionCapabilities } from './agentSession/agentSession.capabilities.js';
 import { approvalCapabilities } from './approval/approval.capabilities.js';
+import { briefAmendmentCapabilities } from './briefAmendment/briefAmendment.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { connectionCapabilities } from './connection/connection.capabilities.js';
+import { coreTurnCapabilities } from './coreTurn/coreTurn.capabilities.js';
 import { decisionCapabilities } from './decision/decision.capabilities.js';
 import { deliveryCapabilities } from './delivery/delivery.capabilities.js';
 import { deployTargetCapabilities } from './deployTarget/deployTarget.capabilities.js';
@@ -53,11 +55,13 @@ import { sessionReplacementCapabilities } from './sessionReplacement/sessionRepl
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { termCapabilities } from './term/term.capabilities.js';
 import { threadCapabilities } from './thread/thread.capabilities.js';
+import { threadBriefCapabilities } from './threadBrief/threadBrief.capabilities.js';
 import { threadEntryCapabilities } from './threadEntry/threadEntry.capabilities.js';
 import { threadNudgeCapabilities } from './threadNudge/threadNudge.capabilities.js';
 import { threadProjectCapabilities } from './threadProject/threadProject.capabilities.js';
 import { threadWorktreeCapabilities } from './threadWorktree/threadWorktree.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
+import { workItemCapabilities } from './workItem/workItem.capabilities.js';
 import { workLimitCapabilities } from './workLimit/workLimit.capabilities.js';
 import { workRequestCapabilities } from './workRequest/workRequest.capabilities.js';
 
@@ -66,8 +70,10 @@ export const capabilityGroups = [
   accountCapabilities.$group,
   agentSessionCapabilities.$group,
   approvalCapabilities.$group,
+  briefAmendmentCapabilities.$group,
   busMessageCapabilities.$group,
   connectionCapabilities.$group,
+  coreTurnCapabilities.$group,
   decisionCapabilities.$group,
   deliveryCapabilities.$group,
   deployTargetCapabilities.$group,
@@ -115,11 +121,13 @@ export const capabilityGroups = [
   settingCapabilities.$group,
   termCapabilities.$group,
   threadCapabilities.$group,
+  threadBriefCapabilities.$group,
   threadEntryCapabilities.$group,
   threadNudgeCapabilities.$group,
   threadProjectCapabilities.$group,
   threadWorktreeCapabilities.$group,
   userCapabilities.$group,
+  workItemCapabilities.$group,
   workLimitCapabilities.$group,
   workRequestCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];

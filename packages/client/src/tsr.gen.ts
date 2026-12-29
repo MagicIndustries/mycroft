@@ -2,8 +2,10 @@
 import { accountContract } from '@app/shared/account/account.contract.js';
 import { agentSessionContract } from '@app/shared/agentSession/agentSession.contract.js';
 import { authContract } from '@app/shared/auth/auth.contract.js';
+import { briefAmendmentContract } from '@app/shared/briefAmendment/briefAmendment.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { connectionContract } from '@app/shared/connection/connection.contract.js';
+import { coreTurnContract } from '@app/shared/coreTurn/coreTurn.contract.js';
 import { decisionContract } from '@app/shared/decision/decision.contract.js';
 import { deliveryContract } from '@app/shared/delivery/delivery.contract.js';
 import { deploymentContract } from '@app/shared/deployment/deployment.contract.js';
@@ -44,11 +46,13 @@ import { sessionReplacementContract } from '@app/shared/sessionReplacement/sessi
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { termContract } from '@app/shared/term/term.contract.js';
 import { threadContract } from '@app/shared/thread/thread.contract.js';
+import { threadBriefContract } from '@app/shared/threadBrief/threadBrief.contract.js';
 import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
 import { threadNudgeContract } from '@app/shared/threadNudge/threadNudge.contract.js';
 import { threadProjectContract } from '@app/shared/threadProject/threadProject.contract.js';
 import { threadWorktreeContract } from '@app/shared/threadWorktree/threadWorktree.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
+import { workItemContract } from '@app/shared/workItem/workItem.contract.js';
 import { workLimitContract } from '@app/shared/workLimit/workLimit.contract.js';
 import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
@@ -56,8 +60,10 @@ export const modulesContract = {
   accounts: accountContract,
   agentSessions: agentSessionContract,
   auth: authContract,
+  briefAmendments: briefAmendmentContract,
   busMessages: busMessageContract,
   connections: connectionContract,
+  coreTurns: coreTurnContract,
   decisions: decisionContract,
   deliveries: deliveryContract,
   deployments: deploymentContract,
@@ -98,11 +104,13 @@ export const modulesContract = {
   settings: settingContract,
   terms: termContract,
   threads: threadContract,
+  threadBriefs: threadBriefContract,
   threadEntries: threadEntryContract,
   threadNudges: threadNudgeContract,
   threadProjects: threadProjectContract,
   threadWorktrees: threadWorktreeContract,
   users: userContract,
+  workItems: workItemContract,
   workLimits: workLimitContract,
   workRequests: workRequestContract,
 } as const;

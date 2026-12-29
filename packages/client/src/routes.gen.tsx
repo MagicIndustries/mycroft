@@ -2,8 +2,10 @@
 import { accountRoutes } from './modules/account/account.routes.js';
 import { agentSessionRoutes } from './modules/agentSession/agentSession.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { briefAmendmentRoutes } from './modules/briefAmendment/briefAmendment.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { connectionRoutes } from './modules/connection/connection.routes.js';
+import { coreTurnRoutes } from './modules/coreTurn/coreTurn.routes.js';
 import { decisionRoutes } from './modules/decision/decision.routes.js';
 import { deliveryRoutes } from './modules/delivery/delivery.routes.js';
 import { deployTargetRoutes } from './modules/deployTarget/deployTarget.routes.js';
@@ -44,11 +46,13 @@ import { sessionReplacementRoutes } from './modules/sessionReplacement/sessionRe
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { termRoutes } from './modules/term/term.routes.js';
 import { threadRoutes } from './modules/thread/thread.routes.js';
+import { threadBriefRoutes } from './modules/threadBrief/threadBrief.routes.js';
 import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
 import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
 import { threadProjectRoutes } from './modules/threadProject/threadProject.routes.js';
 import { threadWorktreeRoutes } from './modules/threadWorktree/threadWorktree.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
+import { workItemRoutes } from './modules/workItem/workItem.routes.js';
 import { workLimitRoutes } from './modules/workLimit/workLimit.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
@@ -56,8 +60,10 @@ export const moduleRoutes = [
   ...accountRoutes,
   ...agentSessionRoutes,
   ...authRoutes,
+  ...briefAmendmentRoutes,
   ...busMessageRoutes,
   ...connectionRoutes,
+  ...coreTurnRoutes,
   ...decisionRoutes,
   ...deliveryRoutes,
   ...deployTargetRoutes,
@@ -98,11 +104,13 @@ export const moduleRoutes = [
   ...settingRoutes,
   ...termRoutes,
   ...threadRoutes,
+  ...threadBriefRoutes,
   ...threadEntryRoutes,
   ...threadNudgeRoutes,
   ...threadProjectRoutes,
   ...threadWorktreeRoutes,
   ...userRoutes,
+  ...workItemRoutes,
   ...workLimitRoutes,
   ...workRequestRoutes,
 ];

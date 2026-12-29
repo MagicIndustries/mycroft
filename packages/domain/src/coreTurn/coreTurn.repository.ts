@@ -1,0 +1,22 @@
+import { desc, eq } from 'drizzle-orm';
+import { db } from '#db';
+import { coreTurn, type CoreTurnRow } from './coreTurn.table.js';
+import { coreTurnRepositoryBase as base } from './coreTurn.repository.base.js';
+
+// Owned forever — hodor never touches this file. THE ONLY WRITE PATH for the
+// coreTurn table; override base methods by redefining them (base.method() delegates).
+
+export const coreTurnRepository = {
+  ...base,
+  // -- custom queries below --
+  /** A thread's newest turns of the core, oldest of them first. */
+  async latestForThread(threadId: number, limit: number): Promise<CoreTurnRow[]> {
+    const rows = await db
+      .select()
+      .from(coreTurn)
+      .where(eq(coreTurn.thread_id, threadId))
+      .orderBy(desc(coreTurn.id))
+      .limit(limit);
+    return rows.reverse();
+  },
+};

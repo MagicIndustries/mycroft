@@ -5,8 +5,10 @@ import { accountRouter } from './routers/account.router.js';
 import { agentSessionRouter } from './routers/agentSession.router.js';
 import { approvalRouter } from './routers/approval.router.js';
 import { authRouter } from './routers/auth.router.js';
+import { briefAmendmentRouter } from './routers/briefAmendment.router.js';
 import { busMessageRouter } from './routers/busMessage.router.js';
 import { connectionRouter } from './routers/connection.router.js';
+import { coreTurnRouter } from './routers/coreTurn.router.js';
 import { decisionRouter } from './routers/decision.router.js';
 import { deliveryRouter } from './routers/delivery.router.js';
 import { deployTargetRouter } from './routers/deployTarget.router.js';
@@ -54,11 +56,13 @@ import { sessionReplacementRouter } from './routers/sessionReplacement.router.js
 import { settingRouter } from './routers/setting.router.js';
 import { termRouter } from './routers/term.router.js';
 import { threadRouter } from './routers/thread.router.js';
+import { threadBriefRouter } from './routers/threadBrief.router.js';
 import { threadEntryRouter } from './routers/threadEntry.router.js';
 import { threadNudgeRouter } from './routers/threadNudge.router.js';
 import { threadProjectRouter } from './routers/threadProject.router.js';
 import { threadWorktreeRouter } from './routers/threadWorktree.router.js';
 import { userRouter } from './routers/user.router.js';
+import { workItemRouter } from './routers/workItem.router.js';
 import { workLimitRouter } from './routers/workLimit.router.js';
 import { workRequestRouter } from './routers/workRequest.router.js';
 
@@ -68,8 +72,10 @@ export const routers = [
   agentSessionRouter,
   approvalRouter,
   authRouter,
+  briefAmendmentRouter,
   busMessageRouter,
   connectionRouter,
+  coreTurnRouter,
   decisionRouter,
   deliveryRouter,
   deployTargetRouter,
@@ -117,11 +123,13 @@ export const routers = [
   settingRouter,
   termRouter,
   threadRouter,
+  threadBriefRouter,
   threadEntryRouter,
   threadNudgeRouter,
   threadProjectRouter,
   threadWorktreeRouter,
   userRouter,
+  workItemRouter,
   workLimitRouter,
   workRequestRouter,
 ] as const satisfies readonly HodorRouter[];

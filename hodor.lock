@@ -279,6 +279,26 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "ThreadBrief": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "BriefAmendment": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "WorkItem": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "CoreTurn": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

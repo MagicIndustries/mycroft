@@ -5,6 +5,10 @@ import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { Actor } from '@hodor/core';
 import { agentSessionRepository } from '../agentSession/agentSession.repository.js';
+import { briefAmendmentRepository } from '../briefAmendment/briefAmendment.repository.js';
+import { coreTurnRepository } from '../coreTurn/coreTurn.repository.js';
+import { threadBriefRepository } from '../threadBrief/threadBrief.repository.js';
+import { workItemRepository } from '../workItem/workItem.repository.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { consoleService } from '../console/console.service.js';
 import { decisionRepository } from '../decision/decision.repository.js';
@@ -280,6 +284,14 @@ export async function deleteTree(thread: ThreadRow, actor: Actor): Promise<numbe
     await termRepository.updateMany({ fromThread_id: id }, { fromThread_id: null }, actor);
     await threadNudgeRepository.removeMany({ thread_id: id }, actor);
     await threadNudgeRepository.removeMany({ child_id: id }, actor);
+    // The core's record of the thread (core/core.service.ts): its turns, its
+    // brief and what amended it, and its work items, before the lines they name.
+    await coreTurnRepository.removeMany({ thread_id: id }, actor);
+    for (const brief of await threadBriefRepository.findForThread(id).then((b) => (b ? [b] : [])))
+      await briefAmendmentRepository.removeMany({ brief_id: brief.id }, actor);
+    await threadBriefRepository.removeMany({ thread_id: id }, actor);
+    for (const item of (await workItemRepository.findForThread(id)).reverse())
+      await workItemRepository.remove(item.id, actor);
     await threadEntryRepository.removeMany({ thread_id: id }, actor);
     await agentSessionRepository.updateMany(
       { thread_id: id },
