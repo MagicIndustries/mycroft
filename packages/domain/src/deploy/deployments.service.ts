@@ -13,7 +13,7 @@ import { instructionPartService } from '../instructionPart/instructionPart.servi
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { secretService } from '../secret/secret.service.js';
-import type { DeployRunner, StepResult } from './deployProvider.js';
+import { type DeployRunner, githubSlug, type StepResult } from './deployProvider.js';
 import { logOf, releaseId } from './wording.js';
 import { mycroftHome } from '../home.js';
 
@@ -106,6 +106,13 @@ async function describe(target: Target) {
   return { project, environment };
 }
 
+type FinishedHandler = (deployment: Deployment, target: Target, summary: string) => Promise<void>;
+const finishedHandlers: FinishedHandler[] = [];
+/** Told when a deployment ends: a batch's release goes on from there. */
+export function onDeploymentFinished(handler: FinishedHandler): void {
+  finishedHandlers.push(handler);
+}
+
 async function finish(deployment: Deployment, target: Target, ok: boolean, steps: StepResult[]) {
   const actor = await systemActor();
   const failedAt = steps.find((step) => !step.ok && !step.skipped);
@@ -118,6 +125,15 @@ async function finish(deployment: Deployment, target: Target, ok: boolean, steps
     ? `${deployment.ref} is deployed to ${target.name}.`
     : `Deploying ${deployment.ref} to ${target.name} failed at "${failedAt?.title ?? 'a step'}".`;
   await alerts.send({ kind: 'deploy', title: summary, body: `Deployment #${deployment.id}.` });
+  for (const told of finishedHandlers)
+    await told({ ...deployment, state: ok ? 'done' : 'failed' }, target, summary).catch(
+      () => undefined,
+    );
+  // The next waiting for this target goes now.
+  const next = (await deploymentService.findOpen()).find(
+    (d) => d.target_id === target.id && d.state === 'queued' && d.id !== deployment.id,
+  );
+  if (next) setTimeout(() => void run(next.id), 0);
   if (deployment.fromSession_id)
     await bridgeService.sendFromOperator(
       deployment.fromSession_id,
@@ -133,6 +149,11 @@ async function run(id: number): Promise<void> {
   if (deployment?.state !== 'queued' || running.has(id)) return;
   const target = await deployTargetService.findById(deployment.target_id);
   if (!target) return;
+  // One at a time per target: it starts when the one before it ends (finish).
+  const ahead = (await deploymentService.findOpen()).find(
+    (d) => d.target_id === target.id && d.id !== id && (d.state === 'running' || running.has(d.id)),
+  );
+  if (ahead) return;
   running.add(id);
   const cwd = join(mycroftHome(), 'deploys', String(id));
   const done: StepResult[] = [];
@@ -178,7 +199,9 @@ async function run(id: number): Promise<void> {
       },
       onStep: async (step) => {
         done.push(step);
-        await deploymentService.update(id, { log: logOf(done) }, actor);
+        // Where the run can be watched, as soon as a step names it.
+        const url = /\brun: (https:\/\/\S+)/.exec(step.output)?.[1];
+        await deploymentService.update(id, { log: logOf(done), ...(url ? { url } : {}) }, actor);
       },
     });
     await finish(deployment, target, result.ok, result.steps);
@@ -197,13 +220,36 @@ async function run(id: number): Promise<void> {
   }
 }
 
+/**
+ * Record a deployment, or join one already waiting for the same target and
+ * ref: both would deploy the same thing, so one run does for both (the
+ * operator, 2026-12-27: "Mycroft should be able to deploy both at once"). One
+ * for a target that is mid-deploy waits its turn (run, below).
+ */
 async function open(
   target: Target,
   ref: string,
-  from: { session_id: number | null; reason: string | null },
+  from: { session_id: number | null; reason: string | null; thread_id?: number | null },
   held: boolean,
   actor: Actor,
 ) {
+  await settleStale();
+  const waiting = (await deploymentService.findOpen()).find(
+    (d) =>
+      d.target_id === target.id && d.ref === ref && (d.state === 'queued' || d.state === 'held'),
+  );
+  if (waiting && (!held || waiting.state === 'held')) {
+    const joined =
+      (await deploymentService.update(
+        waiting.id,
+        {
+          reason: [waiting.reason, from.reason].filter(Boolean).join('\n') || null,
+          thread_id: waiting.thread_id ?? from.thread_id ?? null,
+        },
+        actor,
+      )) ?? waiting;
+    return Object.assign(joined, { joined: true as const });
+  }
   const row = await deploymentService.create(
     {
       target_id: target.id,
@@ -216,13 +262,15 @@ async function open(
       decidedAt: held ? null : new Date(),
       startedAt: null,
       finishedAt: null,
+      thread_id: from.thread_id ?? null,
+      url: null,
     },
     actor,
   );
   const withId =
     (await deploymentService.update(row.id, { releaseId: releaseId(row.id) }, actor)) ?? row;
   if (!held) void run(withId.id);
-  return withId;
+  return Object.assign(withId, { joined: false as const });
 }
 
 async function busy(target: Target): Promise<Deployment | undefined> {
@@ -291,21 +339,20 @@ export const deploymentsService = {
         ok: false,
         text: 'This project has no deploy target of that name. See list_deploy_targets.',
       };
-    const under = await busy(target);
-    if (under)
-      return {
-        ok: false,
-        text: `Deployment #${under.id} to ${target.name} is not over yet (${under.state}). Wait for it.`,
-      };
     const { environment } = await describe(target);
     const held = environment?.needsApproval ?? true;
     const row = await open(
       target,
       input.ref.trim(),
-      { session_id: session.id, reason: input.reason },
+      { session_id: session.id, reason: input.reason, thread_id: session.thread_id },
       held,
       await systemActor(),
     );
+    if (row.joined)
+      return {
+        ok: true,
+        text: `Deployment #${row.id} of ${row.ref} to ${target.name} was already waiting (${row.state}); your request joined it, since it deploys the same thing. deploy_status ${row.id} shows how it stands.`,
+      };
     await alerts.send({
       kind: 'deploy',
       title: `${session.title} asks to deploy ${row.ref} to ${target.name}`,
@@ -339,8 +386,6 @@ export const deploymentsService = {
   async askAsOperator(input: { target_id: number; ref: string }, actor: Actor) {
     const target = await deployTargetService.findById(input.target_id);
     if (!target) return undefined;
-    const under = await busy(target);
-    if (under) return { error: `Deployment #${under.id} to ${target.name} is not over yet.` };
     const planned = await this.plan(target.id, input.ref);
     if (planned && 'error' in planned) return planned;
     const row = await open(
@@ -351,6 +396,67 @@ export const deploymentsService = {
       actor,
     );
     return { id: row.id, status: row.state as string };
+  },
+
+  /**
+   * Mycroft deploys for a thread, on the operator's say-so (a batch's release).
+   * Not held: the operator's answer was the yes. Joins one already waiting.
+   */
+  async deployFor(
+    target_id: number,
+    ref: string,
+    from: { thread_id: number; reason: string },
+    actor: Actor,
+  ) {
+    const target = await deployTargetService.findById(target_id);
+    if (!target) return undefined;
+    return open(target, ref, { session_id: null, ...from }, false, actor);
+  },
+
+  /** What the operations strip shows: deployments not over, and those that ended lately. */
+  async operations(since: Date) {
+    await settleStale();
+    const rows = [
+      ...(await deploymentService.findOpen()),
+      ...(await deploymentService.findFinishedSince(since)),
+    ];
+    const out = [];
+    for (const d of rows) {
+      const target = await deployTargetService.findById(d.target_id);
+      if (!target) continue;
+      const { project, environment } = await describe(target);
+      out.push({
+        id: d.id,
+        project: project?.name ?? target.name,
+        environment: environment?.name ?? target.name,
+        target: target.name,
+        ref: d.ref,
+        state: d.state,
+        startedAt: d.startedAt,
+        finishedAt: d.finishedAt,
+        thread_id: d.thread_id,
+        url: d.url,
+      });
+    }
+    return out;
+  },
+
+  /** The GitHub repo (owner/name) a project's code comes from. */
+  async repoSlugOf(project_id: number): Promise<string | null> {
+    const repo = await repoOf(project_id);
+    return repo ? githubSlug(repo) : null;
+  },
+
+  /** The targets in an environment that deploy a GitHub repo (owner/name). */
+  async targetsForRepo(slug: string, environmentName: string) {
+    const out: Target[] = [];
+    for (const target of await deployTargetService.findAll()) {
+      const { environment } = await describe(target);
+      if (environment?.name !== environmentName) continue;
+      const repo = await repoOf(target.project_id);
+      if (repo && githubSlug(repo) === slug) out.push(target);
+    }
+    return out;
   },
 
   /** Deployments that wait for the operator. */

@@ -61,6 +61,25 @@ describe('linksFor', () => {
     expect(find('change core and the app').links.map((l) => l.project_id)).not.toContain(30);
   });
 
+  it('does not file work under initiatives it only mentions', () => {
+    const more = [
+      ...projects,
+      { id: 31, name: 'The Path', kind: 'initiative' as const, aliases: null },
+    ];
+    // From the operator's RN notes, 2026-12-26.
+    const notes =
+      'work on these items from my notes on the rn app: update the profile screen. Brickieverse card - clicking on it enters the brickieverse. The Path Card shows path stats';
+    const found = linksFor(notes, repos, more, members);
+    // The app, and the area that holds it; neither initiative.
+    expect(found.links.map((l) => l.project_id)).toEqual([11, 20]);
+    expect(found.primary).toBe(20);
+    // Named alone, with no repo, it is what the work is about.
+    expect(linksFor('rethink the path rewards', repos, more, members).primary).toBe(31);
+    expect(linksFor('on the Path: stage unlocks in the app', repos, more, members).primary).toBe(
+      31,
+    );
+  });
+
   it('finds nothing in text that names nothing', () => {
     expect(find('what should I have for lunch')).toEqual({ repos: [], links: [], primary: null });
   });
@@ -73,18 +92,19 @@ describe('terms on record', () => {
     { id: 20, name: 'Brickieverse', kind: 'initiative' as const, aliases: null },
   ];
   it('name a repo through its own project, and a wider project directly', () => {
-    const found = linksFor(
-      'tidy the hub and the display room',
-      repos,
-      projects,
-      [],
-      [
-        { project_id: 10, term: 'the hub' },
-        { project_id: 20, term: 'display room' },
-      ],
-    );
+    const terms = [
+      { project_id: 10, term: 'the hub' },
+      { project_id: 20, term: 'display room' },
+    ];
+    const found = linksFor('the display room: tidy it in the hub', repos, projects, [], terms);
     expect(found.repos).toEqual([1]);
     expect(found.links.map((l) => l.project_id).sort()).toEqual([10, 20]);
+    // Named in passing beside a repo, an initiative is not what the work is about.
+    expect(
+      linksFor('tidy the hub and the display room', repos, projects, [], terms).links.map(
+        (l) => l.project_id,
+      ),
+    ).toEqual([10]);
   });
   it('change nothing when there are none', () => {
     expect(linksFor('tidy the hub', repos, projects, []).links).toEqual([]);

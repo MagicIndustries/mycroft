@@ -10,4 +10,5 @@ export const operatorQuestionService = {
   findForThreads: (ids: number[]) => repo.findForThreads(ids),
   findOpen: () => repo.findOpen(),
   findOpenForThread: (threadId: number) => repo.findOpenForThread(threadId),
+  findOpenForSessions: (sessionIds: number[]) => repo.findOpenForSessions(sessionIds),
 };

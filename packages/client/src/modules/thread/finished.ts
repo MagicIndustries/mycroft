@@ -26,7 +26,7 @@ export interface Watched {
   stoppedAt?: Date | string | null;
 }
 
-const ENDS = new Set(['idle', 'needs_you', 'done']);
+const ENDS = new Set(['idle', 'needs_you', 'stuck', 'done']);
 
 /** The threads that were running at the last reading and have stopped at this one. */
 export function turnsEnded(
@@ -116,7 +116,12 @@ export function useFinished(
     if (notify && canNotify() && Notification.permission === 'granted')
       for (const t of missed) {
         const note = new Notification(t.title, {
-          body: t.state === 'needs_you' ? 'Stopped: it needs you.' : 'Finished its turn.',
+          body:
+            t.state === 'needs_you'
+              ? 'Stopped: it needs you.'
+              : t.state === 'stuck'
+                ? 'Stopped: something went wrong. Open it to see what.'
+                : 'Finished its turn.',
           tag: `mycroft-thread-${t.id}`,
         });
         note.onclick = () => {

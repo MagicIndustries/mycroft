@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_LIMIT_KIND } from '@app/shared/workLimit/workLimit.constants.js';
-import { inForce, isWaitingForRoom, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
+import {
+  inForce,
+  isWaitingForRoom,
+  liveInTree,
+  splitHeld,
+  STARTING_LIMITS,
+  startHeld,
+} from './limits.js';
 
 const row = (
   kind: Parameters<typeof inForce>[0][number]['kind'],
@@ -27,6 +34,20 @@ describe('work limits', () => {
 
   it('limits nothing when no limit is in force', () => {
     expect(startHeld({}, { working: 500, treeTokens: 10 ** 9 })).toBeNull();
+  });
+
+  it('makes a Claude session wait when every account is past its spill point, with no count of sessions', () => {
+    expect(startHeld({}, { working: 40, treeTokens: 0, quota: null })).toBeNull();
+    const held = startHeld(
+      {},
+      {
+        working: 0,
+        treeTokens: 0,
+        quota: 'Emagineer Anthropic 01 is at 83% of its limits, past its spill point of 80%',
+      },
+    );
+    expect(held && 'wait' in held && isWaitingForRoom(held.wait)).toBe(true);
+    expect(held && 'wait' in held ? held.wait : '').toContain('spill point of 80%');
   });
 
   it('makes a new session wait when there is no room, in words that mark it as waiting', () => {
@@ -59,11 +80,40 @@ describe('work limits', () => {
     expect(splitHeld(limits, { depth: 0, live: 3 })).toBeNull();
     expect(splitHeld(limits, { depth: 0, live: 4 })).toMatch(/4 sessions are already/);
   });
+
+  it('counts an open thread still waiting for its first session as one at work', () => {
+    const open = (id: number, kind = 'work') => ({ id, closedAt: null, kind });
+    const threads = [
+      open(1), // the operator's thread, with a live session
+      open(2), // split out a moment ago: no session yet
+      open(3), // split out a moment ago: no session yet
+      { id: 4, closedAt: new Date(), kind: 'work' }, // closed: never gets one
+      open(5, 'helper'), // runs inside a session; never has its own
+      open(6), // its session ended: not at work
+    ];
+    const sessions = [
+      { thread_id: 1, state: 'working' },
+      { thread_id: 6, state: 'ended' },
+    ];
+    expect(liveInTree(threads, sessions)).toBe(3);
+    const limits = inForce([row('sessions_per_thread', 3)]);
+    expect(splitHeld(limits, { depth: 0, live: liveInTree(threads, sessions) })).toMatch(
+      /3 sessions are already/,
+    );
+  });
   it('starts with one limit of each kind that is not about a node, each saying what its figure rests on', () => {
     // The limits on a node are recommended from the node itself (node/recommend.ts).
-    const fromTheNode = ['node_load_percent', 'node_memory_free_gb'];
+    // Session counts are kept for an operator who wants one, but not made:
+    // usage is guarded by the accounts' spill points, and waiting work is
+    // handed on fairly (the operator, 2026-12-26).
+    const notMade = [
+      'node_load_percent',
+      'node_memory_free_gb',
+      'sessions_per_thread',
+      'sessions_working',
+    ];
     expect(STARTING_LIMITS.map((l) => l.kind).sort()).toEqual(
-      WORK_LIMIT_KIND.filter((kind) => !fromTheNode.includes(kind)).sort(),
+      WORK_LIMIT_KIND.filter((kind) => !notMade.includes(kind)).sort(),
     );
     for (const limit of STARTING_LIMITS) {
       expect(limit.amount).toBeGreaterThan(0);

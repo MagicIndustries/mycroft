@@ -32,6 +32,16 @@ export const bridgeRouter = defineRouter(bridgeContract, {
     requireNode(request);
     return { status: 201, body: await controller.report(body) };
   },
+  packet: async ({ body, request }) => {
+    requireNode(request);
+    return { status: 201, body: await controller.packet(body) };
+  },
+  packetsRead: async ({ body, request }) => {
+    requireNode(request);
+    const result = await controller.packetsRead(body);
+    if (!result) throw new NotFound('thread', String(body.thread_id ?? body.from));
+    return { status: 200, body: result };
+  },
   note: async ({ body, request }) => {
     requireNode(request);
     if (!(await controller.note(body))) throw new NotFound('session', body.from);
@@ -87,6 +97,18 @@ export const bridgeRouter = defineRouter(bridgeContract, {
   splitPropose: async ({ body, request }) => {
     requireNode(request);
     const answer = await controller.splitPropose(body);
+    if (!answer) throw new NotFound('session', body.from);
+    return { status: 200, body: answer };
+  },
+  planPropose: async ({ body, request }) => {
+    requireNode(request);
+    const answer = await controller.planPropose(body);
+    if (!answer) throw new NotFound('session', body.from);
+    return { status: 200, body: answer };
+  },
+  planAmend: async ({ body, request }) => {
+    requireNode(request);
+    const answer = await controller.planAmend(body);
     if (!answer) throw new NotFound('session', body.from);
     return { status: 200, body: answer };
   },

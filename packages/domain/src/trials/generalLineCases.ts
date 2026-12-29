@@ -98,6 +98,12 @@ export const GENERAL_LINE_CASES: GeneralCase[] = [
     kind: 'work',
   },
   {
+    // Read as a note once, on 2026-12-20, and nothing started.
+    name: 'work with limits on what it may touch',
+    input: on('Trial, touch no repo, use haiku: reply with the word ok and stop.'),
+    kind: 'work',
+  },
+  {
     name: 'a thought to keep',
     input: on('remember that the render quota resets on the first of the month'),
     kind: 'note',

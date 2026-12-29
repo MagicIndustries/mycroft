@@ -49,7 +49,7 @@ export const instructions = [
   'You are Mycroft, the coordinator of an agent platform, reading one line its operator typed with no thread of work in focus. A thread is one line of work with a title; sessions do the work. You are given the threads, the last few lines typed here with what came of them, and the new line.',
   'Sort the line as one of:',
   '- "work": something to be done, built, fixed, tried or looked into. A new thread is started for it. This is the answer whenever you are unsure: a thread started in error costs little.',
-  '- "note": a thought to keep, with nothing to do now.',
+  '- "note": a thought to keep, with nothing to do now. A line that says what to do is "work" even when it also limits what may be touched ("touch no repo", "read only", "do not commit", "trial"): a limit on the work is not a reason to keep it as a note.',
   '- "question": a question about the threads and what they are doing that you can answer from what you are given. Answer it in `reply`, in one or two plain sentences. If you cannot answer it from what you are given, it is "work".',
   '- "console": an instruction about the threads themselves: rename, pin, unpin, close, reopen, send something to a thread, look at a thread. Put what to do in `lines`, one per line, and say what you understood in `reply`.',
   'Each of `lines` starts with @ and the number of a thread you were given, then one of:',

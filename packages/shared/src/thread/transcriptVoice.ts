@@ -25,6 +25,12 @@ export function voiceOf(
     action?: string;
     /** The general line, where what Mycroft says back is said to the operator. */
     general?: boolean;
+    /**
+     * A record that asked nothing of the operator and changed nothing: a risky
+     * action let through by a check that was not theirs. Every one of those
+     * on its own line drowned thread 194's conversation (2026-12-27).
+     */
+    routine?: boolean;
   } = {},
 ): TranscriptVoice {
   if (kind === 'prompt' || kind === 'note' || kind === 'later') return 'you';
@@ -32,7 +38,7 @@ export function voiceOf(
   if (kind === 'decision') return 'record';
   if (kind === 'mycroft') {
     if (where.action && (RECORD_ACTIONS as readonly string[]).includes(where.action))
-      return 'record';
+      return where.routine ? 'background' : 'record';
     if (where.action && (SPOKEN_ACTIONS as readonly string[]).includes(where.action))
       return 'speaks';
     return where.general ? 'speaks' : 'background';

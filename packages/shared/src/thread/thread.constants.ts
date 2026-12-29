@@ -29,8 +29,11 @@ export type ThreadPurpose = (typeof THREAD_PURPOSE)[number];
 // What kind of thing a thread is. `work`: a line of work with sessions of its
 // own. `helper`: an agent a session started inside itself; it has no session
 // of its own, and its log is what it did. Everything a thread sets off is
-// listed as a thread, so the list is threads and nothing else.
-export const THREAD_KIND = ['work', 'helper'] as const;
+// listed as a thread, so the list is threads and nothing else. `item`: the
+// thread one piece of work of Mycroft's core is done in (a work item's
+// `workThread_id`); the operator deals with the thread it is under, never
+// with this one, so a console may leave it out.
+export const THREAD_KIND = ['work', 'helper', 'item'] as const;
 export type ThreadKind = (typeof THREAD_KIND)[number];
 
 // How a thread that split out of another stands to it: `blocking` has to be

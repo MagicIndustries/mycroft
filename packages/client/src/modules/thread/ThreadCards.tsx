@@ -30,6 +30,7 @@ type Tone = { bar: string; text: string; label: string; live: boolean };
 
 const THREAD_TONE: Record<Card['state'], Omit<Tone, 'label'>> = {
   needs_you: { bar: 'border-l-warning', text: 'text-warning', live: false },
+  stuck: { bar: 'border-l-destructive', text: 'text-destructive', live: false },
   running: { bar: 'border-l-success', text: 'text-success', live: true },
   waiting: { bar: 'border-l-primary/50', text: 'text-primary', live: false },
   idle: { bar: 'border-l-primary/50', text: 'text-primary', live: false },
@@ -39,6 +40,7 @@ const THREAD_TONE: Record<Card['state'], Omit<Tone, 'label'>> = {
 };
 const THREAD_ICON: Record<Card['state'], string> = {
   needs_you: '!',
+  stuck: '⚠',
   running: '●',
   waiting: '◔',
   idle: '○',
@@ -414,7 +416,7 @@ export function ThreadCardView({
           </Link>
           <PurposeMark purpose={node.purpose} className="text-[11px]" />
           <span className={cn('shrink-0 text-[11px]', own ? 'text-primary' : tone.text)}>
-            {own ? "Mycroft's own" : tone.label}
+            {own ? 'System' : tone.label}
           </span>
         </header>
         {own ? (

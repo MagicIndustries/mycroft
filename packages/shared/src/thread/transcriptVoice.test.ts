@@ -22,6 +22,8 @@ describe('who a line in a thread is for', () => {
     expect(voiceOf('decision')).toBe('record');
     expect(voiceOf('mycroft', { action: 'conflict' })).toBe('record');
     expect(voiceOf('mycroft', { action: 'risk_check' })).toBe('record');
+    // Let through by a check that was not the operator's: background.
+    expect(voiceOf('mycroft', { action: 'risk_check', routine: true })).toBe('background');
   });
   it('speaks to the operator when Mycroft answers on the general line', () => {
     expect(voiceOf('mycroft', { general: true })).toBe('speaks');

@@ -1,4 +1,11 @@
 import type { QuestionAnswer } from '@app/shared/operatorQuestion/question.js';
+import { plansService } from '../threads/plans.service.js';
+// Takes the first line of a thread that holds a list of work (registers itself).
+import '../threads/intake.service.js';
+// Mycroft's core reads the lines of the threads it speaks for (registers itself).
+import { coreService } from '../core/core.service.js';
+// The done gate holds finished work until it is delivered (registers itself).
+import '../threads/delivery.service.js';
 import { questionsService } from '../questions/questions.service.js';
 import type { Actor } from '@hodor/core';
 import type {
@@ -31,6 +38,8 @@ export const threadController = {
   arrange: (pinned: number[], actor: Actor) => threadsService.arrange(pinned, actor),
   seen: (ids: number[], actor: Actor) => threadsService.seen(ids, actor),
   kept: () => threadsService.kept(),
+  plan: (threadId: number) => plansService.forThread(threadId),
+  core: (threadId: number) => coreService.view(threadId),
   outputs: (threadId: number) => outputsService.forThread(threadId),
   file: (path: string, threadId: number | null) => outputsService.file(path, threadId),
   openFile: (input: FileOpen) =>

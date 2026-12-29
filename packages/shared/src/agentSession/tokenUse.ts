@@ -26,6 +26,14 @@ export const addTokens = (a: TokenUse, b: TokenUse): TokenUse => ({
 export const totalTokens = (use: TokenUse) =>
   use.input + use.cacheWrite + use.cacheRead + use.output;
 
+/**
+ * Tokens that were new to the model: everything but re-reads. A session
+ * re-reads its whole conversation on every call, so re-reads grow with how
+ * long it runs, not with how much it does (93% of the RN notes test's 29
+ * million tokens, 2026-12-26), and a limit on the total mostly measures that.
+ */
+export const newTokens = (use: TokenUse) => use.input + use.cacheWrite + use.output;
+
 const count = (n: number) =>
   n >= 1_000_000
     ? `${(n / 1_000_000).toFixed(1)}M`

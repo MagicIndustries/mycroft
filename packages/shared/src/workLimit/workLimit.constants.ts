@@ -11,6 +11,10 @@ export const WORK_LIMIT_KIND = [
   'node_load_percent',
   // No new session starts while the node has less than this many GB of memory free.
   'node_memory_free_gb',
+  // A session whose conversation has grown past this many tokens is not
+  // restarted with it: the next time it would be, Mycroft starts a fresh
+  // session for the same thread with a handover instead.
+  'session_context_tokens',
 ] as const;
 
 // A limit is a ceiling, except these, which are floors: of two in force the higher one is the tighter.

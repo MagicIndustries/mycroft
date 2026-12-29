@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { API, CONSOLE, login, overview, say, sleep, until } from './api.mjs';
+import { threadNamed } from './scenario.mjs';
 
 const require = createRequire(join(process.env.PLAYWRIGHT_DIR || join(homedir(), '.mycroft/dev/demo-tools'), 'package.json'));
 const { chromium } = require('playwright');
@@ -29,21 +30,50 @@ mkdirSync(out, { recursive: true });
 const W = 1600;
 const H = 1000;
 
+// The workstreams already going when the camera rolls: [the operator's name for it, what is typed].
 const PREROLL = [
-  'Brickieverse navigation: let players move between rooms - door taps and swipes in the app, with the room graph coming from core',
-  'Lemoji pipeline: render, check and upload every lemoji face in one run',
-  'Production legacy data import into the hub: bring users and their builds across from the old backend',
-  'Butler and modular personality for Mycroft: split the personality into traits that combine per context',
-  'Screen layout cleanup in emagineerRN: move every screen onto the shared Screen frame, one safe-area rule',
-  'On-device Brickie pipeline: run the brickie scan model on the phone instead of the server',
+  ['Brickieverse navigation', 'Brickieverse navigation: let players move between Brickieverse rooms - door taps and swipes in the app, with the room graph coming from core'],
+  ['Lemoji pipeline', 'Lemoji pipeline for the Emagineer platform: render, check and upload every lemoji face in one run'],
+  ['Production Legacy Data Import', 'Production legacy data import in emagineer-core: bring users and their builds across from the old backend into the hub'],
+  ['Butler and modular personality', 'Butler and modular personality for Mycroft: split the personality into traits that combine per context'],
+  ['Screen layout cleanup', 'Screen layout cleanup in emagineerRN: move every screen onto the shared Screen frame, one safe-area rule'],
+  ['On-Device Brickie Pipeline', 'On-device Brickie pipeline for the Emagineer platform: run the brickie scan model on the phone instead of the server'],
 ];
+
+/** The heading a thread is listed under, as the console works it out. */
+const headingOf = (t) => t.headline ?? t.project ?? null;
+/** Each named thread's filing, as checked: what it should be under and what Mycroft filed it under. */
+const filings = [];
+/** Gives a new thread the operator's name for it, and checks where Mycroft filed it. */
+async function nameAndCheck(thread, name) {
+  if (thread.title !== name) await say(`/title ${name}`, thread.id);
+  const want = threadNamed(name)?.under ?? null;
+  // Staying unfiled is only seen by waiting long enough for a filing not to come.
+  if (!want) await sleep(8000);
+  // Filing can follow naming by a moment.
+  const got = await until(
+    (o) => {
+      const t = o.threads.find((x) => x.id === thread.id);
+      return t && headingOf(t) === want ? t : null;
+    },
+    { within: want ? 20_000 : 4_000, what: `filing of ${name}` },
+  ).catch(() => null);
+  const t = got ?? (await overview()).threads.find((x) => x.id === thread.id) ?? thread;
+  filings.push({ name, want, got: headingOf(t) });
+  return { ...t, title: name };
+}
 
 const mine = (o) => o.threads.filter((t) => t.owner !== 'mycroft');
 
 async function preroll() {
-  for (const line of PREROLL) {
+  for (const [name, line] of PREROLL) {
+    const before = new Set(mine(await overview()).map((t) => t.id));
     await say(line);
-    await sleep(2500);
+    const made = await until((o) => mine(o).find((t) => !before.has(t.id) && t.parent_id === null && ['running', 'idle', 'done', 'needs_you'].includes(t.state)), {
+      within: 90_000,
+      what: `the thread for ${name}`,
+    });
+    await nameAndCheck(made, name);
   }
   // Going: every one has a thread, and the navigation thread has split its parts out.
   await until((o) => mine(o).length >= PREROLL.length + 2, { within: 240_000, what: 'the workstreams to start' });
@@ -209,19 +239,18 @@ async function main() {
   /** Where a thread is filed, as its heading says it. */
   const filedAs = (t) => (t.headline ? `${t.headlineWithin ? `${t.headlineWithin} › ` : ''}${t.headline}` : t.project);
   /** A new thought at the general line; waits until Mycroft has opened and filed its thread, and shows where. */
-  const thought = async (text) => {
+  const thought = async (name, text) => {
     await general();
     const before = new Set(mine(await overview()).map((t) => t.id));
     await type(text);
-    const fresh = (o) => mine(o).find((t) => !before.has(t.id) && t.parent_id === null && !text.startsWith(t.title.slice(0, 24)) && ['running', 'idle', 'done', 'needs_you'].includes(t.state));
+    const fresh = (o) => mine(o).find((t) => !before.has(t.id) && t.parent_id === null && ['running', 'idle', 'done', 'needs_you'].includes(t.state));
     let made = await until(fresh, { within: 60_000, what: 'the new thread' }).catch(() => null);
-    // Filing follows naming by a moment; give it that moment.
-    if (made && !filedAs(made)) made = (await until((o) => fresh(o) && filedAs(fresh(o)) && fresh(o), { within: 12_000, what: 'its filing' }).catch(() => null)) ?? made;
+    if (made) made = await nameAndCheck(made, name);
     if (made) {
       await caption(
         filedAs(made)
-          ? `Named "${made.title}" and filed under ${filedAs(made)}`
-          : `Named "${made.title}". No project fits, so it waits under "No project yet".`,
+          ? `"${made.title}" filed under ${filedAs(made)}`
+          : `"${made.title}": no project fits, so it stays unfiled, under "No project yet"`,
       );
       await pause(1);
       await spotlight(made.title);
@@ -259,7 +288,7 @@ async function main() {
     await pause(6);
 
     await caption('A new thought, typed straight at Mycroft. No project, no folder, no session to pick.');
-    await thought('Research: Brickie character auto-rigging. How could we rig brick-built characters automatically for Brickieverse animation?');
+    await thought('Research: Brickie Character auto-rigging', 'Research: Brickie character auto-rigging. How could we rig brick-built characters automatically for Brickieverse animation?');
     await pause(4);
 
     await general();
@@ -317,15 +346,15 @@ async function main() {
 
     await caption('More thoughts, as they come. Each one lands in the right place.');
     await pause(2);
-    await thought('Research: autism burnout and lymphatic issues. What does the research actually say?');
-    await thought('Research: furniture placement game UX, best practices and games that do it well');
-    await thought('mdhatter: rich text editor controls, a formatting toolbar for the editor');
-    await thought('A web clipper for Mycroft, so I can save a page or a selection as a note');
+    await thought('Research: Autism Burnout & Lymphatic Issues', 'Research: autism burnout and lymphatic issues. What does the research actually say?');
+    await thought('Research: Furniture Placement Game UX best practices and successful examples', 'Research: furniture placement game UX, best practices and successful examples of games that do it well');
+    await thought('Rich Text Editor Controls', 'Rich text editor controls for mdhatter: a formatting toolbar for the editor');
+    await thought('Web Clipper', 'A web clipper for Mycroft, so I can save a page or a selection as a note');
     await general();
     await caption('Another note, mid-flow');
     await type('/note knowledge base: clips, notes and research results should be one kind of item, linked by sphere');
     await pause(3);
-    await thought('Knowledgebase: draft the data model for items with a purpose and a sphere');
+    await thought('Knowledgebase', 'Knowledgebase for Mycroft: draft the data model for items with a purpose and a sphere');
 
     await caption('Moving between threads from the keyboard');
     for (let i = 0; i < 4; i++) {
@@ -374,7 +403,11 @@ async function main() {
   const o = await overview();
   console.log('threads at the end:');
   for (const t of mine(o)) console.log(`  ${t.id}${t.parent_id ? ` (under ${t.parent_id})` : ''} ${t.title} [${t.state}] ${filedAs(t) ?? '(unfiled)'}`);
-  if (failed) process.exitCode = 1;
+  // The test: every named thread under the heading it should be under.
+  const wrong = filings.filter((f) => f.want !== f.got);
+  console.log(`filing: ${filings.length - wrong.length} of ${filings.length} as expected`);
+  for (const f of wrong) console.log(`  WRONG ${f.name}: wanted ${f.want ?? '(unfiled)'}, got ${f.got ?? '(unfiled)'}`);
+  if (failed || wrong.length > 0 || filings.length < PREROLL.length + 6) process.exitCode = 1;
   vite?.kill();
 }
 

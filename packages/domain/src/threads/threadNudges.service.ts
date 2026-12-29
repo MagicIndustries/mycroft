@@ -286,20 +286,26 @@ export const threadNudgesService = {
     // start more threads by itself; that waits for them, until there are limits
     // on how much work may run.
     const thread = await threadService.findById(session.thread_id);
-    const heldBy = thread ? await limitsService.forSplit(thread) : null;
-    if (thread && thread.owner === 'operator' && heldBy === null) {
-      const began = await threadNudgesService.take(nudge.id, actor);
-      if (began.did !== 'error') {
-        await threadNudgeService.update(nudge.id, { outcome: 'started' }, actor);
-        return {
-          ok: true,
-          text:
-            input.relation === 'blocking'
-              ? 'Started in a thread of its own; its result will be sent to you. Do not do that work here; carry on with whatever does not depend on it.'
-              : 'Started in a thread of its own. It is not yours to do here.',
-        };
-      }
-    }
+    // The check and the start it allows run with no other split of the same
+    // thread tree between them, so several quick proposals see each other.
+    const began =
+      thread && thread.owner === 'operator'
+        ? await limitsService.oneSplitAtATime(thread, async () => {
+            if ((await limitsService.forSplit(thread)) !== null) return false;
+            const taken = await threadNudgesService.take(nudge.id, actor);
+            if (taken.did === 'error') return false;
+            await threadNudgeService.update(nudge.id, { outcome: 'started' }, actor);
+            return true;
+          })
+        : false;
+    if (began)
+      return {
+        ok: true,
+        text:
+          input.relation === 'blocking'
+            ? 'Started in a thread of its own; its result will be sent to you. Do not do that work here; carry on with whatever does not depend on it.'
+            : 'Started in a thread of its own. It is not yours to do here.',
+      };
     await threadService.announce(session.thread_id);
     return {
       ok: true,

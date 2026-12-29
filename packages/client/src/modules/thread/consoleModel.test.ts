@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadCard } from '@app/shared/thread/threadConsole.js';
 import {
+  conditionOf,
   arrangePins,
   latestPictures,
   pictureKey,
   caretAtEdge,
   completeName,
+  inList,
   listThreads,
   needsYou,
   orderThreads,
@@ -13,8 +15,12 @@ import {
   targetOf,
   worthChecking,
   drawn,
+  linesShown,
   foldFinished,
   stepRail,
+  mailInLine,
+  waitingBelow,
+  statusOf,
 } from './consoleModel.js';
 
 const card = (id: number, title: string, state: ThreadCard['state'], activeAt: string) =>
@@ -171,6 +177,38 @@ describe("a thread's history as it is drawn", () => {
   });
 });
 
+describe("which of a thread's lines are drawn", () => {
+  const items = [
+    { key: 'a', voice: 'you' },
+    { key: 'b', voice: 'background' },
+    { key: 'c', voice: 'background' },
+    { key: 'd', voice: 'background' },
+    { key: 'e', voice: 'speaks' },
+  ];
+  const keys = (shown: { key: string }[]) => shown.map((i) => i.key).join('');
+  it('leaves background lines to the setting on an ordinary thread', () => {
+    expect(keys(linesShown(items, 'folded', false))).toBe('abcde');
+    expect(keys(linesShown(items, 'shown', false))).toBe('abcde');
+    expect(keys(linesShown(items, 'hidden', false))).toBe('ae');
+  });
+  it('never draws background lines on a core thread, whatever the setting', () => {
+    for (const setting of ['folded', 'shown', 'hidden'] as const)
+      expect(keys(linesShown(items, setting, true))).toBe('ae');
+  });
+  it('so a core thread has no folded row', () => {
+    const at = new Date(2026, 11, 29, 10, 0);
+    const shape = drawn(
+      linesShown(
+        items.map((i) => ({ ...i, at })),
+        'folded',
+        true,
+      ),
+      null,
+    ).map((d) => d.kind);
+    expect(shape).toEqual(['line', 'line']);
+  });
+});
+
 describe('the list of threads, grouped another way than by state', () => {
   const filed = (
     id: number,
@@ -196,14 +234,20 @@ describe('the list of threads, grouped another way than by state', () => {
 
   it('files each thread under its initiative or area, failing that its repo project', () => {
     expect(shape('project')).toEqual([
-      'mailhat:2',
       'Brickieverse:3',
       'Brickieverse:1',
+      'mailhat:2',
       'No project yet:4',
     ]);
   });
-  it('puts the group holding the most pressing thread first', () => {
-    expect(listThreads(list, 'project')[0]?.label).toBe('mailhat');
+  it('holds still when threads get busy or go quiet: headings by name, threads newest first', () => {
+    // The operator, 2026-12-28: he places them himself; nothing else moves them.
+    const busy = list.map(
+      (t) => ({ ...t, state: t.id === 1 ? 'needs_you' : 'idle' }) as ThreadCard,
+    );
+    expect(listThreads(busy, 'project').map((r) => `${r.label}:${r.thread.id}`)).toEqual(
+      shape('project'),
+    );
   });
   it('groups by the machine each runs on', () => {
     expect(shape('node')).toEqual(['Styx:2', 'Ursa:3', 'Ursa:1', 'Not started:4']);
@@ -249,9 +293,9 @@ describe('the list of threads, grouped another way than by state', () => {
       'project',
     );
     expect(rows.map((row) => `${row.within} › ${row.label}:${row.thread.id}`)).toEqual([
-      'mycroft › Web Clipper:1',
-      'mycroft › Knowledgebase:3',
       'Emagineer platform › Lemoji pipeline:2',
+      'mycroft › Knowledgebase:3',
+      'mycroft › Web Clipper:1',
     ]);
   });
   it('still groups by state unless told otherwise', () => {
@@ -369,5 +413,149 @@ describe('latestPictures', () => {
     expect(latest.get(pictureKey('final/icon.svg'))).toBe('c');
     expect(latest.get('other/one.svg')).toBe('c');
     expect([...latest.values()]).not.toContain('b');
+  });
+});
+
+describe('conditionOf', () => {
+  const base = {
+    kind: 'work',
+    parentTitle: null,
+    stoppedAt: null,
+    mail: null,
+    workers: [],
+    blocked: null,
+    needs: [],
+  } as unknown as Parameters<typeof conditionOf>[0];
+  it('says a closed child sends what is typed to the thread it came from', () => {
+    const c = conditionOf({ ...base, state: 'done', parentTitle: 'rn notes test' });
+    expect(c.now).toBe('Closed. Its last report went back to "rn notes test".');
+    expect(c.typing).toContain('goes to "rn notes test"');
+    expect(conditionOf({ ...base, state: 'done' }).typing).toContain('/reopen');
+  });
+  it('says when nothing is running and that typing starts it again', () => {
+    expect(conditionOf({ ...base, state: 'idle' }).typing).toBe(
+      'Nothing is running: typing here carries it on.',
+    );
+  });
+  it('says what it is running, and mail that has not reached it', () => {
+    const c = conditionOf({
+      ...base,
+      state: 'running',
+      workers: [{ state: 'working', command: 'Bash git status' }],
+      mail: { count: 2, since: new Date('2026-12-27T01:25:00') },
+    } as unknown as Parameters<typeof conditionOf>[0]);
+    expect(c.now).toMatch(
+      /^Working: Bash git status\. 2 messages from .* reach its session at its next step\.$/,
+    );
+  });
+  it('warns of mail only when it is not just in line behind a turn', () => {
+    const mail = { count: 1, since: new Date('2026-12-27T01:25:00') };
+    expect(mailInLine({ state: 'running', mail })).toBe(true);
+    expect(mailInLine({ state: 'idle', mail })).toBe(false);
+    expect(mailInLine({ state: 'running', mail: null })).toBe(false);
+    expect(conditionOf({ ...base, state: 'idle', mail }).now).toContain(
+      '1 message waiting to reach its session',
+    );
+  });
+});
+
+describe('waitingBelow', () => {
+  const t = (id: number, parent_id: number | null, state: ThreadCard['state']) => ({
+    id,
+    parent_id,
+    state,
+  });
+  it('finds what waits on the operator under a thread, at any depth', () => {
+    // As seen 2026-12-27: 194 asked under "rn notes test" (191), and was missed.
+    const list = [
+      t(191, null, 'running'),
+      t(194, 191, 'needs_you'),
+      t(195, 191, 'done'),
+      t(199, 195, 'needs_you'),
+      t(200, null, 'needs_you'),
+    ];
+    expect(waitingBelow(list, 191)).toEqual([194, 199]);
+    expect(waitingBelow(list, 195)).toEqual([199]);
+    expect(waitingBelow(list, 200)).toEqual([]);
+  });
+  it('does not loop on a thread listed under itself', () => {
+    expect(waitingBelow([t(1, 2, 'needs_you'), t(2, 1, 'needs_you')], 1)).toEqual([2]);
+  });
+});
+
+describe('statusOf', () => {
+  const t = (id: number, parent_id: number | null, state: ThreadCard['state'], more = {}) =>
+    ({
+      id,
+      parent_id,
+      title: `t${id}`,
+      state,
+      kind: 'work',
+      parentTitle: parent_id ? `t${parent_id}` : null,
+      stoppedAt: null,
+      mail: null,
+      workers: [],
+      blocked: null,
+      needs: [],
+      ...more,
+    }) as unknown as Parameters<typeof statusOf>[0];
+  it('says a question under the thread is waiting on the operator, as seen on "rn notes test"', () => {
+    const parent = t(191, null, 'running');
+    const all = [parent, t(194, 191, 'needs_you'), t(192, 191, 'done'), t(193, 191, 'done')];
+    const s = statusOf(parent, all);
+    expect(s.tone).toBe('you');
+    expect(s.headline).toBe('Waiting on you in "t194"');
+    expect(s.below.map((b) => b.label)).toEqual(['1 waiting on you', '2 done']);
+  });
+  it('says a message queued behind a turn on a line of its own', () => {
+    const s = statusOf(
+      t(191, null, 'running', { mail: { count: 1, since: new Date('2026-12-27T03:59:00') } }),
+      [],
+    );
+    expect(s.tone).toBe('working');
+    expect(s.queued).toMatch(/^Your message from .* reaches its session at its next step\.$/);
+  });
+  it('calls mail stuck only once the server says it has waited too long', () => {
+    const since = new Date('2026-12-27T01:25:00');
+    const s = statusOf(t(194, null, 'idle', { mail: { count: 1, since, lost: true } }), []);
+    expect(s.tone).toBe('stuck');
+  });
+  it('says where a message just sent is waiting, not that it is stuck', () => {
+    const why = 'Got it, but its session is waiting on a job it started in the background.';
+    const s = statusOf(
+      t(191, null, 'idle', { mail: { count: 1, since: new Date(), why, lost: false } }),
+      [],
+    );
+    expect(s.tone).toBe('queued');
+    expect(s.headline).toBe('Your message is waiting');
+    expect(s.detail).toBe(why);
+  });
+  it('says what a stopped turn is waiting on, not that it stopped', () => {
+    const waitingOn = {
+      job: 'gh run watch 52 --exit-status',
+      said: 'The deploy to test is still going.',
+    };
+    const s = statusOf(t(191, null, 'idle', { waitingOn }), []);
+    expect(s.headline).toBe('Waiting on a job it started');
+    expect(s.detail).toContain('The deploy to test is still going.');
+    expect(s.tone).toBe('working');
+  });
+  it('says done, where its report went, and what under it is still open', () => {
+    const done = t(195, 191, 'done');
+    const s = statusOf(done, [done, t(199, 195, 'running')]);
+    expect(s.headline).toBe('Done and closed');
+    expect(s.detail).toContain('report went back to "t191"');
+    expect(s.detail).toContain('1 thread under it is still open');
+  });
+});
+
+describe('inList', () => {
+  it('leaves out the threads pieces of the core’s work are done in', () => {
+    const all = [
+      { ...card(1, 'Rename the tables', 'running', '2026-12-29'), kind: 'work' },
+      { ...card(2, 'Find every use', 'running', '2026-12-29'), kind: 'item', parent_id: 1 },
+      { ...card(3, 'A helper', 'running', '2026-12-29'), kind: 'helper', parent_id: 1 },
+    ] as ThreadCard[];
+    expect(inList(all).map((t) => t.id)).toEqual([1, 3]);
   });
 });

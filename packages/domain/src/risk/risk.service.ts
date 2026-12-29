@@ -16,9 +16,18 @@ import { riskCheckService } from '../riskCheck/riskCheck.service.js';
 import { riskRuleService } from '../riskRule/riskRule.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
-import { actionOf, ruleFor, STARTING_RULES, type Action } from './risk.js';
-import { analyzeRisk, reviewAction, suggestRule, type Surroundings } from './riskAnalyzer.js';
+import { actionOf, reusedNote, ruleFor, STARTING_RULES, type Action } from './risk.js';
+import {
+  analyzeRisk,
+  describeAction,
+  reviewAction,
+  reviewStanding,
+  suggestRule,
+  type Surroundings,
+} from './riskAnalyzer.js';
 import { forThread } from '../ownCall/context.js';
+import { settingService } from '../setting/setting.service.js';
+import { readStanding } from './standing.js';
 
 // The gate in front of risky actions.
 //
@@ -58,17 +67,21 @@ async function systemActor(): Promise<Actor> {
 // The starting rules are made once, the first time the gate is used. After
 // that they are the operator's: one that was retired or deleted is not made
 // again, because the check is only whether any starting rule was ever made.
+// A rule marked addedLater is the exception: see StartingRule.
 let started: Promise<void> | null = null;
 function ensureStarting(): Promise<void> {
   started ??= (async () => {
     const actor = await systemActor();
     const all = await riskRuleService.findAll();
-    if (all.some((rule) => rule.source === 'seed')) return;
-    for (const rule of STARTING_RULES)
+    const seeded = all.some((rule) => rule.source === 'seed');
+    const named = new Set(all.map((rule) => rule.name));
+    for (const { addedLater, ...rule } of STARTING_RULES) {
+      if (seeded && !(addedLater && !named.has(rule.name))) continue;
       await riskRuleService.create(
         { ...rule, project_id: null, testCommand: null, source: 'seed' },
         actor,
       );
+    }
   })();
   started.catch(() => {
     started = null;
@@ -194,6 +207,13 @@ export const riskService = {
   },
 };
 
+/** Text shown exactly as it is, in markdown: a fence longer than any run of tildes in it. */
+export function codeBlock(text: string): string {
+  const longest = Math.max(2, ...[...text.matchAll(/~+/g)].map((m) => m[0].length));
+  const fence = '~'.repeat(longest + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
 async function check(
   session: AgentSession,
   rule: RiskRule,
@@ -230,6 +250,7 @@ async function check(
       session_id: session.id,
       summary: `${verdict === 'allowed' ? 'Let through' : verdict === 'denied' ? 'Refused' : 'Left unanswered'} under "${rule.name}"${decidedBy ? `, by ${decidedBy === 'operator' ? 'you' : `the ${decidedBy}`}` : ''}: ${asking}. ${note}`,
       failed: verdict !== 'allowed',
+      detail: { verdict, decided_by: decidedBy },
     });
   };
 
@@ -240,11 +261,7 @@ async function check(
     // Looked up before asked: exactly this action, analyzed not high risk before.
     const before = await riskCheckService.findAnalyzedLow(rule.id, action.text);
     if (before) {
-      await settle(
-        'allowed',
-        'analyzer',
-        `As analyzed before (check ${before.id}): ${before.note ?? ''}`,
-      );
+      await settle('allowed', 'analyzer', reusedNote(before));
       return { decision: 'pass' };
     }
     const verdict = await forThread(session.thread_id, async () =>
@@ -316,9 +333,76 @@ async function check(
     why = 'The rule asks for a test command and names none.';
   }
 
+  // Standing permission: while the operator has one in force, what would be
+  // held for them is read against their terms first. Only what the terms keep
+  // for them, or what cannot be placed, still waits.
+  const standing = readStanding(await settingService.forUser(), new Date());
+  if (standing) {
+    const thread =
+      session.thread_id === null ? null : await threadService.findById(session.thread_id);
+    const entries =
+      session.thread_id === null
+        ? []
+        : await threadEntryService.findForThreads([session.thread_id]);
+    const review = await forThread(session.thread_id, async () =>
+      reviewStanding({
+        terms: standing.terms,
+        until: standing.until,
+        rule: { name: rule.name, reason: rule.reason },
+        tool: action.tool,
+        action: action.text,
+        thread: thread?.title ?? null,
+        prompts: entries.filter((e) => e.kind === 'prompt').map((e) => e.body),
+        around: await surroundingsOf(session),
+      }),
+    );
+    if (review.verdict === 'allow') {
+      await settle('allowed', 'agent', `Under your standing permission: ${review.reason}`);
+      return { decision: 'pass' };
+    }
+    if (review.verdict === 'deny') {
+      await settle('denied', 'agent', `Under your standing permission: ${review.reason}`);
+      return {
+        decision: 'deny',
+        reason: `The operator's standing permission rules this out (rule "${rule.name}"): ${review.reason} Do not try another way to do the same thing; carry on with the rest of the work and say in your reply that this was left undone.`,
+      };
+    }
+    why = `Your standing permission leaves this to you: ${review.reason}`;
+  }
+
   // The operator decides. The request is held open the way a permission
-  // request is, and answered from the same place in the console.
-  const note = `High risk (${rule.name}): ${asking}${why ? ` — ${why}` : ''}`;
+  // request is, and answered from the same place in the console. It leads
+  // with what the action is trying to do, in plain English: the analyzer's
+  // reason when it gave one, else a short description asked for now.
+  const unanalyzed = why.startsWith('The analysis could not be made');
+  const described =
+    (unanalyzed ? '' : why) ||
+    (await forThread(session.thread_id, async () => {
+      const thread =
+        session.thread_id === null ? null : await threadService.findById(session.thread_id);
+      const asks =
+        session.thread_id === null
+          ? []
+          : (await threadEntryService.findForThreads([session.thread_id])).filter(
+              (e) => e.kind === 'prompt',
+            );
+      return describeAction({
+        tool: action.tool,
+        action: action.text,
+        thread: thread?.title ?? null,
+        ask: asks.at(-1)?.body ?? null,
+      });
+    }).catch(() => null));
+  // The command in a code block: drawn as markdown, `$VAR...$` became maths and
+  // `[^A-Z_]` a footnote (thread 191, 2026-12-27).
+  const note = [
+    described,
+    unanalyzed ? 'Mycroft could not judge its risk in time, so it asks you.' : '',
+    `High risk (${rule.name}):`,
+    codeBlock(asking),
+  ]
+    .filter(Boolean)
+    .join('\n');
   await agentSessionService.update(session.id, { needs: 'permission', needsNote: note }, actor);
   await alerts.send({
     kind: 'permission',

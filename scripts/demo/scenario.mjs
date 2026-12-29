@@ -17,17 +17,25 @@
 
 // Initiatives the demo files work under. Brickieverse already exists in the
 // copied reference data; the rest are made by setup, each part of a project.
-export const INITIATIVES = [
-  { name: 'Brickieverse navigation', partOf: 'Brickieverse' },
-  { name: 'Lemoji pipeline', partOf: 'Emagineer platform' },
-  { name: 'On-Device Brickie Pipeline', partOf: 'Emagineer platform' },
-  { name: 'Screen layout cleanup', partOf: 'emagineerRN' },
-  { name: 'Production Legacy Data Import', partOf: 'emagineer-core' },
-  { name: 'Butler and modular personality', partOf: 'mycroft' },
-  { name: 'Rich Text Editor Controls', partOf: 'mdhatter' },
-  { name: 'Web Clipper', partOf: 'mycroft' },
-  { name: 'Knowledgebase', partOf: 'mycroft' },
+// The long-running threads, by the operator's names, and the heading each must
+// end up under in the console's list (its project). null: no project fits, so
+// it stays unfiled. Mycroft files them itself from what is typed; the run
+// checks it filed each one here and says so when it did not.
+export const THREADS = [
+  { name: 'Brickieverse navigation', under: 'Brickieverse' },
+  { name: 'Lemoji pipeline', under: 'Emagineer platform' },
+  { name: 'On-Device Brickie Pipeline', under: 'Emagineer platform' },
+  { name: 'Screen layout cleanup', under: 'emagineerRN' },
+  { name: 'Production Legacy Data Import', under: 'emagineer-core' },
+  { name: 'Butler and modular personality', under: 'mycroft' },
+  { name: 'Rich Text Editor Controls', under: 'mdhatter' },
+  { name: 'Web Clipper', under: 'mycroft' },
+  { name: 'Knowledgebase', under: 'mycroft' },
+  { name: 'Research: Brickie Character auto-rigging', under: 'Brickieverse' },
+  { name: 'Research: Autism Burnout & Lymphatic Issues', under: null },
+  { name: 'Research: Furniture Placement Game UX best practices and successful examples', under: null },
 ];
+export const threadNamed = (name) => THREADS.find((t) => t.name === name);
 
 const read = (file_path) => ({ tool: 'Read', input: { file_path } });
 const grep = (pattern, path = '.') => ({ tool: 'Grep', input: { pattern, path } });

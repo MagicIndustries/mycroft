@@ -2,9 +2,12 @@
 import { accountRoutes } from './modules/account/account.routes.js';
 import { agentSessionRoutes } from './modules/agentSession/agentSession.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { briefAmendmentRoutes } from './modules/briefAmendment/briefAmendment.routes.js';
 import { busMessageRoutes } from './modules/busMessage/busMessage.routes.js';
 import { connectionRoutes } from './modules/connection/connection.routes.js';
+import { coreTurnRoutes } from './modules/coreTurn/coreTurn.routes.js';
 import { decisionRoutes } from './modules/decision/decision.routes.js';
+import { deliveryRoutes } from './modules/delivery/delivery.routes.js';
 import { deployTargetRoutes } from './modules/deployTarget/deployTarget.routes.js';
 import { deploymentRoutes } from './modules/deployment/deployment.routes.js';
 import { environmentRoutes } from './modules/environment/environment.routes.js';
@@ -22,12 +25,16 @@ import { organisationRoutes } from './modules/organisation/organisation.routes.j
 import { ownCallRoutes } from './modules/ownCall/ownCall.routes.js';
 import { parkedItemRoutes } from './modules/parkedItem/parkedItem.routes.js';
 import { partProposalRoutes } from './modules/partProposal/partProposal.routes.js';
+import { planRoutes } from './modules/plan/plan.routes.js';
+import { planStepRoutes } from './modules/planStep/planStep.routes.js';
 import { projectRoutes } from './modules/project/project.routes.js';
+import { projectAreaRoutes } from './modules/projectArea/projectArea.routes.js';
 import { projectFolderRoutes } from './modules/projectFolder/projectFolder.routes.js';
 import { projectRepoRoutes } from './modules/projectRepo/projectRepo.routes.js';
 import { quotaReadingRoutes } from './modules/quotaReading/quotaReading.routes.js';
 import { repoRoutes } from './modules/repo/repo.routes.js';
 import { repoNeedRoutes } from './modules/repoNeed/repoNeed.routes.js';
+import { resultPacketRoutes } from './modules/resultPacket/resultPacket.routes.js';
 import { riskCheckRoutes } from './modules/riskCheck/riskCheck.routes.js';
 import { riskRuleRoutes } from './modules/riskRule/riskRule.routes.js';
 import { roleRoutes } from './modules/role/role.routes.js';
@@ -35,14 +42,17 @@ import { routeDecisionRoutes } from './modules/routeDecision/routeDecision.route
 import { secretRoutes } from './modules/secret/secret.routes.js';
 import { serviceRoutes } from './modules/service/service.routes.js';
 import { sessionEventRoutes } from './modules/sessionEvent/sessionEvent.routes.js';
+import { sessionReplacementRoutes } from './modules/sessionReplacement/sessionReplacement.routes.js';
 import { settingRoutes } from './modules/setting/setting.routes.js';
 import { termRoutes } from './modules/term/term.routes.js';
 import { threadRoutes } from './modules/thread/thread.routes.js';
+import { threadBriefRoutes } from './modules/threadBrief/threadBrief.routes.js';
 import { threadEntryRoutes } from './modules/threadEntry/threadEntry.routes.js';
 import { threadNudgeRoutes } from './modules/threadNudge/threadNudge.routes.js';
 import { threadProjectRoutes } from './modules/threadProject/threadProject.routes.js';
 import { threadWorktreeRoutes } from './modules/threadWorktree/threadWorktree.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
+import { workItemRoutes } from './modules/workItem/workItem.routes.js';
 import { workLimitRoutes } from './modules/workLimit/workLimit.routes.js';
 import { workRequestRoutes } from './modules/workRequest/workRequest.routes.js';
 
@@ -50,9 +60,12 @@ export const moduleRoutes = [
   ...accountRoutes,
   ...agentSessionRoutes,
   ...authRoutes,
+  ...briefAmendmentRoutes,
   ...busMessageRoutes,
   ...connectionRoutes,
+  ...coreTurnRoutes,
   ...decisionRoutes,
+  ...deliveryRoutes,
   ...deployTargetRoutes,
   ...deploymentRoutes,
   ...environmentRoutes,
@@ -70,12 +83,16 @@ export const moduleRoutes = [
   ...ownCallRoutes,
   ...parkedItemRoutes,
   ...partProposalRoutes,
+  ...planRoutes,
+  ...planStepRoutes,
   ...projectRoutes,
+  ...projectAreaRoutes,
   ...projectFolderRoutes,
   ...projectRepoRoutes,
   ...quotaReadingRoutes,
   ...repoRoutes,
   ...repoNeedRoutes,
+  ...resultPacketRoutes,
   ...riskCheckRoutes,
   ...riskRuleRoutes,
   ...roleRoutes,
@@ -83,14 +100,17 @@ export const moduleRoutes = [
   ...secretRoutes,
   ...serviceRoutes,
   ...sessionEventRoutes,
+  ...sessionReplacementRoutes,
   ...settingRoutes,
   ...termRoutes,
   ...threadRoutes,
+  ...threadBriefRoutes,
   ...threadEntryRoutes,
   ...threadNudgeRoutes,
   ...threadProjectRoutes,
   ...threadWorktreeRoutes,
   ...userRoutes,
+  ...workItemRoutes,
   ...workLimitRoutes,
   ...workRequestRoutes,
 ];

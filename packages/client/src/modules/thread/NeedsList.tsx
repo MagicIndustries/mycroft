@@ -49,7 +49,18 @@ export function useNeedActs(focusPrompt: () => void) {
       void queryClient.invalidateQueries({ queryKey: ['threads'] });
     },
   });
+  // Words for a line that waits on the operator but asks nothing in particular
+  // (a held line, a parked item): they go to its thread as typed there.
+  const say = threadApi.say.useMutation({
+    ...settled,
+    onSuccess: (result) => {
+      const said = result.body as ThreadSaid;
+      setFailed(said.did === 'error' ? said.message : null);
+      void queryClient.invalidateQueries({ queryKey: ['threads'] });
+    },
+  });
   const busy =
+    say.isPending ||
     decide.isPending ||
     decideAccess.isPending ||
     decideWork.isPending ||
@@ -92,7 +103,19 @@ export function useNeedActs(focusPrompt: () => void) {
       }
     }
   };
-  return { run, busy, failed };
+  /** The operator's own words for an item: answer a question, start a thread from a notice, or say it in its thread. */
+  const reply = (item: NeedsYouItem, text: string) => {
+    if (item.question) {
+      answer.mutate({ params: { id: item.question.id }, body: { text } });
+      return;
+    }
+    if (item.kind === 'notice' && item.notice_id !== null) {
+      notice.mutate({ body: { id: item.notice_id, do: 'start', text } });
+      return;
+    }
+    if (item.thread_id !== null) say.mutate({ body: { text, thread_id: item.thread_id } });
+  };
+  return { run, reply, busy, failed };
 }
 
 const KIND_MARK: Record<NeedsYouItem['kind'], string> = {

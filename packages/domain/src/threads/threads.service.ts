@@ -10,7 +10,7 @@ import {
   SESSION_MODEL_AUTO,
   SESSION_MODEL_DEFAULT,
 } from '@app/shared/agentSession/agentSession.constants.js';
-import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
+import { DELIVERY_SAID as DELIVERY } from '@app/shared/bridge/bridge.constants.js';
 import { asTyped, parseLine } from '@app/shared/thread/line.js';
 import type { ThreadRelation, ThreadSplitBy } from '@app/shared/thread/thread.constants.js';
 import type {
@@ -32,6 +32,8 @@ import {
 import { PURPOSE_MEANS, readPurpose, repoRule } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { loadService } from '../node/load.service.js';
+import { coreTurnService } from '../coreTurn/coreTurn.service.js';
+import { workItemService } from '../workItem/workItem.service.js';
 import { needsList } from '../console/needsList.js';
 import { noticeService } from '../notice/notice.service.js';
 import { ownCallService } from '../ownCall/ownCall.service.js';
@@ -48,8 +50,9 @@ import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/thre
 import type { ThreadNudge as ThreadNudgeRow } from '@app/shared/threadNudge/threadNudge.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
-import { bridgeService } from '../bridge/bridge.service.js';
+import { bridgeService, JOB_EVENTS } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
+import { deleteTree, endSessions, overtaken, resume, stoppedText, stopTree } from './halt.js';
 import { machineService } from '../machine/machine.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { readCommand } from './commands.js';
@@ -61,18 +64,32 @@ import { namedProject } from './namedProject.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
 import { threadService } from '../thread/thread.service.js';
+import { deliveryService } from '../delivery/delivery.service.js';
+import { deploymentsService } from '../deploy/deployments.service.js';
+import { deploymentService } from '../deployment/deployment.service.js';
+import { planService } from '../plan/plan.service.js';
+import { planStepService } from '../planStep/planStep.service.js';
+import { resultPacketService } from '../resultPacket/resultPacket.service.js';
+import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
+import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
+import { deliveredLine } from './doneGate.js';
+import { packetText, standingResult } from './packets.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
 import {
+  brief,
+  closedPrompt,
+  coreState,
+  coreThreadState,
   finishedUnseen,
   firstTitle,
   matchByName,
-  sessionName,
-  threadState,
-  brief,
   reportBack,
+  sessionName,
+  stuckMail,
+  threadState,
 } from './state.js';
 import { headlineLink, headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
@@ -80,6 +97,21 @@ import { decisionService } from '../decision/decision.service.js';
 import { conflictsService } from './conflicts.service.js';
 import { mergeRelayService } from './mergeRelay.service.js';
 import { tellThread } from './tell.js';
+import { fromReply } from '../handover/handover.service.js';
+import { decisionsAround } from '../questions/settled.js';
+import { readLine } from './frontDesk.js';
+import {
+  type AnsweredQuestion,
+  alreadyAnswered,
+  looksLikeAnswers,
+  type OpenQuestion,
+  routeTyped,
+} from './typedAnswer.js';
+import { lineAnswers } from '../questions/follow.js';
+import { jobLeftRunning } from '../bridge/listed.js';
+import { asksForStatus, type StandingPiece, standingText } from './standing.js';
+import { replaceService } from './replace.service.js';
+import { CARRIED, splitBackground } from './splitBackground.js';
 import { titleThread } from './titler.js';
 import { closes, isNo, isYes, readGeneralLine, type GeneralAnswer } from './generalLine.js';
 import { isUntrusted, prepareWorkspace, trustAdvice } from './workspace.js';
@@ -126,16 +158,20 @@ const held = new Map<number, string[]>();
 // Held here because the hand-over runs in this process: one that was under way
 // when the server stopped is gone, and its entry then shows as not handed over.
 const launching = new Set<number>();
+// Lines Mycroft is still reading (routing, the front desk) before any launch.
+const handling = new Set<number>();
 
-const DELIVERY: Record<BridgeDelivery, string> = {
-  held: 'Delivered: the session was waiting and has it now.',
-  working: 'Sent: it arrives when the session finishes its current turn.',
-  woken: 'Sent: the session was idle and has been restarted with it.',
-  starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
-  queued:
-    'Queued: the session was started in a terminal, so it arrives with its next prompt there.',
-  kept: 'Kept: the session gets it with its next turn.',
-};
+/**
+ * A risk check that let an action through without the operator: an allowed
+ * verdict decided by the analyzer, an agent or tests. Older checks carry no
+ * detail, so their summary is read: it says "Let through" and who decided.
+ */
+function routineCheck(action: { kind: string; failed: boolean; summary: string; detail: unknown }) {
+  if (action.kind !== 'risk_check' || action.failed) return false;
+  const detail = action.detail as { verdict?: string; decided_by?: string | null } | null;
+  if (detail?.verdict) return detail.verdict === 'allowed' && detail.decided_by !== 'operator';
+  return action.summary.startsWith('Let through') && !action.summary.includes(', by you:');
+}
 
 const NOT_HANDED = 'It was not handed to a session. Say /go to send it.';
 
@@ -145,9 +181,6 @@ async function systemActorOf(): Promise<Actor> {
   if (!system) system = createSystemActor((await authService.seedSystem()).user_id);
   return system;
 }
-
-// How an entry in a split thread says it was first typed in the parent.
-const CARRIED = 'Carried over from';
 
 /** The ids of the earlier prompts a suggestion would carry to the new thread. */
 export const carriedIds = (nudge: Pick<ThreadNudgeRow, 'carried'>): number[] =>
@@ -187,23 +220,16 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     projectLinksService.forThreads(ids),
     operatorQuestionService.findOpen(),
   ]);
-  // An open question waits on the operator in the thread that asked and in
-  // the one that thread serves (the question routing rule shows it in both).
-  const parentOf = new Map(
-    (
-      await Promise.all(
-        [...new Set(asked.flatMap((q) => (q.thread_id === null ? [] : [q.thread_id])))].map((id) =>
-          threadService.findById(id),
-        ),
-      )
-    ).flatMap((t) => (t ? [[t.id, t.parent_id] as const] : [])),
+  // The work items of the threads Mycroft's core speaks for: their state is
+  // what those threads show (state.ts, coreState).
+  const coreIds = rows.filter((r) => r.core).map((r) => r.id);
+  const workItems = await workItemService.findForThreads(coreIds);
+  // And their finished work on its way to delivered: held by Mycroft, so at work.
+  const delivering = new Set(
+    (await deliveryService.findForThreads(coreIds))
+      .filter((d) => d.stage !== 'delivered' && d.stage !== 'stuck')
+      .map((d) => d.thread_id),
   );
-  const questionFor = (threadId: number) =>
-    asked.find(
-      (q) =>
-        q.thread_id === threadId ||
-        (q.thread_id !== null && parentOf.get(q.thread_id) === threadId),
-    );
   const ownUse = new Map(
     (await ownCallService.useByThread(ids)).map(({ thread_id, ...use }) => [thread_id, use]),
   );
@@ -230,6 +256,40 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       const other = await agentSessionService.findById(id);
       if (other) titleOf.set(id, other.title);
     }
+  // Mail still waiting to reach the listed threads' sessions.
+  const mailFor = await busMessageService.findQueuedForSessions(sessions.map((s) => s.id));
+  // The titles of the threads they came from, for what typing in a closed one does.
+  const titleOfThread = new Map(rows.map((r) => [r.id, r.title]));
+  for (const id of new Set(rows.flatMap((r) => (r.parent_id === null ? [] : [r.parent_id]))))
+    if (!titleOfThread.has(id)) {
+      const parent = await threadService.findById(id);
+      if (parent) titleOfThread.set(id, parent.title);
+    }
+  // Deployments for these threads that are not over.
+  const deploying = new Map<
+    number,
+    { id: number; project: string; environment: string; state: string; url: string | null }
+  >();
+  for (const op of await deploymentsService.operations(new Date()))
+    if (op.thread_id !== null && !deploying.has(op.thread_id))
+      deploying.set(op.thread_id, {
+        id: op.id,
+        project: op.project,
+        environment: op.environment,
+        state: op.state,
+        url: op.url,
+      });
+  // Threads whose session finished a turn but left a job running.
+  const waitingOn = new Map<number, { job: string; said: string | null }>();
+  for (const s of sessions) {
+    if (s.state !== 'idle' || s.thread_id === null) continue;
+    const job = jobLeftRunning(await sessionEventService.findLatestForSession(s.id, JOB_EVENTS));
+    if (job)
+      waitingOn.set(s.thread_id, {
+        job: job.command.length > 100 ? `${job.command.slice(0, 99)}…` : job.command,
+        said: s.lastMessage ? brief(s.lastMessage) : null,
+      });
+  }
   const now = new Date();
   return rows.map((row) => {
     // Every session it has had, ended and archived ones too: a finished
@@ -285,14 +345,60 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     const needs = board.needs.filter((n) => sessionIds.has(n.session_id));
     const typed = entries.filter((e) => e.thread_id === row.id);
     const waiting = typed.filter((e) => e.kind === 'prompt' && e.doneAt === null);
-    const starting = waiting.some((e) => launching.has(e.id));
-    const stuck = waiting.find((e) => !launching.has(e.id));
+    const inHand = (id: number) => launching.has(id) || handling.has(id);
+    const starting = waiting.some((e) => inHand(e.id));
+    const stuck = waiting.find((e) => !inHand(e.id));
     // Held on a prompt that could not be handed on, or on something Mycroft
     // itself wants looked at here.
-    const question = questionFor(row.id);
+    // Only the thread that asked is held by its question. The thread it serves
+    // shows the card too, but is not a second thing needing the operator: one
+    // question in thread 194 counted twice under its project (2026-12-26). The
+    // list still lifts the parent, since a tree ranks by its most pressing thread.
+    const question = asked.find((q) => q.thread_id === row.id);
+    const letters = mailFor.filter(
+      (m) => m.toSession_id !== null && sessionIds.has(m.toSession_id),
+    );
+    const oldest = letters[0];
+    const to = oldest ? mine.find((s) => s.id === oldest.toSession_id) : undefined;
+    const lost = stuckMail(
+      oldest ? { since: oldest.createdAt } : null,
+      to ? { state: to.state, since: to.stateSince } : null,
+      now,
+    );
+    // Where it waits, as the operator was told when the latest line was sent.
+    const told = typed.findLast((e) => e.kind === 'prompt' && e.session_id === to?.id)?.outcome;
+    const mail = oldest
+      ? {
+          count: letters.length,
+          since: oldest.createdAt,
+          why: told ?? null,
+          lost: lost !== null,
+        }
+      : null;
+    // A thread the core speaks for stands as its work items do.
+    const pieces = workItems.filter((i) => i.thread_id === row.id);
+    const core = row.core
+      ? coreState({
+          closedAt: row.closedAt,
+          items: pieces,
+          questions: question ? 1 : 0,
+          delivering: delivering.has(row.id),
+        })
+      : undefined;
+    const asks = pieces.find((i) => i.state === 'needs_operator');
     const blocked = stuck
       ? (stuck.outcome ?? NOT_HANDED)
-      : (row.attention ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
+      : (row.attention ??
+        lost ??
+        (question
+          ? `Asks you: ${firstTitle(question.question)}`
+          : asks
+            ? // In a thread the core speaks for, the whole of what the piece
+              // stopped on is shown, as Mycroft putting it to the operator.
+              row.core
+              ? `"${asks.title}" has stopped on something only you can settle${asks.note ? `:\n\n${asks.note}` : '.'}`
+              : `Asks you: ${firstTitle(asks.note ?? asks.title)}`
+            : null));
     // Held only for want of room: it starts by itself, and wants nothing of the operator.
     const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
     const activeAt = latest(
@@ -306,6 +412,8 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       ownTokens: ownUse.get(row.id) ?? NO_TOKENS,
       needs,
       queued: typed.filter((e) => e.kind === 'later' && e.doneAt === null).length,
+      mail,
+      parentTitle: row.parent_id === null ? null : (titleOfThread.get(row.parent_id) ?? null),
       blocked,
       activeAt,
       nudge: ((n) => (n ? nudgeView(n) : null))(nudges.find((n) => n.thread_id === row.id)),
@@ -328,29 +436,41 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
       ]),
       originSession:
         row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
+      waitingOn: waitingOn.get(row.id) ?? null,
+      deploying: deploying.get(row.id) ?? null,
+      ...(core
+        ? { coreState: core, underWay: pieces.filter((i) => i.state === 'working').length }
+        : {}),
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'
           ? ('idle' as const)
-          : row.kind === 'helper'
-            ? // A helper has no session to read a state from: it is at work until it stops.
-              row.closedAt
-              ? ('done' as const)
-              : ('running' as const)
-            : threadState(
-                {
-                  closedAt: row.closedAt,
-                  standing: row.standing,
-                  activeAt,
-                  workers,
-                  needs: needs.length,
-                  starting,
-                  blocked: blocked !== null && !waitingForRoom,
-                  waiting: waitingForRoom,
-                  prompted: typed.some((e) => e.kind === 'prompt'),
-                },
-                now,
-              ),
+          : core
+            ? // The core's thread: from its work items, never from sessions.
+              coreThreadState(core, pieces, row.closedAt)
+            : row.kind === 'helper'
+              ? // A helper has no session to read a state from: it is at work until it stops.
+                row.closedAt
+                ? ('done' as const)
+                : ('running' as const)
+              : threadState(
+                  {
+                    closedAt: row.closedAt,
+                    standing: row.standing,
+                    activeAt,
+                    workers,
+                    needs: needs.length,
+                    starting,
+                    // Only a question, or something Mycroft asked to be looked at,
+                    // is the operator's; a line not handed over or a message lost
+                    // is Mycroft's own trouble.
+                    blocked: !stuck && !lost && blocked !== null,
+                    trouble: (stuck !== undefined && !waitingForRoom) || lost !== null,
+                    waiting: waitingForRoom,
+                    prompted: typed.some((e) => e.kind === 'prompt'),
+                  },
+                  now,
+                ),
     };
     return { ...card, unseen: finishedUnseen(card) };
   });
@@ -363,35 +483,148 @@ async function touch(threadId: number | null, actor: Actor): Promise<void> {
   await threadService.announce(threadId ?? 0);
 }
 
-/** What a split thread's new session is told about where the work came from. */
-async function handover(thread: ThreadRow, entries: ThreadEntryRow[]): Promise<string[]> {
-  if (thread.parent_id === null) return [];
-  const parent = await threadService.findById(thread.parent_id);
-  if (!parent) return [];
-  const asked = (await threadEntryService.findForThreads([parent.id])).filter(
-    (e) => e.kind === 'prompt',
+// Said to a session with each line the operator types to it, so the operator
+// hears at once, in the session's own words, what is being done about it (the
+// operator's report, 2026-12-27: a line in thread 191 was worked on with
+// nothing to say it had been heard or what was happening).
+const HEARD =
+  '(From the operator. Before anything else, say in a few words what you will do about this with note_progress, so they know it was heard.)';
+
+/**
+ * The job a session left running in the background, as its command, cut
+ * short: the newest shell call it started with run_in_background. A guess
+ * when it started several; null when none is on record.
+ */
+async function backgroundJobOf(sessionId: number): Promise<string | null> {
+  for (const call of await sessionEventService.findCommands(sessionId, '', RECENT)) {
+    const input = (call.payload as Record<string, unknown> | null)?.['tool_input'] as
+      | Record<string, unknown>
+      | undefined;
+    if (input?.['run_in_background'] !== true || typeof input['command'] !== 'string') continue;
+    const command = input['command'].replace(/^cd [^;&]+[;&]+\s*/, '').trim();
+    return `\`${command.length > 80 ? `${command.slice(0, 79)}…` : command}\``;
+  }
+  return null;
+}
+
+/** Stop what a session is doing and start it again on a line, or on what waits for it. */
+async function interruptSession(
+  sessionId: number,
+  entry: ThreadEntryRow | null,
+  text: string | null,
+  actor: Actor,
+  said = '',
+): Promise<{ how: Awaited<ReturnType<typeof bridgeService.interrupt>>; outcome: string }> {
+  // His line may answer questions this session's chain is waiting on.
+  const session = text ? await agentSessionService.findById(sessionId) : undefined;
+  const took = text && session ? await lineAnswers(session, text, actor).catch(() => null) : null;
+  const how = await bridgeService.interrupt(
+    sessionId,
+    actor,
+    text ? [text, ...(took?.toSession ? ['', took.toSession] : []), '', HEARD].join('\n') : null,
   );
-  const carried = entries.filter((e) => e.outcome?.startsWith(CARRIED));
-  return [
-    `This thread of work split out of another one, "${parent.title}".`,
-    ...(thread.splitFrom ? [`What caused the split: ${thread.splitFrom}`] : []),
-    thread.relation === 'blocking'
-      ? 'That thread waits on this one: it cannot be finished until this is. When the work is done, call report_result saying what changed, where it is (repo, branch, commit) and anything that thread has to do next. That report is what is sent back to it.'
-      : 'That thread does not wait on this one.',
-    ...(asked.length === 0
-      ? []
-      : [
-          'What was asked in that thread, oldest first. It is background, not yours to do:',
-          ...asked.map((e) => `- ${e.body}`),
-        ]),
-    ...(carried.length === 0
-      ? []
-      : [
-          'These were said in that thread and belong to this work:',
-          ...carried.map((e) => `- ${e.body}`),
-        ]),
-    '',
-  ];
+  if (took?.toOperator) said = said ? `${said}\n\n${took.toOperator}` : took.toOperator;
+  const outcome = {
+    restarted: text
+      ? 'I stopped what its session was doing and started it again on this.'
+      : 'I stopped what its session was doing and started it again on what was waiting for it.',
+    stopped:
+      'I stopped what its session was doing. It picks up from its own conversation with your next line.',
+    not_ours:
+      'Its session runs in a terminal, so it cannot be stopped from here. Your line goes in with the next prompt typed there.',
+    gone: 'Its session had already ended.',
+    failed:
+      'I stopped its session, but it did not start again. What was waiting is kept for its next turn: say anything here to try again.',
+  }[how];
+  if (entry)
+    await threadEntryService.update(
+      entry.id,
+      {
+        outcome: said ? `${said}\n\n${outcome}` : outcome,
+        doneAt: new Date(),
+        session_id: sessionId,
+      },
+      actor,
+    );
+  return { how, outcome };
+}
+
+/**
+ * A line for a thread whose session is busy: Mycroft reads it first, says
+ * something back at once, and answers it, passes it on, interrupts the
+ * session with it, or starts it as its own thread (frontDesk.ts). Returns
+ * what to tell the operator; null when the session was not busy and the line
+ * simply went in, as it does.
+ */
+async function viaDesk(
+  thread: ThreadRow,
+  entry: ThreadEntryRow,
+  actor: Actor,
+  open: OpenQuestion[],
+): Promise<string | null> {
+  const sessions = await agentSessionService.findForThreads([thread.id]);
+  const live = [...sessions].reverse().find((x) => x.state !== 'ended' || x.asleep);
+  if (live?.state !== 'working') {
+    void launch(thread, entry, actor);
+    return null;
+  }
+  const [card] = await cards([thread], actor).catch(() => []);
+  const worker = card?.workers.find((w) => w.state === 'working');
+  const call = await readLine({
+    line: entry.body,
+    thread: thread.title,
+    doing: worker?.command ?? null,
+    task: worker?.line ?? null,
+    standing: await standingOf(thread, open, actor).catch(() => ''),
+    decisions: (await decisionsAround(thread.id).catch(() => [])).map((d) => ({
+      question: d.question,
+      answer: d.answer,
+    })),
+  }).catch(() => null);
+  if (!call) {
+    void launch(thread, entry, actor);
+    return null;
+  }
+  if (call.route === 'answer') {
+    await threadEntryService.update(entry.id, { outcome: call.reply, doneAt: new Date() }, actor);
+    await touch(thread.id, actor);
+    return call.reply;
+  }
+  if (call.route === 'interrupt') {
+    const { outcome } = await interruptSession(live.id, entry, entry.body, actor, call.reply);
+    await touch(thread.id, actor);
+    return `${call.reply}\n\n${outcome}`;
+  }
+  if (call.route === 'parallel') {
+    const child = await splitOff(
+      thread,
+      {
+        relation: 'aside',
+        by: 'operator',
+        why: entry.body,
+        title: call.title,
+        prompt: entry.body,
+        carried: [],
+      },
+      actor,
+    );
+    const out = `${call.reply}\n\nStarted as its own thread, "${child.title}", so it does not wait for this session.`;
+    await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+    await touch(thread.id, actor);
+    return out;
+  }
+  void launch(thread, entry, actor, false, call.reply);
+  return call.reply;
+}
+
+/** "Passed to its session", with what it is busy with when that is on record. */
+async function busyWith(thread: ThreadRow, actor: Actor): Promise<string> {
+  const [card] = await cards([thread], actor).catch(() => []);
+  const w = card?.workers.find((x) => x.state === 'working');
+  const doing = w?.line ?? w?.command;
+  if (!doing) return DELIVERY.working;
+  const short = doing.length > 120 ? `${doing.slice(0, 119)}…` : doing;
+  return DELIVERY.working.replace('It is busy,', `It is busy (${short}),`);
 }
 
 /**
@@ -405,15 +638,26 @@ async function launch(
   actor: Actor,
   // The operator said /go: start it whatever the limits say.
   anyway = false,
+  // What Mycroft already said back to the line, kept ahead of what became of it.
+  said = '',
 ): Promise<void> {
   launching.add(entry.id);
   const settle = (outcome: string, done: boolean, session_id: number | null = null) =>
     threadEntryService.update(
       entry.id,
-      { outcome, doneAt: done ? new Date() : null, ...(session_id ? { session_id } : {}) },
+      {
+        outcome: said ? `${said}\n\n${outcome}` : outcome,
+        doneAt: done ? new Date() : null,
+        ...(session_id ? { session_id } : {}),
+      },
       actor,
     );
   try {
+    // Typed before the operator stopped this thread or one above it: dropped.
+    if (await overtaken(thread, entry.createdAt)) {
+      await settle('Dropped: you stopped the thread before it went on.', true);
+      return;
+    }
     const sessions = await agentSessionService.findForThreads([thread.id]);
     const live = [...sessions].reverse().find((s) => s.state !== 'ended' || s.asleep);
     // News of merges its session slept through goes with the prompt.
@@ -422,14 +666,57 @@ async function launch(
       ? ['', 'Mycroft: while this session was asleep:', ...untold.split('\n').map((l) => `- ${l}`)]
       : [];
     if (live) {
+      // The open questions its chain owns that his line answers are marked
+      // answered with it, and the session is told which (questions/follow.ts;
+      // thread 226, 2026-12-28).
+      const took = await lineAnswers(live, entry.body, actor).catch(() => null);
+      if (took?.toOperator) said = said ? `${said}\n\n${took.toOperator}` : took.toOperator;
+      // The operator is talking to the session now: a question it put in its
+      // closing words is taken as answered by this, or asked afresh at the end
+      // of the turn this starts, so its card is not left raised meanwhile.
+      for (const q of await operatorQuestionService.findOpenForThread(thread.id))
+        if (fromReply(q))
+          await operatorQuestionService.update(
+            q.id,
+            { status: 'withdrawn', outcome: 'You wrote to its session instead.' },
+            actor,
+          );
       const sent = await bridgeService.sendFromOperator(
         live.id,
-        [entry.body, ...news].join('\n'),
+        [entry.body, ...(took?.toSession ? ['', took.toSession] : []), ...news, '', HEARD].join(
+          '\n',
+        ),
         actor,
       );
       if (sent) {
-        await settle(DELIVERY[sent.how], true, live.id);
+        const job = sent.how === 'background' ? await backgroundJobOf(live.id) : null;
+        await settle(
+          job
+            ? `${DELIVERY.background.replace('a job it started in the background', `a job it started in the background (${job})`)}`
+            : sent.how === 'working'
+              ? await busyWith(thread, actor)
+              : DELIVERY[sent.how],
+          true,
+          live.id,
+        );
         return;
+      }
+    }
+    // The first line of a thread the operator started may be a list of
+    // separate pieces of work: intake lays it out as a plan Mycroft runs,
+    // and no session starts for the thread itself.
+    if (
+      sessions.length === 0 &&
+      thread.parent_id === null &&
+      thread.owner === 'operator' &&
+      thread.kind === 'work'
+    ) {
+      for (const take of firstLineHandlers) {
+        const told = await take(thread, entry.body, actor).catch(() => null);
+        if (told) {
+          await settle(told, true);
+          return;
+        }
       }
     }
     // A new session is more work at once: it starts only within the limits
@@ -454,9 +741,23 @@ async function launch(
     // A thread whose earlier session has ended carries on in a new one, which
     // knows nothing of the old: it is told what the thread is and what was asked.
     const entries = await threadEntryService.findForThreads([thread.id]);
+    // Nothing from before the operator's last /clear is carried over.
+    const commandOf = (e: ThreadEntryRow) => parseLine(e.body).do;
+    const cleared = entries.findLast((e) => e.kind === 'prompt' && commandOf(e) === 'clear');
     const earlier = entries.filter(
-      (e) => e.kind === 'prompt' && e.id !== entry.id && e.doneAt !== null,
+      (e) =>
+        e.kind === 'prompt' &&
+        e.id !== entry.id &&
+        e.doneAt !== null &&
+        commandOf(e) !== 'clear' &&
+        commandOf(e) !== 'stop' &&
+        (!cleared || e.id > cleared.id),
     );
+    const briefs: string[] = [];
+    for (const brief of briefHandlers) {
+      const said = await brief(thread).catch(() => null);
+      if (said) briefs.push(said);
+    }
     // The thread works in a folder of its own. A project is optional: it only
     // says which repo to bring in to begin with.
     const [folder] =
@@ -494,14 +795,14 @@ async function launch(
       purpose = 'coordinate';
       await threadService.update(thread.id, { purpose }, actor);
     }
-    const background = await handover(thread, entries);
+    const background = await splitBackground(thread, entries);
     const rule = repoRule(purpose);
     const body = [
       place.brief,
       ...(rule ? [rule] : []),
       ...(across.length > 1
         ? [
-            `This ask touches more than one repo: ${across.join(', ')}. Do not make the changes in this thread. Work out what each repo's part is and what they must agree on (a contract, a field name, an order of work), then call propose_split once per repo, as blocking work, with an ask that stands on its own and names the repo. Each becomes a thread that brings in that repo and does its part; its result is sent back here. When they have reported, check the parts fit together and report the whole with report_result.`,
+            `This ask touches more than one repo: ${across.join(', ')}. Do not make the changes in this thread. Work out what each repo's part is and what they must agree on (a contract, a field name, an order of work), then lay the work out with propose_plan: one step per repo, each with an ask that stands on its own and names the repo, and depends_on where one part needs another's result (for example the app's step after the contract's). Each step becomes a thread that brings in that repo and does its part; Mycroft starts each when what it depends on is done and hands it those results. You are woken when every step is finished: then check the parts fit together and report the whole with report_result.`,
           ]
         : []),
       '',
@@ -520,6 +821,7 @@ async function launch(
           ]),
       entry.body,
       ...news,
+      ...(briefs.length > 0 ? ['', ...briefs] : []),
     ].join('\n');
     if (folder)
       await mergeRelayService
@@ -548,12 +850,14 @@ async function launch(
     if (!started) await settle('Its project no longer exists. Say /project and a name.', false);
     else if ('error' in started)
       await settle(
-        isUntrusted(started.error) ? trustAdvice() : `Could not start a session: ${started.error}`,
+        isUntrusted(started.error)
+          ? trustAdvice([...(await quotaService.accountFolders()).values()])
+          : `Could not start a session: ${started.error}`,
         false,
       );
     else {
       await settle(
-        `Started the session ${started.title} in ${place.cwd}${folder ? `, with ${basename(folder.path)} brought in` : ', with no repo'}.${started.reason ? ` The router chose ${started.model}: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
+        `I have started a session on this${folder ? ` in ${basename(folder.path)}` : ''}${started.reason ? `, on ${started.model}` : ''}.${started.reason ? ` The router chose it: ${started.reason}` : thread.model ? '' : ' The router could not choose a model, so it runs on the default.'}`,
         true,
       );
     }
@@ -633,8 +937,13 @@ async function typedBy(entries: ThreadEntryRow[]): Promise<string[]> {
 }
 
 /** A new thread's first moments: name it, file it under a project, start it. */
-async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Promise<void> {
-  launching.add(entry.id);
+async function open(
+  thread: ThreadRow,
+  entry: ThreadEntryRow,
+  actor: Actor,
+  starts = true,
+): Promise<void> {
+  if (starts) launching.add(entry.id);
   let current = thread;
   try {
     // Records first: the repos and projects the words name. The model below
@@ -686,7 +995,8 @@ async function open(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): Pro
     }
   } finally {
     // launch() takes the entry over; it is never left marked as in hand here.
-    await launch(current, entry, actor);
+    // A thread the core speaks for (`starts` false) is only named and filed.
+    if (starts) await launch(current, entry, actor);
   }
 }
 
@@ -765,6 +1075,8 @@ export async function splitOff(
       attention: null,
       stoppedAt: null,
       seenAt: null,
+      // Only a thread the operator starts on its own is the core's.
+      core: false,
     },
     actor,
   );
@@ -844,8 +1156,24 @@ export async function splitOff(
   return child;
 }
 
-/** What the sessions of a thread last reported, for the thread that waits on it. */
+/**
+ * What a thread last reported, for the thread that waits on it: its standing
+ * result packet, with how its work was delivered when it went through the
+ * gate; else, for sessions that never used a packet, their last report or
+ * message.
+ */
 async function resultOf(threadId: number): Promise<string | null> {
+  const packets = await resultPacketService.findForThreads([threadId]);
+  const own = standingResult(packets.filter((p) => p.source === 'agent'));
+  const delivered = (await deliveryService.findForThread(threadId))
+    .filter((d) => d.stage === 'delivered')
+    // Where each repo stands, exactly: not every one that is over was merged or even pushed.
+    .map((d) => `Where its work in ${d.repo} stands: ${deliveredLine(d as Delivery)}`);
+  if (own)
+    return [
+      packetText({ ...own, details: own.details as PacketDetails | null }),
+      ...delivered,
+    ].join('\n');
   const sessions = await agentSessionService.findForThreads([threadId]);
   for (const session of [...sessions].reverse()) {
     const timeline = await bridgeService.timeline(session.id, RECENT);
@@ -856,14 +1184,255 @@ async function resultOf(threadId: number): Promise<string | null> {
   return null;
 }
 
+// Told whenever a thread closes, with what it last reported, after the
+// waiting thread has been sent that report. A thread that one of
+// `resultClaims` claims has its waiting thread's session dealt with by that
+// claimant, so the report alone never wakes it (a plan step:
+// threads/plans.service.ts).
+/**
+ * Something that may take the first line of an operator's thread before a
+ * session starts for it (threads/intake.service.ts): it returns what the
+ * operator is told when it did, null when the thread should start as usual.
+ */
+type FirstLineHandler = (thread: ThreadRow, text: string, actor: Actor) => Promise<string | null>;
+
+/**
+ * Something a new session of a thread is told about it when it starts: the
+ * plan Mycroft is running for it (plans.service; thread 233, 2026-12-28: the
+ * thread's session said no plan had been proposed while nine steps of one ran).
+ */
+type BriefHandler = (thread: ThreadRow) => Promise<string | null>;
+const briefHandlers: BriefHandler[] = [];
+export function onBrief(handler: BriefHandler): void {
+  briefHandlers.push(handler);
+}
+
+/** Puts "delete this thread?" to the operator in the yellow box (questions.service). */
+let deleteAsker: ((thread: ThreadRow, actor: Actor) => Promise<void>) | null = null;
+export function onDeleteAsked(ask: (thread: ThreadRow, actor: Actor) => Promise<void>): void {
+  deleteAsker = ask;
+}
+/**
+ * Mycroft's core (core/core.service.ts), which reads every line typed in a
+ * thread it speaks for (`thread.core`) in place of a session. It registers
+ * itself here, so this file never imports the core. It settles when the line
+ * has been answered.
+ */
+type CoreLine = (thread: ThreadRow, entry: ThreadEntryRow, actor: Actor) => Promise<void>;
+let coreLine: CoreLine | null = null;
+export function onCoreLine(handler: CoreLine): void {
+  coreLine = handler;
+}
+/** Hand a line to the core; it counts as being read until the core has answered it. */
+function heardByCore(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): void {
+  if (!coreLine) return;
+  handling.add(entry.id);
+  void coreLine(thread, entry, actor)
+    .catch((error) => console.error('core turn failed', thread.id, error))
+    .finally(() => handling.delete(entry.id));
+}
+const firstLineHandlers: FirstLineHandler[] = [];
+export function onFirstLine(handler: FirstLineHandler): void {
+  firstLineHandlers.push(handler);
+}
+
+/**
+ * Something that may keep a session's finished split open (the done gate,
+ * threads/delivery.service.ts): true when it holds the thread, which it then
+ * closes itself when it is ready.
+ */
+type CloseHold = (thread: ThreadRow) => Promise<boolean>;
+const closeHolds: CloseHold[] = [];
+type TypedAnswer = (
+  questionId: number,
+  option: number | undefined,
+  text: string | undefined,
+  actor: Actor,
+) => Promise<string>;
+
+// PLACEHOLDER, not measured: how many levels under a thread its questions are
+// gathered from. A list's step under a thread, and a thread split from that
+// step, are the deepest seen so far.
+const QUESTION_DEPTH = 3;
+
+/**
+ * The questions waiting on the operator in a thread and the threads under it,
+ * oldest first, as the line typed there is routed to them (typedAnswer.ts).
+ */
+async function openQuestionsAround(thread: ThreadRow): Promise<OpenQuestion[]> {
+  const out: (OpenQuestion & { at: number })[] = [];
+  let level: ThreadRow[] = [thread];
+  for (let depth = 0; depth <= QUESTION_DEPTH && level.length > 0; depth++) {
+    const next: ThreadRow[] = [];
+    for (const t of level) {
+      for (const q of await operatorQuestionService.findOpenForThread(t.id)) {
+        const options = (q.options ?? []) as { label: string; action?: { do?: string } }[];
+        out.push({
+          id: q.id,
+          where: t.id === thread.id ? null : t.title,
+          question: q.question,
+          options,
+          settle: options.some((o) => o.action?.do === 'settle_delivery'),
+          fromReply: fromReply(q),
+          at: q.createdAt.getTime(),
+        });
+      }
+      if (depth < QUESTION_DEPTH) next.push(...(await threadService.findChildren(t.id)));
+    }
+    level = next;
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...q }) => q);
+}
+
+// PLACEHOLDER, not measured: how far back answered questions count as the ones
+// a line of numbers was typed for, long enough to cover an old list on screen.
+const ANSWERED_LOOKBACK_MS = 2 * 60 * 60_000;
+
+/** The questions answered lately in a thread and the threads under it, oldest first. */
+async function answeredAround(thread: ThreadRow): Promise<AnsweredQuestion[]> {
+  const since = Date.now() - ANSWERED_LOOKBACK_MS;
+  const titles = new Map<number, string>();
+  let level: ThreadRow[] = [thread];
+  for (let depth = 0; depth <= QUESTION_DEPTH && level.length > 0; depth++) {
+    const next: ThreadRow[] = [];
+    for (const t of level) {
+      titles.set(t.id, t.title);
+      if (depth < QUESTION_DEPTH) next.push(...(await threadService.findChildren(t.id)));
+    }
+    level = next;
+  }
+  const rows = await operatorQuestionService.findForThreads([...titles.keys()]);
+  return rows
+    .filter((q) => q.status === 'answered' && q.answeredAt && q.answeredAt.getTime() >= since)
+    .sort((a, b) => (a.answeredAt?.getTime() ?? 0) - (b.answeredAt?.getTime() ?? 0))
+    .map((q) => ({
+      where: q.thread_id === thread.id ? null : (titles.get(q.thread_id ?? 0) ?? null),
+      question: q.question,
+      answer: String(q.answer ?? ''),
+      at: clock(q.answeredAt as Date),
+    }));
+}
+
+// PLACEHOLDER, not measured: how long a finished operation stays in the strip,
+// long enough to be seen on coming back to the console.
+const OPERATIONS_SHOWN_MS = 30 * 60_000;
+
+const clock = (at: Date) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** The facts for "where are we", from Mycroft's own records only (standing.ts). */
+async function standingOf(thread: ThreadRow, open: OpenQuestion[], actor: Actor): Promise<string> {
+  const [card] = await cards([thread], actor);
+  const worker = card?.workers.find((w) => w.state === 'working');
+  const now =
+    card?.state === 'running'
+      ? `its session is working${worker?.line || worker?.command ? `: ${worker.line ?? worker.command}` : ''}.`
+      : card?.state === 'needs_you'
+        ? 'it is waiting on you.'
+        : card?.state === 'waiting'
+          ? `waiting to start: ${card.blocked ?? 'for room'}.`
+          : card?.state === 'done'
+            ? 'it is closed.'
+            : card?.deploying
+              ? `${card.deploying.project} is ${card.deploying.state === 'running' ? 'deploying' : card.deploying.state === 'held' ? 'waiting for your yes to deploy' : 'queued to deploy'} to ${card.deploying.environment}${card.deploying.url ? ` (${card.deploying.url})` : ''}. I will tell you when it is done.`
+              : card?.waitingOn
+                ? `waiting on a job its session started (\`${card.waitingOn.job}\`)${card.waitingOn.said ? `. It said: ${card.waitingOn.said}` : '.'} It picks up by itself when the job ends.`
+                : 'nothing is running in it right now.';
+  const standingResult = async (threadId: number | null) => {
+    if (threadId === null) return null;
+    const packets = (await resultPacketService.findForThreads([threadId])).filter(
+      (p) => p.source === 'agent' && p.kind !== 'progress',
+    );
+    return packets.at(-1)?.summary ?? null;
+  };
+  const pieces: StandingPiece[] = [];
+  const [plan] = await planService.findLatestForThreads([thread.id]);
+  const inPlan = new Set<number>();
+  if (plan)
+    for (const step of await planStepService.findForPlan(plan.id)) {
+      if (step.thread_id !== null) inPlan.add(step.thread_id);
+      const child = step.thread_id === null ? null : await threadService.findById(step.thread_id);
+      pieces.push({
+        title: step.title,
+        state: step.state,
+        result:
+          step.state === 'done' ? ((await standingResult(step.thread_id)) ?? step.result) : null,
+        reason: step.state === 'set_aside' || step.state === 'held' ? step.result : null,
+      });
+      if (child && step.state === 'started' && child.closedAt) inPlan.add(child.id);
+    }
+  const children = (await threadService.findChildren(thread.id)).filter(
+    (c) => c.kind === 'work' && !inPlan.has(c.id),
+  );
+  for (const c of await cards(children, actor))
+    pieces.push({
+      title: c.title,
+      state: c.state,
+      result: c.state === 'done' ? await standingResult(c.id) : null,
+      reason: c.state === 'needs_you' ? c.blocked : null,
+    });
+  const delivered: string[] = [];
+  for (const t of [thread, ...children])
+    for (const d of (await deliveryService.findForThread(t.id)) as Delivery[])
+      if (d.prUrl)
+        delivered.push(`${t.title}: #${d.prNumber} ${d.prUrl} (${d.stage.replace('_', ' ')})`);
+  const sessions = await agentSessionService.findForThreads([thread.id]);
+  const progress = (
+    await busMessageService.findOfKindFrom(
+      sessions.map((s) => s.id),
+      'progress',
+    )
+  ).at(-1);
+  const last = sessions.at(-1);
+  const latest = progress
+    ? { text: progress.body, at: clock(progress.createdAt) }
+    : last?.lastMessage
+      ? { text: last.lastMessage, at: clock(last.stateSince ?? last.updatedAt) }
+      : null;
+  return standingText({
+    title: thread.title,
+    now,
+    pieces,
+    questions: open.map((q) => ({ where: q.where, question: q.question })),
+    delivered,
+    latest,
+  });
+}
+let typedAnswer: TypedAnswer | null = null;
+/** How a line typed in a thread answers a question that carries out an action (questions.service). */
+export function onTypedAnswer(handler: TypedAnswer): void {
+  typedAnswer = handler;
+}
+
+export function holdCloseWhile(hold: CloseHold): void {
+  closeHolds.push(hold);
+}
+
+type ClosedHandler = (closed: ThreadRow, result: string | null, actor: Actor) => Promise<void>;
+const closedHandlers: ClosedHandler[] = [];
+const resultClaims: ((closed: ThreadRow) => Promise<boolean>)[] = [];
+export function onThreadClosed(
+  handler: ClosedHandler,
+  claimsResult?: (closed: ThreadRow) => Promise<boolean>,
+): void {
+  closedHandlers.push(handler);
+  if (claimsResult) resultClaims.push(claimsResult);
+}
+
+/** Close a thread for a reason given in `by` (a plan cancelling a step), as closing it any other way does. */
+export async function closeThreadBy(target: ThreadRow, actor: Actor, by: string): Promise<void> {
+  if (target.closedAt === null) await closeThread(target, actor, by);
+}
+
 /** Close a thread, and send the thread that waits on it how it ended. */
 async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise<void> {
   await threadService.update(target.id, { closedAt: new Date() }, actor);
   await touch(target.id, actor);
   // Nothing more will be asked of its sessions; a later /reopen wakes them.
   void bridgeService.restThread(target.id).catch(() => undefined);
+  const result = await resultOf(target.id);
+  let handled = false;
+  for (const claims of resultClaims) if (await claims(target).catch(() => false)) handled = true;
   if (target.parent_id !== null && target.relation === 'blocking') {
-    const result = await resultOf(target.id);
     // The result is shown to the operator in the waiting thread whether or not
     // its session is woken (the history draws it as a report). The session is
     // woken for it only when it said, splitting the work out, that it would
@@ -873,8 +1442,8 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
     // re-read its whole conversation only for it to pass the report on
     // (thread 168, 2026-12-20: nine reports, about 4.5 million tokens).
     const waiting = await threadService.findById(target.parent_id);
-    const wake = target.resultWakes || waiting?.splitBy === 'session';
-    void tellThread(
+    const wake = !handled && (target.resultWakes || waiting?.splitBy === 'session');
+    await tellThread(
       target.parent_id,
       [
         `Mycroft: the thread "${target.title}", which split out of this one and which this one waited on, has been closed by ${by}.`,
@@ -885,6 +1454,7 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
     ).catch(() => undefined);
     await touch(target.parent_id, actor);
   }
+  for (const told of closedHandlers) await told(target, result, actor).catch(() => undefined);
 }
 
 // A thread that a session proposed is finished when its session has reported
@@ -895,8 +1465,11 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
 // never closed here.
 // A session that finished a turn may have committed, merged or pushed: look
 // at where every thread's branch now stands.
-// A session has stopped working: hand on the prompts that waited for room,
-// oldest first. Each is checked against the limits again as it starts.
+// A session has stopped working: hand on the prompts that waited for room.
+// Fairly, not by size: the one whose piece of work has the fewest sessions at
+// work goes first, then the oldest, so one large list cannot take every place
+// while other work waits (the operator, 2026-12-26, replacing a fixed number
+// of sessions per thread). Each is checked against the limits again as it starts.
 let handingOn = false;
 const handOnWaiting = () => {
   if (handingOn) return;
@@ -904,10 +1477,17 @@ const handOnWaiting = () => {
   void (async () => {
     try {
       const actor = await systemActorOf();
-      for (const entry of await threadEntryService.findWaitingForRoom(WAITING_FOR_ROOM)) {
+      const queue: { entry: ThreadEntryRow; thread: ThreadRow; live: number; order: number }[] = [];
+      for (const [order, entry] of (
+        await threadEntryService.findWaitingForRoom(WAITING_FOR_ROOM)
+      ).entries()) {
         if (entry.thread_id === null || launching.has(entry.id)) continue;
         const thread = await threadService.findById(entry.thread_id);
         if (!thread || thread.closedAt) continue;
+        queue.push({ entry, thread, live: await limitsService.liveIn(thread), order });
+      }
+      queue.sort((a, b) => a.live - b.live || a.order - b.order);
+      for (const { entry, thread } of queue) {
         await launch(thread, entry, actor);
         const now = await threadEntryService.findById(entry.id);
         // Still no room: the ones behind it wait too.
@@ -935,6 +1515,9 @@ loadService.onRead(handOnWaiting);
 // And a chance to say that there is room for more (roomNotice.ts).
 loadService.onRead(() => void roomNoticeService.check().catch(() => undefined));
 
+// A session grown too long is replaced by a fresh one with a handover.
+bridgeService.onReplace((session, actor) => replaceService.replaceIfLong(session, actor));
+
 bridgeService.onSleep(async () => {
   void mergeRelayService.check().catch(() => undefined);
 });
@@ -953,6 +1536,7 @@ bridgeService.onSleep(async (session) => {
     reported.length > 0
       ? 'its session reported its result and finished'
       : 'its session finished without reporting, so its last message was taken as the result';
+  for (const hold of closeHolds) if (await hold(thread).catch(() => false)) return;
   const actor = await systemActorOf();
   await closeThread(thread, actor, `Mycroft, because ${how}`);
   void noteOwn({
@@ -999,6 +1583,9 @@ async function startThread(
       stoppedAt: null,
       seenAt: null,
       resultWakes: false,
+      // Mycroft's core speaks for a thread started while it is switched on
+      // (MYCROFT_CORE=1; core/core.service.ts). Never set otherwise.
+      core: process.env['MYCROFT_CORE'] === '1',
     },
     actor,
   );
@@ -1007,7 +1594,12 @@ async function startThread(
     : undefined;
   if (moved) await threadService.announce(0);
   const entry = moved ?? (await addEntry(thread.id, 'prompt', text, true, actor));
-  void open(thread, entry, actor);
+  if (thread.core && coreLine) {
+    // The core reads the line; the thread is still named and filed, and no
+    // session is started for it.
+    heardByCore(thread, entry, actor);
+    void open(thread, entry, actor, false);
+  } else void open(thread, entry, actor);
   return said(
     'started',
     thread.id,
@@ -1184,6 +1776,7 @@ export const threadsService = {
       backlog: await threadEntryService.countOpen(),
       quotas: await quotaService.standing(),
       nodes: await loadService.standing(),
+      operations: await deploymentsService.operations(new Date(Date.now() - OPERATIONS_SHOWN_MS)),
     };
   },
 
@@ -1207,7 +1800,12 @@ export const threadsService = {
           key: `o${entry.id}`,
           at: entry.doneAt ?? entry.updatedAt ?? entry.createdAt,
           kind: 'mycroft',
-          voice: voiceOf('mycroft', { general: threadId === undefined }),
+          // What became of a line the operator typed is Mycroft's answer to
+          // it, said to them, not background: it is how they know it was heard.
+          voice:
+            entry.kind === 'prompt'
+              ? 'speaks'
+              : voiceOf('mycroft', { general: threadId === undefined }),
           text: entry.outcome,
           who: null,
         });
@@ -1310,6 +1908,39 @@ export const threadsService = {
         text: row.attention,
         who: null,
       });
+    // What Mycroft's core said in the thread with nothing typed: a result
+    // that came back, a problem, a stall. A turn a line set off is already
+    // here as what became of that line.
+    if (row.core)
+      for (const turn of await coreTurnService.unpromptedForThread(threadId, RECENT))
+        items.push({
+          key: `c${turn.id}`,
+          at: turn.createdAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text: turn.reply,
+          who: null,
+        });
+    if (row.core) {
+      // The conversation of a thread the core speaks for is the operator's
+      // lines and what Mycroft said back, and nothing else: what its pieces of
+      // work did, said and recorded is the core's to read and to tell, and is
+      // seen in the Work list and Output tabs. The questions here are the ones
+      // Mycroft itself put to the operator in this thread.
+      for (const q of await operatorQuestionService.findForThreads([threadId]))
+        if (q.session_id === null)
+          items.push({
+            key: `q${q.id}`,
+            at: q.createdAt,
+            kind: 'question',
+            voice: 'speaks',
+            text: q.question,
+            who: null,
+            question: questionView(q),
+          });
+      items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
+      return { thread: card, items, history: await typedBy(entries) };
+    }
     // Where it came from, and what split out of it.
     const lifecycle = (key: string, at: Date, text: string) =>
       items.push({ key, at, kind: 'lifecycle', voice: 'background', text, who: null });
@@ -1320,8 +1951,22 @@ export const threadsService = {
         row.createdAt,
         `Split out of "${parent?.title ?? `thread ${row.parent_id}`}" (${row.relation === 'blocking' ? 'it waits on this' : 'an aside'})${row.splitFrom ? `: ${firstTitle(row.splitFrom)}` : ''}`,
       );
+      // Closed: said plainly, with where its work went, so it does not look
+      // as if it is still listening (the operator, 2026-12-27).
+      if (row.closedAt)
+        items.push({
+          key: 'reported-to',
+          at: row.closedAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text: `This thread is closed. Its last report went back to "${parent?.title ?? `thread ${row.parent_id}`}", and anything typed here goes there too.`,
+          who: null,
+        });
     }
     for (const child of await threadService.findChildren(threadId)) {
+      // The thread a piece of the core's work is done in is not something the
+      // operator deals with: the core speaks of the work itself.
+      if (child.kind === 'item') continue;
       lifecycle(
         `split-${child.id}`,
         child.createdAt,
@@ -1338,15 +1983,41 @@ export const threadsService = {
       'conflict',
       'risk_check',
       'hold_work',
+      'settled_question',
     ]))
       items.push({
         key: `a${action.id}`,
         at: action.createdAt,
         kind: 'mycroft',
-        voice: voiceOf('mycroft', { action: action.kind }),
+        voice: voiceOf('mycroft', { action: action.kind, routine: routineCheck(action) }),
         text: `${action.failed ? 'FAILED: ' : ''}${action.summary}`,
         who: null,
       });
+    // Deployments for this thread: when each started and how it ended.
+    for (const d of await deploymentService.findForThread(threadId)) {
+      const [op] = (await deploymentsService.operations(new Date(0))).filter((o) => o.id === d.id);
+      const where = op ? `${op.project} to ${op.environment}` : `deployment #${d.id}`;
+      items.push({
+        key: `dep${d.id}`,
+        at: d.startedAt ?? d.createdAt,
+        kind: 'mycroft',
+        voice: 'speaks',
+        text: `${d.state === 'held' ? 'Waiting for your yes to deploy' : 'Deploying'} ${d.ref} of ${where} (deployment #${d.id})${d.url ? `: ${d.url}` : ''}.`,
+        who: null,
+      });
+      if (d.finishedAt)
+        items.push({
+          key: `dep${d.id}-end`,
+          at: d.finishedAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text:
+            d.state === 'done'
+              ? `Deployed ${d.ref} of ${where} (deployment #${d.id}).`
+              : `Deploying ${d.ref} of ${where} ${d.state === 'declined' ? 'was declined' : 'failed'} (deployment #${d.id}). ${(d.log ?? '').split('\n').slice(-3).join(' ')}`,
+          who: null,
+        });
+    }
     // What its sessions have committed, read from git now: said to the
     // operator, at the time of the latest commit.
     for (const worktree of await threadWorktreeRepository.findForThread(threadId)) {
@@ -1401,6 +2072,18 @@ export const threadsService = {
         who: null,
       });
     }
+    // Delivery reports Mycroft made on this thread for the batch split out of
+    // it: said to the operator, whole (deliveryReport.ts).
+    for (const packet of await resultPacketService.findForThreads([threadId]))
+      if (packet.source === 'code' && packet.details?.about?.startsWith('delivery_report:'))
+        items.push({
+          key: `r${packet.id}`,
+          at: packet.createdAt,
+          kind: 'report',
+          voice: 'speaks',
+          text: packet.body ?? packet.summary,
+          who: 'Delivery report',
+        });
     // The operator's own lines are already in the list as entries; a session's
     // record of receiving the same words is not shown a second time.
     const typed = entries.map((e) => e.body.trim());
@@ -1421,7 +2104,20 @@ export const threadsService = {
       routesService.ruleFor('question'),
     ]);
     const nameOf = (t: ThreadRow) => ({ thread_id: t.id, title: t.title, purpose: t.purpose });
+    // The questions are those a line typed here answers (openQuestionsAround):
+    // this thread's and those of every thread under it, so none is answered
+    // from a list the operator cannot see on screen.
+    const deeper: ThreadRow[] = [];
+    let level = children;
+    for (let depth = 1; depth < QUESTION_DEPTH && level.length > 0; depth++) {
+      const next: ThreadRow[] = [];
+      for (const t of level) next.push(...(await threadService.findChildren(t.id)));
+      deeper.push(...next);
+      level = next;
+    }
     const near = [{ t: row, own: true }, ...children.map((t) => ({ t, own: false }))];
+    const deep = new Set(deeper.map((t) => t.id));
+    near.push(...deeper.map((t) => ({ t, own: false })));
     const show = (rule: Parameters<typeof shownIn>[0], own: boolean) =>
       own ? shownIn(rule).thread : shownIn(rule).parent;
     for (const { t, own } of near) {
@@ -1437,7 +2133,9 @@ export const threadsService = {
             from: nameOf(t),
             question: questionView(q),
           });
-      if (show(progressRule, own)) {
+      // What the worker of a piece of the core's work notes as it goes is the
+      // core's to read (the work item's note), not said to the operator.
+      if (show(progressRule, own) && !deep.has(t.id) && !(row.core && t.kind === 'item')) {
         const ids = (await agentSessionService.findForThreads([t.id])).map((s) => s.id);
         for (const line of await busMessageService.findOfKindFrom(ids, 'progress'))
           items.push({
@@ -1520,6 +2218,29 @@ export const threadsService = {
         });
       }
     }
+    // A thread split out of this one that has closed shows what it reported
+    // here, where its work came back to, whether or not this thread's session
+    // was told: an aside, or a plan's step, tells no session (thread 191,
+    // 2026-12-27: five pieces finished and none of them showed here).
+    for (const child of children)
+      if (
+        child.closedAt &&
+        child.kind === 'work' &&
+        !items.some(
+          (i) => i.kind === 'report' && (i.from?.thread_id === child.id || i.who === child.title),
+        )
+      ) {
+        const result = await resultOf(child.id).catch(() => null);
+        items.push({
+          key: `back-${child.id}`,
+          at: child.closedAt,
+          kind: 'report',
+          voice: 'speaks',
+          text: result ?? 'It closed without a report.',
+          who: child.title,
+          from: { thread_id: child.id, title: child.title, purpose: child.purpose },
+        });
+      }
     items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
     return { thread: card, items, history: await typedBy(entries) };
   },
@@ -1700,10 +2421,82 @@ export const threadsService = {
       );
     }
 
+    // The thread a piece of the core's work is done in: the operator talks to
+    // the thread it belongs to, where Mycroft passes it on or changes the work.
+    if (target?.kind === 'item' && line.do !== 'focus') {
+      const parent =
+        target.parent_id === null ? undefined : await threadService.findById(target.parent_id);
+      return said(
+        'error',
+        target.id,
+        `"${target.title}" is a piece of work Mycroft is running for "${parent?.title ?? 'another thread'}", so nothing can be sent to it. Say it there.`,
+      );
+    }
+
     if (line.do === 'focus')
       return target
         ? said('focus', target.id, `On "${target.title}".`)
         : said('error', null, 'Name a thread to focus on.');
+
+    // The operator's ways out, handled here at once, never queued behind the
+    // thread's other work and never handed to its session (thread 233,
+    // 2026-12-28): /stop, /clear and /delete.
+    // In a thread Mycroft's core speaks for, a stop is the core's to carry
+    // out and to answer in its own words: the line goes to it as typed
+    // ("stop", "wait", "hold on", "halt", /stop), and is recorded as a turn.
+    if (line.do === 'stop' && target?.core && !target.closedAt && coreLine) {
+      const typed = input.text.trim().replace(/^@\S+\s*/, '');
+      heardByCore(target, await addEntry(target.id, 'prompt', typed, viaGeneral, actor), actor);
+      return said('sent', target.id, 'Mycroft is reading it.');
+    }
+
+    if (line.do === 'stop' || line.do === 'clear' || line.do === 'delete') {
+      if (!target)
+        return said('error', null, `/${line.do} needs a thread: focus one, or use @name.`);
+      if (line.do === 'stop') {
+        const out = stoppedText(target.title, await stopTree(target, actor));
+        await addEntry(target.id, 'prompt', input.text.trim(), viaGeneral, actor).then((e) =>
+          threadEntryService.update(e.id, { outcome: out, doneAt: new Date() }, actor),
+        );
+        await touch(target.id, actor);
+        return said('changed', target.id, out);
+      }
+      if (line.do === 'clear') {
+        const ended = await endSessions([target.id], actor, false);
+        const out = `Cleared "${target.title}": ${ended > 0 ? 'its session has ended, and ' : ''}your next line starts a new session that carries nothing over from before.`;
+        const e = await addEntry(target.id, 'prompt', '/clear', viaGeneral, actor);
+        await threadEntryService.update(e.id, { outcome: out, doneAt: new Date() }, actor);
+        await touch(target.id, actor);
+        return said('changed', target.id, out);
+      }
+      if (target.owner !== 'operator')
+        return said('error', target.id, 'Only your own threads can be deleted.');
+      if ('sure' in line && line.sure) {
+        const removed = await deleteTree(target, actor);
+        await threadService.announce(0);
+        return said(
+          'changed',
+          null,
+          `Deleted "${target.title}"${removed > 1 ? ` and the ${removed - 1} thread${removed === 2 ? '' : 's'} under it` : ''}, with their history.`,
+        );
+      }
+      // Asked first, in the yellow box, with what would be lost.
+      if (!deleteAsker)
+        return said('error', target.id, `Say /delete yes to delete "${target.title}".`);
+      await deleteAsker(target, actor);
+      return said(
+        'changed',
+        target.id,
+        `Deleting "${target.title}" needs your yes: it is asked in the yellow box below.`,
+      );
+    }
+
+    // A thread Mycroft's core speaks for: the line goes to the core, never to
+    // a session (core/core.service.ts). /new and a closed thread go on as ever.
+    if (line.do === 'prompt' && !line.fresh && target?.core && !target.closedAt && coreLine) {
+      heardByCore(target, await addEntry(target.id, 'prompt', line.text, viaGeneral, actor), actor);
+      return said('sent', target.id, 'Mycroft is reading it.');
+    }
 
     if (line.do === 'prompt') {
       // /new, or a slash command meant for a session, starts a thread at once.
@@ -1711,28 +2504,119 @@ export const threadsService = {
       if (line.fresh || (!target && line.text.startsWith('/')))
         return startThread(line.text, actor, input.model);
       if (!target) return hearGeneral(line.text, actor, input.model);
-      if (target.closedAt)
-        return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
+      if (target.closedAt) {
+        const parent =
+          target.parent_id === null ? null : await threadService.findById(target.parent_id);
+        const goes = closedPrompt(target, parent ?? null, line.text);
+        if ('refused' in goes) return said('error', target.id, goes.refused);
+        const to = parent as ThreadRow;
+        void launch(to, await addEntry(to.id, 'prompt', goes.text, viaGeneral, actor), actor);
+        return said('sent', to.id, goes.said);
+      }
       // A suggestion to split that was showing as this was sent was not taken.
       for (const nudge of await threadNudgeService.findPending([target.id]))
         if (nudge.source === 'typing')
           await threadNudgeService.update(nudge.id, { outcome: 'ignored' }, actor);
       const entry = await addEntry(target.id, 'prompt', line.text, viaGeneral, actor);
-      // Saying something in the thread answers what it asked: the words go to
-      // its session as the prompt itself, so nothing is sent a second time.
-      for (const question of await operatorQuestionService.findOpenForThread(target.id))
-        await operatorQuestionService.update(
-          question.id,
-          {
-            status: 'answered',
-            answer: line.text,
-            answeredAt: new Date(),
-            outcome: 'Answered by typing in the thread.',
-          },
-          actor,
-        );
-      void launch(target, entry, actor);
-      return said('sent', target.id, `Sent to "${target.title}".`);
+      // Typed after a stop: this thread may run again (threads under it stay stopped).
+      resume(target.id);
+      // Being handled from here: until it is handed on or answered it is not
+      // "not handed to a session" (the operator, 2026-12-28: needs you and
+      // "use /go" showed while Mycroft was still reading his line).
+      handling.add(entry.id);
+      try {
+        // He says he merged something: Mycroft looks at the repos now rather
+        // than at its next round, so the thread's delivery and plan catch up.
+        if (/\bmerged?\b/i.test(line.text)) void mergeRelayService.check().catch(() => undefined);
+        // Questions waiting on the operator here or in a thread under it: the
+        // line answers them, by number, and Mycroft carries the answer out
+        // (questions.service), rather than handing the words to this thread's
+        // session as a prompt (thread 205, 2026-12-27).
+        const open = await openQuestionsAround(target);
+        // Asked where things stand: Mycroft says so itself, at once, from what it
+        // has on record (standing.ts), and the line still goes on to the session.
+        const statusAsk = asksForStatus(line.text);
+        if (statusAsk) {
+          // Settled first, so the line itself reads neither as waiting on the
+          // operator nor as starting a session in its own answer.
+          await threadEntryService.update(entry.id, { doneAt: new Date() }, actor);
+          const standing = await standingOf(target, open, actor);
+          // Never only that: the line always goes on to the session as well, so
+          // nothing he types stops at Mycroft's account (the operator,
+          // 2026-12-28: "it just gives me the list then nothing happens").
+          await threadEntryService.update(entry.id, { outcome: standing }, actor);
+          void launch(
+            target,
+            entry,
+            actor,
+            false,
+            `${standing}\n\nYour line has gone to its session too:`,
+          );
+          return said(
+            'sent',
+            target.id,
+            `Where "${target.title}" stands is in the thread, and your line has gone to its session.`,
+          );
+        }
+        if (open.length > 0 && typedAnswer) {
+          const routed = routeTyped(line.text, open);
+          if ('pass' in routed) {
+            // Not an answer: it goes on as it would with nothing open, and the
+            // reply says what still waits, so a question is never swallowed.
+            const desk = await viaDesk(target, entry, actor, open);
+            return said(
+              'sent',
+              target.id,
+              `${desk ?? `Sent to "${target.title}".`}\n\n${routed.pass}`,
+            );
+          }
+          let out: string;
+          if ('list' in routed) out = routed.list;
+          else {
+            const answers = 'many' in routed ? routed.many : [routed];
+            const lines: string[] = [];
+            for (const a of answers) {
+              const asked = open.find((q) => q.id === a.to);
+              const n = open.findIndex((q) => q.id === a.to) + 1;
+              lines.push(
+                `${answers.length > 1 ? `${n}. ` : ''}Answered ${asked?.where ? `the question in "${asked.where}"` : 'the question'} "${firstTitle(asked?.question ?? '')}"${a.option ? ` with option ${a.option}` : ''}. ${await typedAnswer(a.to, a.option, a.text, actor)}`,
+              );
+            }
+            out = lines.join('\n');
+            // Questions from a session's closing words here give way to his line,
+            // as they do when a line goes to the session (launch).
+            const answered = new Set(answers.map((a) => a.to));
+            for (const q of await operatorQuestionService.findOpenForThread(target.id))
+              if (fromReply(q) && !answered.has(q.id))
+                await operatorQuestionService.update(
+                  q.id,
+                  {
+                    status: 'withdrawn',
+                    outcome: 'Your line answered its other question instead.',
+                  },
+                  actor,
+                );
+          }
+          await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+          await touch(target.id, actor);
+          return said('sent', target.id, out);
+        }
+        // Answers by number with nothing left open: typed from an older list,
+        // after the cards were answered. Say they are done; do not pass them on.
+        if (looksLikeAnswers(line.text)) {
+          const done = await answeredAround(target);
+          if (done.length > 0) {
+            const out = alreadyAnswered(done);
+            await threadEntryService.update(entry.id, { outcome: out, doneAt: new Date() }, actor);
+            await touch(target.id, actor);
+            return said('sent', target.id, out);
+          }
+        }
+        const desk = await viaDesk(target, entry, actor, open);
+        return said('sent', target.id, desk ?? `Sent to "${target.title}".`);
+      } finally {
+        handling.delete(entry.id);
+      }
     }
 
     if (line.do === 'split') {
@@ -1807,11 +2691,35 @@ export const threadsService = {
         return started;
       }
       const next = (await threadEntryService.findForThreads([target.id])).find(
-        (e) => e.doneAt === null && e.kind !== 'note' && !launching.has(e.id),
+        (e) =>
+          e.doneAt === null && e.kind !== 'note' && !launching.has(e.id) && !handling.has(e.id),
       );
       if (!next) return said('error', target.id, `Nothing is waiting on "${target.title}".`);
       void launch(target, next, actor, true);
       return said('sent', target.id, `Sending on: ${firstTitle(next.body)}`);
+    }
+
+    // Stop what the thread's session is doing and start it again on this:
+    // the operator's word goes ahead of whatever it was in the middle of.
+    if (line.do === 'interrupt') {
+      if (!target)
+        return said('error', null, '/interrupt needs a thread: focus one, or use @name.');
+      if (target.closedAt)
+        return said('error', target.id, `"${target.title}" is closed. Say /reopen first.`);
+      const sessions = await agentSessionService.findForThreads([target.id]);
+      const live = [...sessions].reverse().find((s) => s.state !== 'ended');
+      const entry = line.text
+        ? await addEntry(target.id, 'prompt', line.text, viaGeneral, actor)
+        : null;
+      if (!live) {
+        // Nothing is running to stop: the words go in as any line does.
+        if (!entry) return said('error', target.id, `Nothing is running in "${target.title}".`);
+        void launch(target, entry, actor);
+        return said('sent', target.id, `Nothing was running in "${target.title}"; sent.`);
+      }
+      const { how, outcome } = await interruptSession(live.id, entry, line.text || null, actor);
+      await touch(target.id, actor);
+      return said(how === 'failed' || how === 'not_ours' ? 'error' : 'sent', target.id, outcome);
     }
 
     // What is left changes the thread itself, so it needs one.
@@ -1924,7 +2832,8 @@ export const threadsService = {
       await touch(target.id, actor);
       const entries = await threadEntryService.findForThreads([target.id]);
       const waiting = entries.filter(
-        (e) => e.kind === 'prompt' && e.doneAt === null && !launching.has(e.id),
+        (e) =>
+          e.kind === 'prompt' && e.doneAt === null && !launching.has(e.id) && !handling.has(e.id),
       );
       // One at a time: the first starts the session the rest are sent to.
       void (async () => {
@@ -1951,13 +2860,12 @@ export const threadsService = {
           `"${target.title}" still waits on ${waitsOn.map((c) => `"${c.title}"`).join(', ')}. Say /done anyway to close it regardless.`,
         );
       await closeThread(target, actor, 'the operator');
-      const working = (await agentSessionService.findForThreads([target.id])).filter(
-        (s) => s.state === 'working' || s.state === 'held',
-      ).length;
+      // Closed means stopped: its sessions end now, not when their turn ends.
+      const ended = await endSessions([target.id], actor, true);
       return said(
         'changed',
         target.id,
-        `Closed "${target.title}".${working > 0 ? ` ${working === 1 ? 'Its session is' : `${working} of its sessions are`} still working, and will be put to sleep when the turn ends.` : ''}`,
+        `Closed "${target.title}".${ended > 0 ? ` Ended ${ended === 1 ? 'its session' : `its ${ended} sessions`}.` : ''}`,
       );
     }
 

@@ -34,4 +34,15 @@ export const operatorQuestionRepository = {
       .where(and(eq(operatorQuestion.thread_id, threadId), eq(operatorQuestion.status, 'open')))
       .orderBy(asc(operatorQuestion.id));
   },
+  /** The open questions sessions asked, among these sessions. */
+  findOpenForSessions(sessionIds: number[]): Promise<OperatorQuestionRow[]> {
+    if (sessionIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(operatorQuestion)
+      .where(
+        and(inArray(operatorQuestion.session_id, sessionIds), eq(operatorQuestion.status, 'open')),
+      )
+      .orderBy(asc(operatorQuestion.id));
+  },
 };

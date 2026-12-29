@@ -3,6 +3,7 @@ import type { AccountQuota } from '@app/shared/quotaReading/accountQuota.js';
 import { accountService } from '../account/account.service.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { type AccountChoice, chooseAccount, signedIn } from '../account/sessionAccount.js';
 import { claudeCode } from '../bridge/claudeCode.js';
 import { quotaReadingService } from '../quotaReading/quotaReading.service.js';
 import { isNews, limitedUntil, readRateLimits } from './quota.js';
@@ -63,7 +64,76 @@ function defaultAccountId(): Promise<number> {
   return standing;
 }
 
+/** The highest used percent of an account's windows that have not started again; null when never read. */
+async function usedNow(accountIds: number[], now: Date): Promise<Map<number, number>> {
+  const used = new Map<number, number>();
+  for (const r of await quotaReadingService.findLatest(accountIds)) {
+    if (r.resetsAt !== null && r.resetsAt <= now) continue;
+    used.set(r.account_id, Math.max(used.get(r.account_id) ?? 0, r.usedPercent));
+  }
+  return used;
+}
+
 export const quotaService = {
+  /**
+   * The account a new Claude Code session runs on, of those this machine is
+   * signed in to (see account/sessionAccount.ts), with words when even that
+   * one is past its spill point or full. Null when no account is on record as
+   * signed in: the session then runs on this machine's login, unrecorded.
+   */
+  async pickAccount(now = new Date()): Promise<AccountChoice | null> {
+    const fallback = await defaultAccountId().catch(() => null);
+    const accounts = await accountService.findAll();
+    const login = await claudeCode.login();
+    const candidates = signedIn(
+      accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        provider: a.provider,
+        kind: a.kind,
+        usage: a.usage,
+        // The account standing for this machine's login counts as signed in
+        // even before its address is filled in.
+        login: a.id === fallback && a.configDir === null ? (login?.email ?? a.login) : a.login,
+        configDir: a.configDir,
+        limitedUntil: a.limitedUntil,
+        spillAt: a.spillAt,
+        used: null,
+        live: 0,
+      })),
+      login?.email ?? null,
+    );
+    const used = await usedNow(
+      candidates.map((a) => a.id),
+      now,
+    );
+    const live = new Map<number, number>();
+    for (const s of await agentSessionService.findLive()) {
+      if (s.kind !== 'claude_code') continue;
+      const id = s.account_id ?? fallback;
+      if (id !== null) live.set(id, (live.get(id) ?? 0) + 1);
+    }
+    return chooseAccount(
+      candidates.map((a) => ({ ...a, used: used.get(a.id) ?? null, live: live.get(a.id) ?? 0 })),
+      now,
+    );
+  },
+
+  /** Each account's login folder on this machine, by account; accounts on the default login have none. */
+  async accountFolders(): Promise<Map<number, string>> {
+    return new Map(
+      (await accountService.findAll()).flatMap((a) =>
+        a.configDir ? [[a.id, a.configDir] as const] : [],
+      ),
+    );
+  },
+
+  /** The login folder a session runs under; null for this machine's default login. */
+  async folderOf(session: { account_id: number | null }): Promise<string | null> {
+    if (session.account_id === null) return null;
+    return (await accountService.findById(session.account_id))?.configDir ?? null;
+  },
+
   /** A status line input from a session: keep what it says about its account's limits, when that is news. */
   async fromStatusLine(externalId: string | null, body: Record<string, unknown>): Promise<void> {
     const readings = readRateLimits(body);
@@ -92,6 +162,10 @@ export const quotaService = {
    * read is not counted.
    */
   async spilling(now = new Date()): Promise<string | null> {
+    // With more than one account signed in, the work spills only when the
+    // account it would run on does, that is when every one of them is past.
+    const picked = await this.pickAccount(now).catch(() => null);
+    if (picked) return picked.spill;
     const account = await accountService.findById(await defaultAccountId());
     if (!account) return null;
     // A limit that was hit outranks any reading: the account is full until it passes.

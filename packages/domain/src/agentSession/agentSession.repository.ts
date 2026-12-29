@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, max, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, max, ne, or } from 'drizzle-orm';
 import { db } from '#db';
 import { agentSessionRepositoryBase as base } from './agentSession.repository.base.js';
 import { agentSession, type AgentSessionRow } from './agentSession.table.js';
@@ -38,6 +38,31 @@ export const agentSessionRepository = {
       .select()
       .from(agentSession)
       .where(and(eq(agentSession.kind, 'claude_code'), eq(agentSession.archived, false)));
+  },
+  /** The newest ended session with this external id or title. */
+  async findEndedByRef(ref: string): Promise<AgentSessionRow | undefined> {
+    const [row] = await db
+      .select()
+      .from(agentSession)
+      .where(
+        and(
+          eq(agentSession.state, 'ended'),
+          or(eq(agentSession.externalId, ref), eq(agentSession.title, ref)),
+        ),
+      )
+      .orderBy(desc(agentSession.id))
+      .limit(1);
+    return row;
+  },
+  /** The session started in place of this one, if any. */
+  async findReplacing(id: number): Promise<AgentSessionRow | undefined> {
+    const [row] = await db
+      .select()
+      .from(agentSession)
+      .where(eq(agentSession.replaces_session_id, id))
+      .orderBy(desc(agentSession.id))
+      .limit(1);
+    return row;
   },
   findLive(): Promise<AgentSessionRow[]> {
     return db

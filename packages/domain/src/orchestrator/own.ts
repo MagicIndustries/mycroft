@@ -22,6 +22,7 @@ export const OWN_THREADS = {
   arranging: 'Arranging threads and workspaces',
   models: 'Choosing models',
   checking: 'Checking risky actions',
+  delivering: 'Delivering finished work',
   other: 'Other work',
 } as const;
 type OwnThread = keyof typeof OWN_THREADS;
@@ -32,17 +33,22 @@ const THREAD_OF: Record<OrchestratorActionKind, OwnThread> = {
   answer_line: 'watching',
   start_session: 'sessions',
   close_session: 'sessions',
+  replace_session: 'sessions',
   deliver_message: 'sessions',
   tell_thread: 'sessions',
   split_thread: 'arranging',
+  plan: 'arranging',
+  project_areas: 'arranging',
   close_thread: 'arranging',
   hold_work: 'arranging',
   answer_question: 'sessions',
+  settled_question: 'sessions',
   bring_repo: 'arranging',
   relay_merge: 'arranging',
   update_checkout: 'arranging',
   conflict: 'arranging',
   risk_check: 'checking',
+  delivery: 'delivering',
   route_model: 'models',
   other: 'other',
 };
@@ -88,6 +94,7 @@ function ownThreadId(which: OwnThread): Promise<number> {
           stoppedAt: null,
           seenAt: null,
           resultWakes: false,
+          core: false,
         },
         await systemActor(),
       );

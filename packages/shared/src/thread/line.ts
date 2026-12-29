@@ -8,6 +8,10 @@
 //   /note text        filed, nothing is started
 //   /later text       queued on the thread, sent on with /go
 //   /go               send the thread's oldest queued line now
+//   /interrupt [text] stop what the thread's session is doing (its turn, or a
+//                     job it is waiting on) and start it again on what is
+//                     waiting for it, with this text first; alone, it hands
+//                     over what is already waiting, or just stops it
 //   /title text       rename the thread; alone, Mycroft names it again from
 //                     the latest prompts in it, as if it had just split out
 //   /pin  /unpin      keep the thread at the top of the list, or let it go;
@@ -25,6 +29,16 @@
 //   /done  /reopen    close the thread, or open it again; "/done anyway"
 //                     closes one that other threads were split out of and
 //                     still waits on
+//   /stop             stop the thread and everything under it now: every
+//                     session ends, its plan is held, nothing queued goes on.
+//                     A line that is only "stop", "wait", "hold on" or "halt",
+//                     or starts with one followed by a comma, full stop, dash
+//                     or "!", is a /stop too ("stop, i need to edit that")
+//   /clear            end the thread's session so the next line starts a new
+//                     one that carries nothing over
+//   /delete           remove the thread, everything under it and their
+//                     history, once the operator confirms; "/delete yes" does
+//                     it without asking
 //   @name ...         address a thread by a word of its title, or its number;
 //                     alone, it puts that thread in focus
 //
@@ -42,10 +56,20 @@ export type ParsedLine =
   | { do: 'reopen' | 'go' | 'focus' | 'retitle' | 'unpin'; to: string | null }
   /** `at` counts from one; null puts it after the threads already pinned. */
   | { do: 'pin'; to: string | null; at: number | null }
+  /** `text` is null for /interrupt alone. */
+  | { do: 'interrupt'; to: string | null; text: string | null }
+  | { do: 'stop' | 'clear'; to: string | null }
+  | { do: 'delete'; to: string | null; sure: boolean }
   | { do: 'error'; message: string };
 
 const WITH_TEXT = new Set(['now', 'new', 'note', 'later', 'title', 'project', 'model', 'purpose']);
 const ALONE = new Set(['reopen', 'go', 'unpin']);
+
+// A line that means "stop" without the command (the operator, 2026-12-28:
+// "stop, i need to edit that prompt" went to a session as a prompt and nine
+// threads started anyway). Only the word alone or followed by punctuation:
+// "stop using redux" is an instruction to the session, not a stop.
+const STOP_WORDS = /^(stop|wait|hold on|halt)\s*(?:$|[,.!;:\u2014\u2013-])/i;
 
 export function parseLine(raw: string): ParsedLine {
   let rest = raw.trim();
@@ -56,10 +80,18 @@ export function parseLine(raw: string): ParsedLine {
     rest = rest.slice(address[0].length);
     if (rest === '') return { do: 'focus', to };
   }
+  if (STOP_WORDS.test(rest)) return { do: 'stop', to };
   const command = /^\/([a-z]+)(?:\s+|$)/.exec(rest);
   const word = command?.[1];
+  if (word === 'stop' || word === 'clear') return { do: word, to };
+  if (word === 'delete')
+    return { do: 'delete', to, sure: rest.slice(command?.[0].length).trim() === 'yes' };
   if (word === 'done')
     return { do: 'done', to, anyway: rest.slice(command?.[0].length).trim() === 'anyway' };
+  if (word === 'interrupt') {
+    const text = rest.slice(command?.[0].length).trim();
+    return { do: 'interrupt', to, text: text === '' ? null : text };
+  }
   if (word && ALONE.has(word)) return { do: word as 'reopen' | 'go' | 'unpin', to };
   if (word === 'pin') {
     const place = rest.slice(command?.[0].length).trim();

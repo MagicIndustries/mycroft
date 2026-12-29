@@ -28,6 +28,7 @@ export const ThreadSchemaBase = z.object({
   kind: z.enum(THREAD_KIND).default('work'),
   helperKey: z.string().nullable(),
   attention: z.string().nullable(),
+  core: z.boolean().default(false),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),

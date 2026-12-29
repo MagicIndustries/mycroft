@@ -10,6 +10,7 @@ export const busMessageService = {
   // -- custom domain methods below --
   findQueuedFor: (toSessionId: number) => repo.findQueuedFor(toSessionId),
   findWaitingFor: (toSessionId: number) => repo.findWaitingFor(toSessionId),
+  findQueuedForSessions: (sessionIds: number[]) => repo.findQueuedForSessions(sessionIds),
   findOfKindFrom: (sessionIds: number[], kind: Parameters<typeof repo.findOfKindFrom>[1]) =>
     repo.findOfKindFrom(sessionIds, kind),
   findSentBy: (sessionIds: number[]) => repo.findSentBy(sessionIds),

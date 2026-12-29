@@ -45,6 +45,11 @@ export interface StartFacts {
   treeTokens: number;
   /** The node the session would start on, as just read; left out when no limit asks about it. */
   node?: { name: string; loadPercent: number; memoryAvailableMb: number | null };
+  /**
+   * For a session on a Claude account: in words, when every account it could
+   * run on is past its spill point or full (quota/quota.service pickAccount).
+   */
+  quota?: string | null;
 }
 
 /**
@@ -60,7 +65,14 @@ export function startHeld(
   const tokens = limits.tokens_per_thread;
   if (tokens && facts.treeTokens >= tokens.amount)
     return {
-      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} tokens and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
+      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} new tokens (re-reads of its own conversation are not counted), and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
+    };
+  // Usage is guarded by the accounts' own spill points, not by a count of
+  // sessions (the operator, 2026-12-26): past it on every account, a new
+  // session waits, and the router has already moved what it can elsewhere.
+  if (facts.quota)
+    return {
+      wait: `${WAITING_FOR_ROOM}: ${facts.quota}, and no other account is free. It starts when usage drops below the spill point; /go starts it now.`,
     };
   const room = limits.sessions_working;
   if (room && facts.working >= room.amount)
@@ -96,8 +108,30 @@ export const SPLIT_DEPTH_UNSET = 1;
 export interface SplitFacts {
   /** How many threads above the one asking, counting itself, were split out by a session. */
   depth: number;
-  /** Sessions not yet ended under the thread the operator started and everything split out of it. */
+  /**
+   * Sessions not yet ended under the thread the operator started and everything
+   * split out of it, and threads there still to get their first session.
+   */
   live: number;
+}
+
+/**
+ * How many sessions a thread tree has at work or about to have. A session's
+ * record appears only when its first hook arrives, seconds after it was
+ * started, so an open thread with no session yet is counted as one: otherwise
+ * a burst of splits would all see the same count and all pass the limit. A
+ * helper never has a session of its own, and a closed thread never gets one.
+ */
+export function liveInTree(
+  threads: { id: number; closedAt: Date | null; kind: string }[],
+  sessions: { thread_id: number | null; state: string }[],
+): number {
+  const withSession = new Set(sessions.map((s) => s.thread_id));
+  const live = sessions.filter((s) => s.state !== 'ended').length;
+  const toStart = threads.filter(
+    (t) => t.kind === 'work' && t.closedAt === null && !withSession.has(t.id),
+  ).length;
+  return live + toStart;
 }
 
 /** Why a session's split may not start by itself and goes to the operator instead; null when it may start. */
@@ -125,20 +159,6 @@ export const STARTING_LIMITS: {
   reason: string;
 }[] = [
   {
-    name: 'Sessions working at once',
-    kind: 'sessions_working',
-    amount: 6,
-    reason:
-      'A starting figure, not measured. Sessions share two Claude Max accounts and one machine with your own work, and there is no record yet of how many working sessions those carry. Replace it from quota readings once accounts are tracked.',
-  },
-  {
-    name: 'Sessions under one thread',
-    kind: 'sessions_per_thread',
-    amount: 4,
-    reason:
-      'A starting figure, not measured. It keeps one piece of work from taking every place under the sessions limit: past this, a session that wants to split more work out asks you. Raise it for work you mean to run as a crew.',
-  },
-  {
     name: 'Session splits that start by themselves',
     kind: 'split_depth',
     amount: 2,
@@ -150,6 +170,26 @@ export const STARTING_LIMITS: {
     kind: 'tokens_per_thread',
     amount: 25_000_000,
     reason:
-      'A starting figure. The trial threads up to 2026-12-19 used a median of 0.6 million tokens and at most 2.3 million, re-reads included; real work will use more, and this is about ten times the most seen. Replace it from what real threads use.',
+      'A starting figure, counting new tokens only (re-reads left out). The RN notes test of 2026-12-26, six pieces and nine sessions, used 2.0 million new tokens (29 million with re-reads); this is about twelve times that. Replace it from what real threads use.',
+  },
+  {
+    name: 'Conversation size before a fresh session',
+    kind: 'session_context_tokens',
+    amount: 150_000,
+    reason:
+      "A starting figure, from one measurement. Over the main instance's sessions up to 2026-12-22 (190 sessions, 270 turn starts), the median turn began with 45k tokens of conversation (about 41k of that is Claude Code's own start) and 95% of sessions never passed 125k. Every turn that began at 150k or more (26 of them) was in one of two long coordinating threads (167 and 168), which grew to 320-360k. So this replaces only sessions like those. Not measured: how much a session loses by starting over from a handover. Each replacement is recorded (session replacements) with the size it replaced and the new session's first call, so the figure can be moved from evidence.",
   },
 ];
+
+/**
+ * Whether a session should be replaced rather than restarted with its whole
+ * conversation: null when not, else the limit it is past. `context` is what
+ * its newest model call read; zero when that is not known.
+ */
+export function replaceAt(
+  limits: InForce,
+  context: number,
+): { name: string; amount: number } | null {
+  const limit = limits.session_context_tokens;
+  return limit && context > 0 && context >= limit.amount ? limit : null;
+}

@@ -22,7 +22,9 @@ export interface OpenNotice {
 type Card = Pick<
   ThreadCard,
   'id' | 'title' | 'state' | 'needs' | 'blocked' | 'attention' | 'parent_id' | 'activeAt'
->;
+> &
+  // In a thread Mycroft's core speaks for, whatever waits on the operator is Mycroft's own ask.
+  Partial<Pick<ThreadCard, 'core'>>;
 
 export function needsList(
   cards: Card[],
@@ -42,7 +44,11 @@ export function needsList(
       kind: 'question',
       thread_id: home.id,
       title: home.title,
-      reason: q.view.blocking ? 'Asks you, and waits for the answer' : 'Asks you',
+      reason: home.core
+        ? 'Mycroft asks you'
+        : q.view.blocking
+          ? 'Asks you, and waits for the answer'
+          : 'Asks you',
       detail: q.view.question,
       since: q.createdAt,
       need: null,
@@ -83,7 +89,12 @@ export function needsList(
       kind: 'held',
       thread_id: card.id,
       title: card.title,
-      reason: card.attention !== null ? 'Mycroft wants you to look at this' : 'Waiting for you',
+      reason:
+        card.attention !== null
+          ? 'Mycroft wants you to look at this'
+          : card.core
+            ? 'Mycroft asks you'
+            : 'Waiting for you',
       detail: card.blocked,
       since: card.activeAt,
       need: null,

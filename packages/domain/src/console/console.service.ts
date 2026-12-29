@@ -7,6 +7,7 @@ import type {
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { approvalService } from '../approval/approval.service.js';
 import { authService } from '../auth/auth.service.js';
+import { quotaService } from '../quota/quota.service.js';
 import { claudeCode } from '../bridge/claudeCode.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
@@ -192,7 +193,7 @@ export const consoleService = {
     const session = await agentSessionService.findById(sessionId);
     if (!session) return null;
     if (session.kind === 'claude_code' && session.state !== 'ended')
-      await claudeCode.stop(session.externalId);
+      await claudeCode.stop(session.externalId, await quotaService.folderOf(session));
     return agentSessionService.update(
       sessionId,
       { state: 'ended', needs: 'nothing', needsNote: null },

@@ -10,6 +10,7 @@ export const threadService = {
   // -- custom domain methods below --
   findRecent: (limit: number) => repo.findRecent(limit),
   findPinned: () => repo.findPinned(),
+  findOpenCore: () => repo.findOpenCore(),
   findOwn: (title: string) => repo.findOwn(title),
   findLatestFromMycroft: (title: string) => repo.findLatestFromMycroft(title),
   findChildren: (parentId: number) => repo.findChildren(parentId),

@@ -21,6 +21,7 @@ import {
   newClashes,
   parseMergeTree,
   readClashes,
+  workedOnSinceLanding,
   type Clashes,
 } from './landing.js';
 import { tellThread } from './tell.js';
@@ -62,6 +63,28 @@ let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
   system ??= createSystemActor((await authService.seedSystem()).user_id);
   return system;
+}
+
+/** A thread's branch whose tip moved since it was last looked at, and the files it changes. */
+export interface BranchMoved {
+  thread_id: number;
+  /** The project whose folder the branch is of: the repo's own project. */
+  project_id: number;
+  files: string[];
+}
+type BranchHandler = (moved: BranchMoved, actor: Actor) => Promise<void>;
+const branchHandlers: BranchHandler[] = [];
+/** Be told of each branch that gets new commits (project areas listen; registered here to keep imports one way). */
+export function onBranchMoved(handler: BranchHandler): void {
+  branchHandlers.push(handler);
+}
+
+/** A thread's branch that is now on its repo's default branch, by anyone's merge. */
+type LandedHandler = (thread: ThreadRow, row: WorktreeRow, actor: Actor) => Promise<void>;
+const landedHandlers: LandedHandler[] = [];
+/** Be told when a thread's branch lands (the done gate listens, to finish the thread's delivery). */
+export function onLanded(handler: LandedHandler): void {
+  landedHandlers.push(handler);
 }
 
 const short = (sha: string) => sha.slice(0, 8);
@@ -164,7 +187,10 @@ async function tookIn(clone: string, since: string, tip: string, theirs: string)
 /** Give a thread a piece of news: a line in its history, and its session told or left a note. */
 async function relay(thread: ThreadRow, row: WorktreeRow, text: string, actor: Actor) {
   void noteOwn({ kind: 'relay_merge', thread_id: thread.id, summary: text });
-  if (thread.closedAt === null) {
+  // A thread Mycroft's core speaks for has no session to tell or to keep news
+  // for: each piece of its work is a fresh worker, and a branch that will not
+  // merge is put right by a piece of work when it is released.
+  if (thread.closedAt === null && !thread.core) {
     const sessions = await agentSessionService.findForThreads([thread.id]);
     const awake = sessions.some((s) => s.state !== 'ended' && !s.asleep);
     if (awake)
@@ -223,6 +249,13 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       ahead > 0 ? await mergeCheck(clone, mainRef, row.branch) : { tree: mainTree, files: [] };
     const behind = Number(await git(clone, 'rev-list', '--count', `${row.branch}..${mainRef}`));
     seen.push({ row, thread, head, ahead, behind, merged });
+    if (ahead > 0 && head !== row.headSha && branchHandlers.length > 0) {
+      const files = ((await git(clone, 'diff', '--name-only', `${mainRef}...${row.branch}`)) ?? '')
+        .split('\n')
+        .filter(Boolean);
+      const moved = { thread_id: thread.id, project_id: folder.project_id, files };
+      for (const handler of branchHandlers) await handler(moved, actor).catch(() => undefined);
+    }
   }
 
   const landed = seen.filter((s) =>
@@ -330,6 +363,7 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       actor,
     );
     result.landed += 1;
+    for (const told of landedHandlers) await told(s.thread, s.row, actor).catch(() => undefined);
     for (const record of open) {
       if (ended.has(record.id)) continue;
       if (record.against === 'main' && record.worktree_id === s.row.id) {
@@ -588,6 +622,50 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
   return result;
 }
 
+/**
+ * Landed branches that hold new work are put back among the ones looked at:
+ * the landing is forgotten and the branch starts from where it landed, so the
+ * later commits count as its work and go through the done gate.
+ */
+async function reopenWorkedOn(actor: Actor): Promise<number> {
+  let reopened = 0;
+  for (const row of await threadWorktreeService.findLanded()) {
+    if (row.landedSha === null || !existsSync(row.tree)) continue;
+    const head = await git(
+      row.tree,
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `refs/heads/${row.branch}`,
+    );
+    if (head === null || head === row.headSha) continue;
+    const newCommits =
+      Number(await git(row.tree, 'rev-list', '--count', `${row.landedSha}..${head}`)) || 0;
+    if (newCommits === 0) continue;
+    const changedFiles = (
+      (await git(row.tree, 'diff', '--name-only', `${await baseOf(row.tree)}...${head}`)) ?? ''
+    )
+      .split('\n')
+      .filter(Boolean).length;
+    if (!workedOnSinceLanding({ landedHead: row.headSha, head, newCommits, changedFiles }))
+      continue;
+    const thread = await threadService.findById(row.thread_id);
+    if (!thread || thread.closedAt !== null) continue;
+    await threadWorktreeService.update(
+      row.id,
+      { baseSha: row.landedSha, landedAt: null, landedSha: null },
+      actor,
+    );
+    void noteOwn({
+      kind: 'delivery',
+      thread_id: thread.id,
+      summary: `${row.name} (${row.branch}) has ${newCommits} commit${newCommits === 1 ? '' : 's'} made since it landed: looking at the branch again`,
+    });
+    reopened += 1;
+  }
+  return reopened;
+}
+
 let running: Promise<RelayResult> | null = null;
 let again = false;
 
@@ -646,6 +724,7 @@ export const mergeRelayService = {
       do {
         again = false;
         const actor = await systemActor();
+        await reopenWorkedOn(actor).catch(() => 0);
         const byFolder = new Map<number, WorktreeRow[]>();
         for (const row of await threadWorktreeService.findUnlanded())
           byFolder.set(row.folder_id, [...(byFolder.get(row.folder_id) ?? []), row]);

@@ -1,5 +1,6 @@
 import { readTurnEnd } from '../agentSession/transcriptEnd.js';
-import { readUsage } from '../agentSession/transcriptUsage.js';
+import { readContext, readUsage } from '../agentSession/transcriptUsage.js';
+import { sessionReplacementService } from '../sessionReplacement/sessionReplacement.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { noteOwn } from '../orchestrator/own.js';
@@ -37,6 +38,7 @@ import { approvalService, summarise } from '../approval/approval.service.js';
 import { riskService } from '../risk/risk.service.js';
 import { authService } from '../auth/auth.service.js';
 import { busMessageService } from '../busMessage/busMessage.service.js';
+import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { handoverService } from '../handover/handover.service.js';
 import { harnessService } from '../harness/harness.service.js';
 import { parkedItemService } from '../parkedItem/parkedItem.service.js';
@@ -49,7 +51,9 @@ import { projectFolderService } from '../projectFolder/projectFolder.service.js'
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { claudeCode } from './claudeCode.js';
-import { listed } from './listed.js';
+import { jobLeftRunning, listed, onOwnJob, onTurn } from './listed.js';
+import { codeBlock } from '../risk/risk.service.js';
+import { describeAction } from '../risk/riskAnalyzer.js';
 import type { Delivery } from '../messaging/routes.js';
 import type { BusMessageKind } from '@app/shared/busMessage/busMessage.constants.js';
 import { harnessNotice, promptKind } from './promptKind.js';
@@ -72,6 +76,17 @@ const HOLD_MS = 25_000;
 // what to do if they are still not there.
 const AFTER_RESTART =
   'This session was just restarted to receive this. The mycroft bus tools reconnect a moment after a restart: if send_message or report_result are not available yet, look for them with ToolSearch, and try once more after a short pause, before concluding they are missing.';
+
+// Said with a message handed over at a tool call, in the middle of a turn.
+const MID_TURN =
+  'This reached you in the middle of your turn, after your last tool call. Take it in now: if it changes what you are doing, change course; if it asks for something separate, bring what you are doing to a sensible stopping point or carry both, as fits. Say in a few words what you will do about it with note_progress.';
+
+// Said when the operator interrupted the session to give it this.
+// Stopping the process does not stop a shell it started in the background: a
+// `sleep 600` left by the session outlived the stop in the trial of
+// 2026-12-27. So the session is told such a job may still be running, cut
+// loose from it, and to look before starting it again.
+const INTERRUPTED = `The operator interrupted your previous turn to give you this. What you were doing was stopped part way. A job you had started in the background may still be running, but you will no longer hear when it ends: look for it before starting it again or relying on its result. Check where the stopped work stands, and put this first. ${AFTER_RESTART}`;
 
 // Said once to a session as it starts. It asks for one short tool call inside
 // turns the session is running anyway, which is the whole cost of a handover
@@ -134,9 +149,13 @@ function watchForTools(sessionId: number, externalId: string, actor: Actor): voi
 }
 
 // PLACEHOLDER, not measured: how long a session may sit finished, with nothing
-// waiting on it, before Mycroft puts it to sleep. Replace it from how soon
-// after a turn ends more work is usually sent.
-const IDLE_CLOSE_AFTER_MS = 20_000;
+// waiting on it, before Mycroft puts it to sleep. It was 20 seconds, so nearly
+// every line the operator sent found its session asleep and waited for it to
+// be started again (thread 205, 2026-12-27: "I keep waiting on things like
+// this"). Five minutes matches how long the model's prompt cache stays warm,
+// after which a restart costs the same as a reply would. Replace it from how
+// soon after a turn ends the next line usually comes.
+const IDLE_CLOSE_AFTER_MS = 5 * 60_000;
 
 /**
  * Put a finished session to sleep when nothing is holding it for more work.
@@ -149,6 +168,9 @@ const IDLE_CLOSE_AFTER_MS = 20_000;
 // What else wants to know that a session was put to sleep. The threads code
 // asks to be told, so this file need not know what a finished thread means.
 const sleepHandlers: ((session: Session) => Promise<void>)[] = [];
+// Told when a session's process ends by itself and no fresh session is taking
+// over from it: whatever it left waiting on the operator has nobody to go to.
+const goneHandlers: ((session: Session, actor: Actor) => Promise<void>)[] = [];
 
 /**
  * Put this session to sleep if it has finished and nothing holds it for more
@@ -183,6 +205,7 @@ function showWork(sessionId: number): void {
 async function countTokens(id: number, cwd: string, externalId: string, actor: Actor) {
   try {
     const use = await readUsage(cwd, externalId);
+    const context = await readContext(cwd, externalId);
     if (use)
       await agentSessionService.update(
         id,
@@ -192,13 +215,36 @@ async function countTokens(id: number, cwd: string, externalId: string, actor: A
           tokensCacheRead: use.cacheRead,
           tokensOutput: use.output,
           modelCalls: use.calls,
+          ...(context ? { contextTokens: context.last } : {}),
         },
         actor,
       );
+    // A session that took over from a longer one: how big its start was, kept
+    // with the replacement as evidence for the limit.
+    if (context?.first) await sessionReplacementService.firstCallSeen(id, context.first, actor);
   } catch {
     // The count is a reading, not the work; the next turn reads it again.
   }
 }
+
+/**
+ * Whether a session is the worker of one piece of work of Mycroft's core
+ * (core/worker.ts): its thread is a work item's own (kind `item`). Such a
+ * session is started fresh from its order and ended when its piece is done.
+ * It is never put to sleep, woken, restarted from its conversation or
+ * replaced, and what becomes of it is the core's to decide, so everything
+ * here that does those things leaves it alone.
+ */
+async function forWorkItem(session: Pick<Session, 'thread_id'>): Promise<boolean> {
+  if (session.thread_id === null) return false;
+  return (await threadService.findById(session.thread_id))?.kind === 'item';
+}
+// The core asks to be told when a worker's turn ends, and may answer with
+// something that keeps the turn going (it has not handed its work back), and
+// when a worker's process ends. Registered, so this file never imports the core.
+let workTurnEnded: ((session: Session, said: string | null) => Promise<string | null>) | null =
+  null;
+let workGone: ((session: Session) => Promise<void>) | null = null;
 
 /**
  * The thread of a finished session that nothing holds for more work, or null
@@ -230,13 +276,21 @@ async function nothingHolds(session: Session) {
   return thread;
 }
 
+// A display choice, not a measurement: how many of a session's newest events
+// are read for a job left running; a turn's own calls come well within it.
+export const JOB_EVENTS = 80;
+
 async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Promise<void> {
   const session = await agentSessionService.findById(sessionId);
   if (session?.state !== 'idle' || Date.now() - (session.stateSince?.getTime() ?? 0) < idleFor)
     return;
+  if (await forWorkItem(session)) return;
   const thread = await nothingHolds(session);
   if (!thread) return;
-  if (!(await claudeCode.stop(session.externalId))) return;
+  // Not while it waits on a job it started: stopped, it would never hear the
+  // job end (its shell outlives the stop; the turn that reports it does not).
+  if (jobLeftRunning(await sessionEventService.findLatestForSession(sessionId, JOB_EVENTS))) return;
+  if (!(await claudeCode.stop(session.externalId, await quotaService.folderOf(session)))) return;
   await agentSessionService.update(sessionId, { state: 'ended', asleep: true }, actor);
   await agentSessionService.announce(sessionId);
   await threadService.announce(thread.id);
@@ -360,8 +414,16 @@ const pendingStarts = new Map<
     purpose: AgentPurpose | null;
     startedBy: AgentStartedBy;
     parent_session_id: number | null;
+    replaces_session_id?: number | null;
+    /** The account it was started on; null when none is on record as signed in. */
+    account_id?: number | null;
   }
 >();
+
+/** Every session Claude Code lists, under the default login and every account's login folder. */
+async function listAgents() {
+  return claudeCode.agents([...(await quotaService.accountFolders()).values()]);
+}
 
 // Sessions whose rules Mycroft put in their system prompt when starting them, by title.
 const rulesByFlag = new Set<string>();
@@ -402,7 +464,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   const known = await agentSessionService.findOne({ externalId });
   if (known || event === 'SessionEnd') return known;
 
-  const agents = await claudeCode.agents();
+  const agents = await listAgents();
   const agent = agents.find((a) => a.sessionId === externalId);
   const title = str(body['session_title']) ?? agent?.name ?? externalId.slice(0, 8);
   const launch =
@@ -455,7 +517,7 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
   const asked = pendingStarts.get(title);
   pendingStarts.delete(title);
   const guessed = asked ? undefined : await projectFolderService.findContaining(cwd);
-  return agentSessionService.register(
+  const registered = await agentSessionService.register(
     {
       externalId,
       title,
@@ -472,14 +534,63 @@ async function sessionFor(externalId: string, event: string, body: BridgeHookBod
       // One Mycroft did not ask for was started by hand, in a terminal.
       startedBy: asked?.startedBy ?? 'operator',
       parent_session_id: asked?.parent_session_id ?? null,
+      replaces_session_id: asked?.replaces_session_id ?? null,
+      account_id: asked?.account_id ?? null,
     },
     actor,
   );
+  if (registered.replaces_session_id !== null) await takeOver(registered, actor);
+  return registered;
 }
+
+/**
+ * A fresh session started in place of one that had grown too long has been
+ * heard from: the old one is ended, its process stopped if it still has one,
+ * and whatever was waiting for it is moved to the new one, which takes it
+ * with its first prompt. Until now the old one stayed as it was, so a message
+ * sent to the thread in the meantime waited for it ('starting') rather than
+ * starting a third session.
+ */
+async function takeOver(fresh: Session, actor: Actor): Promise<void> {
+  const oldId = fresh.replaces_session_id;
+  if (oldId === null) return;
+  const old = await agentSessionService.findById(oldId);
+  if (!old) return;
+  // Still marked as restarting, so its process's SessionEnd is not taken for
+  // the end of the work.
+  waking.add(old.id);
+  await claudeCode.stop(old.externalId, await quotaService.folderOf(old)).catch(() => false);
+  for (const message of await busMessageService.findWaitingFor(old.id))
+    await busMessageService.update(message.id, { toSession_id: fresh.id }, actor);
+  // Its open questions are the fresh session's now, as its handover told it:
+  // an answer goes to it, and "needs you" never points at the ended one
+  // (thread 226, 2026-12-28: four questions stayed up for good this way).
+  for (const q of await operatorQuestionService.findOpenForSessions([old.id]))
+    await operatorQuestionService.update(q.id, { session_id: fresh.id }, actor);
+  await agentSessionService.update(
+    old.id,
+    { state: 'ended', asleep: false, awaitingReply: false },
+    actor,
+  );
+  waking.delete(old.id);
+  wakingSince.delete(old.id);
+  unprompted.delete(old.title);
+  await sessionReplacementService.arrived(old.id, fresh.id, actor);
+  await agentSessionService.announce(old.id);
+  if (fresh.thread_id !== null) await threadService.announce(fresh.thread_id);
+}
+
+// Asked, when a session would be restarted, whether to start a fresh one in
+// its place instead. The threads code answers, so this file need not know
+// what a thread's handover holds. True: it did, and the old session waits for
+// the new one to be heard from.
+let replacer: ((session: Session, actor: Actor) => Promise<boolean>) | null = null;
 
 const HOW: Record<BridgeSendResult['how'], string> = {
   held: 'it was waiting and has it now',
-  working: 'it arrives when its current turn ends',
+  working: 'it reaches it at its next tool call, or when its current turn ends',
+  background:
+    'its turn is over but it is waiting on a job it started; it gets it when that job ends',
   woken: 'it was idle and was restarted to receive it',
   starting: 'it is starting, and gets it as soon as that has finished',
   queued: 'it waits for its next prompt in a terminal',
@@ -620,6 +731,32 @@ export const bridgeService = {
       if (session) showWork(session.id);
       return {};
     }
+    // A tool call has finished: mail waiting for the session goes in now, in
+    // the middle of its turn, rather than at the turn's end. The operator's
+    // ask, 2026-12-27: a line for a working session must reach it while it
+    // works, as a line typed into Claude Code mid-turn does. Not kept as an
+    // event (the call is recorded at PreToolUse), and never handed to one of
+    // its helpers, whose calls carry an agent_id: the mail is the session's.
+    if (event === 'PostToolUse') {
+      if (!session || str(body['agent_id'])) return {};
+      const mail = await take(session, actor);
+      if (!mail) return {};
+      await sessionEventService.create(
+        {
+          session_id: session.id,
+          type: 'bus.midturn',
+          payload: { after: str(body['tool_name']) ?? null },
+        },
+        actor,
+      );
+      await agentSessionService.announce(session.id);
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext: `${mail}\n${MID_TURN}`,
+        },
+      };
+    }
     // The same tool call, sent a second time and waited on, for the tools that
     // can reach outside the session's folder: whether a risk rule covers it and
     // what the rule's check said. It is recorded as a risk check when a rule
@@ -700,6 +837,14 @@ export const bridgeService = {
         actor,
       );
       held.get(session.id)?.({});
+      // A worker of the core's: the core decides what its ending means.
+      if (await forWorkItem(session)) {
+        if (workGone) void workGone(session).catch(() => undefined);
+        return {};
+      }
+      // A fresh session on its way takes its questions over when heard from.
+      if (!(await sessionReplacementService.findPendingFrom(session.id).catch(() => null)))
+        for (const told of goneHandlers) void told(session, actor).catch(() => undefined);
       return {};
     }
 
@@ -727,6 +872,22 @@ export const bridgeService = {
           actor,
         );
         return { decision: 'block', reason: mail };
+      }
+      // A worker of the core's has one turn: its end is the end of its piece.
+      // No handover is written and no watch is set to put it to sleep; the
+      // core ends it, or keeps the turn going when nothing was handed back.
+      if (await forWorkItem(session)) {
+        const more = workTurnEnded
+          ? await workTurnEnded(session, lastMessage).catch(() => null)
+          : null;
+        await agentSessionService.update(
+          session.id,
+          { ...seen, lastMessage, state: more ? 'working' : 'idle' },
+          actor,
+        );
+        if (more) return { decision: 'block', reason: more };
+        void countTokens(session.id, session.cwd, session.externalId, actor);
+        return {};
       }
       if (!session.awaitingReply) {
         await agentSessionService.update(
@@ -779,10 +940,23 @@ export const bridgeService = {
         actor,
       );
       if (session.launch !== 'background') return {};
+      // What it is trying to do, in plain English, ahead of the command
+      // (the operator, 2026-12-27).
+      const thread =
+        session.thread_id === null ? null : await threadService.findById(session.thread_id);
+      const plain = await describeAction({
+        tool,
+        action: asking,
+        thread: thread?.title ?? null,
+        ask: null,
+      }).catch(() => null);
+      // The command in a code block, so markdown does not redraw it (risk.service).
+      const note = `${plain ? `${plain}\n` : ''}${codeBlock(asking)}`;
+      await agentSessionService.update(session.id, { needsNote: note }, actor);
       await alerts.send({
         kind: 'permission',
         title: `${session.title} is blocked until you allow something`,
-        body: asking,
+        body: note,
       });
       const approval = await approvalService.open(
         { session_id: session.id, tool, input: body['tool_input'] },
@@ -936,7 +1110,11 @@ export const bridgeService = {
     ask?: string,
     // What started it, when that was not the operator filling in the start
     // form: Mycroft for a thread, or another session's ask.
-    by: { startedBy: AgentStartedBy; parent_session_id: number | null } = {
+    by: {
+      startedBy: AgentStartedBy;
+      parent_session_id: number | null;
+      replaces_session_id?: number | null;
+    } = {
       startedBy: 'operator',
       parent_session_id: null,
     },
@@ -1015,7 +1193,10 @@ export const bridgeService = {
       started = { ok: true, out: `native session ${session.id}` };
     } else {
       const permissionMode = input.permissions === 'ask' ? ASK_MODE : null;
+      // The account it runs on is chosen now and kept for its whole life.
+      const account = (await quotaService.pickAccount().catch(() => null))?.account ?? null;
       pendingStarts.set(title, {
+        account_id: account?.id ?? null,
         project_id: projectId,
         task,
         model: ran,
@@ -1030,6 +1211,7 @@ export const bridgeService = {
       // mark set after that would never be cleared.
       unprompted.set(title, { at: Date.now() });
       started = await claudeCode.start({
+        configDir: account?.configDir ?? null,
         cwd,
         title,
         prompt: input.body,
@@ -1045,10 +1227,14 @@ export const bridgeService = {
         kind: 'start_session',
         thread_id: input.thread_id ?? null,
         summary: started.ok
-          ? `Started the session ${title} in ${cwd}`
+          ? `Started the session ${title} in ${cwd}${account ? ` on ${account.name}` : ''}`
           : `Could not start the session ${title}: ${started.out.slice(0, 300)}`,
         failed: !started.ok,
-        detail: { model: option?.modelRef ?? null, permissionMode: permissionMode ?? null },
+        detail: {
+          model: option?.modelRef ?? null,
+          permissionMode: permissionMode ?? null,
+          account_id: account?.id ?? null,
+        },
       });
     }
     await sessionEventService.create(
@@ -1175,8 +1361,32 @@ export const bridgeService = {
   },
 
   /** Ask to be told when Mycroft puts a finished session to sleep. */
+  /** Be asked, when a session would be restarted, whether to replace it instead. */
+  onReplace(decide: (session: Session, actor: Actor) => Promise<boolean>): void {
+    replacer = decide;
+  },
+
   onSleep(told: (session: Session) => Promise<void>): void {
     sleepHandlers.push(told);
+  },
+
+  /**
+   * Be told when the turn of a worker of the core's ends (see forWorkItem).
+   * What is returned is given to the worker and keeps its turn going; null
+   * lets the turn end.
+   */
+  onWorkTurnEnded(told: (session: Session, said: string | null) => Promise<string | null>): void {
+    workTurnEnded = told;
+  },
+
+  /** Be told when the process of a worker of the core's ends. */
+  onWorkGone(told: (session: Session) => Promise<void>): void {
+    workGone = told;
+  },
+
+  /** Be told when a session ends by itself with no fresh session taking over from it. */
+  onGone(told: (session: Session, actor: Actor) => Promise<void>): void {
+    goneHandlers.push(told);
   },
 
   /** A session's bus tools are connected: let its start-up carry on. */
@@ -1203,7 +1413,7 @@ export const bridgeService = {
    * to settleGone, which knows a restart in hand from a process that has gone.
    */
   async settleWorking(actor: Actor): Promise<void> {
-    const agents = await claudeCode.agents();
+    const agents = await listAgents();
     for (const session of await agentSessionService.findLive()) {
       if (session.state !== 'working' || session.kind !== 'claude_code') continue;
       if (session.machine_id !== null) continue;
@@ -1249,11 +1459,20 @@ export const bridgeService = {
    * none at all, since that is also what a failed listing looks like.
    */
   async settleGone(actor: Actor, now = Date.now()): Promise<number> {
-    const agents = await claudeCode.agents();
-    if (agents.length === 0) return 0;
+    // Judged per login folder: a folder that lists nothing may have failed to
+    // list, so the sessions of that account are left alone.
+    const folders = await quotaService.accountFolders();
+    const agents = await claudeCode.agents([...folders.values()]);
+    const answered = new Set(agents.map((a) => a.configDir ?? null));
+    if (answered.size === 0) return 0;
     let gone = 0;
     for (const session of await agentSessionService.findLive()) {
       if (!ourBackground(session) || !settled(session, now)) continue;
+      // A worker of the core's is never marked asleep: the core's own check
+      // finds it gone and starts its piece again (core/stalled.job.ts).
+      if (await forWorkItem(session)) continue;
+      const folder = session.account_id === null ? null : (folders.get(session.account_id) ?? null);
+      if (!answered.has(folder)) continue;
       if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'gone') continue;
       const turnOpen = session.state === 'working';
       const end = turnOpen ? await missedEnd(session, actor) : null;
@@ -1311,11 +1530,12 @@ export const bridgeService = {
    * were put right.
    */
   async settleStopped(actor: Actor, now = Date.now()): Promise<number> {
-    const agents = await claudeCode.agents();
+    const agents = await listAgents();
     let stopped = 0;
     for (const session of await agentSessionService.findLive()) {
       if (!ourBackground(session) || !settled(session, now)) continue;
       if (session.state !== 'working' && session.state !== 'held') continue;
+      if (await forWorkItem(session)) continue;
       if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'idle') continue;
       // A parked turn's ending was heard, and its words kept, when it was parked.
       const reply =
@@ -1345,8 +1565,77 @@ export const bridgeService = {
   async restIdle(actor: Actor): Promise<void> {
     for (const session of await agentSessionService.findLive()) {
       if (session.state !== 'idle' || (session.stateSince?.getTime() ?? 0) >= BOOTED) continue;
+      if (await forWorkItem(session)) continue;
       await sleepIfDone(session.id, actor, IDLE_CLOSE_AFTER_MS).catch(() => undefined);
     }
+  },
+
+  /**
+   * Stop what a session is doing, its turn or a job it is waiting on, and
+   * start it again on what is waiting for it, said first. With nothing
+   * waiting it is only stopped, and put to sleep so the next message starts
+   * it again from its own conversation. Only a background session Mycroft
+   * started can be stopped from here.
+   */
+  async interrupt(
+    sessionId: number,
+    actor: Actor,
+    // The operator's words to start it again on. Kept, not queued, so no tool
+    // call hands them over to the turn about to be stopped.
+    text: string | null = null,
+  ): Promise<'restarted' | 'stopped' | 'not_ours' | 'gone' | 'failed'> {
+    const target = await agentSessionService.findById(sessionId);
+    if (!target || (target.state === 'ended' && !target.asleep)) return 'gone';
+    if (!ourBackground(target)) return 'not_ours';
+    if (text)
+      await busMessageService.create(
+        {
+          fromSession_id: null,
+          toSession_id: target.id,
+          kind: 'message',
+          body: text,
+          status: 'kept',
+          deliveredAt: null,
+        },
+        actor,
+      );
+    // Marked as restarting first, so its process's SessionEnd is not taken
+    // for the end of the work. The start time is left unset so deliver()
+    // below does not take this mark for a restart already under way.
+    waking.add(target.id);
+    wakingSince.delete(target.id);
+    held.get(target.id)?.({});
+    const folder = await quotaService.folderOf(target);
+    if (target.state !== 'ended') {
+      await claudeCode.stop(target.externalId, folder).catch(() => false);
+      // Until Claude Code no longer lists it at work, a restart would be
+      // refused as a turn in progress. PLACEHOLDER: ten tries a second apart,
+      // not measured; a stop has so far been seen to take about a second.
+      for (let i = 0; i < 10; i += 1) {
+        const agent = (await claudeCode.agents(folder ? [folder] : [])).find(
+          (a) => a.sessionId === target.externalId,
+        );
+        if (agent?.status !== 'busy') break;
+        await new Promise((r) => setTimeout(r, 1_000));
+      }
+    }
+    await sessionEventService.create(
+      { session_id: target.id, type: 'bus.interrupt', payload: {} },
+      actor,
+    );
+    const waiting = await busMessageService.findWaitingFor(target.id);
+    if (waiting.length === 0) {
+      await agentSessionService.update(target.id, { state: 'ended', asleep: true }, actor);
+      waking.delete(target.id);
+      await agentSessionService.announce(target.id);
+      return 'stopped';
+    }
+    const now =
+      (await agentSessionService.update(target.id, { state: 'idle', asleep: false }, actor)) ??
+      target;
+    const how = await deliver(now, actor, true, INTERRUPTED).catch(() => 'queued' as const);
+    await agentSessionService.announce(target.id);
+    return how === 'woken' || how === 'starting' ? 'restarted' : 'failed';
   },
 
   /**
@@ -1383,6 +1672,8 @@ async function deliver(
   target: Session,
   actor: Actor,
   revive = false,
+  // What the restarted session is told about why, after its mail.
+  note = AFTER_RESTART,
 ): Promise<BridgeSendResult['how']> {
   const release = held.get(target.id);
   if (release) {
@@ -1403,6 +1694,9 @@ async function deliver(
   // Just started and still to take its first prompt: the mail waits and is
   // handed over with that prompt. Restarting it now would lose the prompt.
   if (awaitsFirstPrompt(unprompted.get(target.title)?.at, Date.now())) return 'starting';
+  // A worker of the core's is never started again from its conversation:
+  // what did not reach it while it worked stays where it is.
+  if (await forWorkItem(target)) return 'queued';
 
   // Idle. Only a background session can be restarted from outside; one a person
   // started in a terminal keeps its mail until that person's next prompt.
@@ -1421,7 +1715,7 @@ async function deliver(
     return 'starting';
   waking.add(target.id);
   wakingSince.set(target.id, Date.now());
-  const agent = (await claudeCode.agents()).find((a) => a.sessionId === target.externalId);
+  const agent = (await listAgents()).find((a) => a.sessionId === target.externalId);
   // A session Mycroft started whose process Claude Code no longer lists has
   // gone away by itself (it idled out, or it ended while the server was down
   // and its ending was never heard). It is started again from its own
@@ -1433,14 +1727,23 @@ async function deliver(
   // and restarting a session in that moment throws its turn away (seen
   // 2026-12-20). So can the record read a moment ago, so it is read again.
   const now = await agentSessionService.findById(target.id);
-  if (agent?.status === 'busy' || now?.state === 'working') {
+  if (onTurn(agent, now?.state) || now?.state === 'working') {
     waking.delete(target.id);
-    return 'working';
+    const since = now ? { state: now.state, since: now.stateSince } : null;
+    return onOwnJob(agent, since, Date.now()) ? 'background' : 'working';
   }
   const ours = agent ? agent.kind === 'background' : target.launch === 'background';
   if (!ours && !revive) {
     waking.delete(target.id);
     return 'queued';
+  }
+  // Grown past the operator's limit: a fresh session takes over the thread
+  // with a handover, instead of this one being restarted with its whole
+  // conversation. The mail stays waiting, and is moved to the new session
+  // when it is heard from. `waking` stays set until then.
+  if (replacer && target.kind === 'claude_code' && target.thread_id !== null) {
+    const replaced = await replacer(target, actor).catch(() => false);
+    if (replaced) return 'starting';
   }
   // Restarted anyway: what was kept for its next turn goes with it.
   const messages = await busMessageService.findWaitingFor(target.id);
@@ -1451,11 +1754,12 @@ async function deliver(
   // Marked before the restart is asked for, for the same reason as at a start.
   unprompted.set(target.title, { at: Date.now() });
   const woke = await claudeCode.resume({
+    configDir: await quotaService.folderOf(target),
     externalId: target.externalId,
     cwd: target.cwd,
     title: target.title,
     ...(rulesFile ? { rulesFile } : {}),
-    prompt: `${await render(messages)}\n${AFTER_RESTART}`,
+    prompt: `${await render(messages)}\n${note}`,
     ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
   });
   await sessionEventService.create(

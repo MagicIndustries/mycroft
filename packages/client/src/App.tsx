@@ -54,6 +54,7 @@ import { deploymentCapabilities } from '@app/shared/deployment/deployment.capabi
 import { deployTargetCapabilities } from '@app/shared/deployTarget/deployTarget.capabilities.js';
 import { decisionCapabilities } from '@app/shared/decision/decision.capabilities.js';
 import { termCapabilities } from '@app/shared/term/term.capabilities.js';
+import { projectAreaCapabilities } from '@app/shared/projectArea/projectArea.capabilities.js';
 import { riskCheckCapabilities } from '@app/shared/riskCheck/riskCheck.capabilities.js';
 import { riskRuleCapabilities } from '@app/shared/riskRule/riskRule.capabilities.js';
 import { workLimitCapabilities } from '@app/shared/workLimit/workLimit.capabilities.js';
@@ -267,6 +268,13 @@ const NAV: NavItem[] = [
     group: 'Console',
     icon: Tags,
     cap: termCapabilities.read,
+  },
+  {
+    to: '/projectAreas',
+    label: 'Project areas',
+    group: 'Console',
+    icon: FolderTree,
+    cap: projectAreaCapabilities.read,
   },
   {
     to: '/partProposals',

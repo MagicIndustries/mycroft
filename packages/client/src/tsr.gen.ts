@@ -2,9 +2,12 @@
 import { accountContract } from '@app/shared/account/account.contract.js';
 import { agentSessionContract } from '@app/shared/agentSession/agentSession.contract.js';
 import { authContract } from '@app/shared/auth/auth.contract.js';
+import { briefAmendmentContract } from '@app/shared/briefAmendment/briefAmendment.contract.js';
 import { busMessageContract } from '@app/shared/busMessage/busMessage.contract.js';
 import { connectionContract } from '@app/shared/connection/connection.contract.js';
+import { coreTurnContract } from '@app/shared/coreTurn/coreTurn.contract.js';
 import { decisionContract } from '@app/shared/decision/decision.contract.js';
+import { deliveryContract } from '@app/shared/delivery/delivery.contract.js';
 import { deploymentContract } from '@app/shared/deployment/deployment.contract.js';
 import { deployTargetContract } from '@app/shared/deployTarget/deployTarget.contract.js';
 import { environmentContract } from '@app/shared/environment/environment.contract.js';
@@ -22,12 +25,16 @@ import { organisationContract } from '@app/shared/organisation/organisation.cont
 import { ownCallContract } from '@app/shared/ownCall/ownCall.contract.js';
 import { parkedItemContract } from '@app/shared/parkedItem/parkedItem.contract.js';
 import { partProposalContract } from '@app/shared/partProposal/partProposal.contract.js';
+import { planContract } from '@app/shared/plan/plan.contract.js';
+import { planStepContract } from '@app/shared/planStep/planStep.contract.js';
 import { projectContract } from '@app/shared/project/project.contract.js';
+import { projectAreaContract } from '@app/shared/projectArea/projectArea.contract.js';
 import { projectFolderContract } from '@app/shared/projectFolder/projectFolder.contract.js';
 import { projectRepoContract } from '@app/shared/projectRepo/projectRepo.contract.js';
 import { quotaReadingContract } from '@app/shared/quotaReading/quotaReading.contract.js';
 import { repoContract } from '@app/shared/repo/repo.contract.js';
 import { repoNeedContract } from '@app/shared/repoNeed/repoNeed.contract.js';
+import { resultPacketContract } from '@app/shared/resultPacket/resultPacket.contract.js';
 import { riskCheckContract } from '@app/shared/riskCheck/riskCheck.contract.js';
 import { riskRuleContract } from '@app/shared/riskRule/riskRule.contract.js';
 import { roleContract } from '@app/shared/role/role.contract.js';
@@ -35,14 +42,17 @@ import { routeDecisionContract } from '@app/shared/routeDecision/routeDecision.c
 import { secretContract } from '@app/shared/secret/secret.contract.js';
 import { serviceContract } from '@app/shared/service/service.contract.js';
 import { sessionEventContract } from '@app/shared/sessionEvent/sessionEvent.contract.js';
+import { sessionReplacementContract } from '@app/shared/sessionReplacement/sessionReplacement.contract.js';
 import { settingContract } from '@app/shared/setting/setting.contract.js';
 import { termContract } from '@app/shared/term/term.contract.js';
 import { threadContract } from '@app/shared/thread/thread.contract.js';
+import { threadBriefContract } from '@app/shared/threadBrief/threadBrief.contract.js';
 import { threadEntryContract } from '@app/shared/threadEntry/threadEntry.contract.js';
 import { threadNudgeContract } from '@app/shared/threadNudge/threadNudge.contract.js';
 import { threadProjectContract } from '@app/shared/threadProject/threadProject.contract.js';
 import { threadWorktreeContract } from '@app/shared/threadWorktree/threadWorktree.contract.js';
 import { userContract } from '@app/shared/user/user.contract.js';
+import { workItemContract } from '@app/shared/workItem/workItem.contract.js';
 import { workLimitContract } from '@app/shared/workLimit/workLimit.contract.js';
 import { workRequestContract } from '@app/shared/workRequest/workRequest.contract.js';
 
@@ -50,9 +60,12 @@ export const modulesContract = {
   accounts: accountContract,
   agentSessions: agentSessionContract,
   auth: authContract,
+  briefAmendments: briefAmendmentContract,
   busMessages: busMessageContract,
   connections: connectionContract,
+  coreTurns: coreTurnContract,
   decisions: decisionContract,
+  deliveries: deliveryContract,
   deployments: deploymentContract,
   deployTargets: deployTargetContract,
   environments: environmentContract,
@@ -70,12 +83,16 @@ export const modulesContract = {
   ownCalls: ownCallContract,
   parkedItems: parkedItemContract,
   partProposals: partProposalContract,
+  plans: planContract,
+  planSteps: planStepContract,
   projects: projectContract,
+  projectAreas: projectAreaContract,
   projectFolders: projectFolderContract,
   projectRepos: projectRepoContract,
   quotaReadings: quotaReadingContract,
   repos: repoContract,
   repoNeeds: repoNeedContract,
+  resultPackets: resultPacketContract,
   riskChecks: riskCheckContract,
   riskRules: riskRuleContract,
   roles: roleContract,
@@ -83,14 +100,17 @@ export const modulesContract = {
   secrets: secretContract,
   services: serviceContract,
   sessionEvents: sessionEventContract,
+  sessionReplacements: sessionReplacementContract,
   settings: settingContract,
   terms: termContract,
   threads: threadContract,
+  threadBriefs: threadBriefContract,
   threadEntries: threadEntryContract,
   threadNudges: threadNudgeContract,
   threadProjects: threadProjectContract,
   threadWorktrees: threadWorktreeContract,
   users: userContract,
+  workItems: workItemContract,
   workLimits: workLimitContract,
   workRequests: workRequestContract,
 } as const;

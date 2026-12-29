@@ -78,6 +78,35 @@ export function needsFrom(input: { reply: string | null | undefined; failed: boo
   return { needs: 'question', needsNote: clip(asked || closing) };
 }
 
+/**
+ * What a turn that ends on a question shows the operator as its card: the
+ * closing paragraph, with the list just above it when it reads off that list
+ * ("Which do you want: A, B or C?"). Null when the turn asks nothing.
+ */
+export function askedInReply(reply: string | null | undefined): string | null {
+  const paragraphs = prose(reply ?? '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  const closing = paragraphs.at(-1) ?? '';
+  if (!closing.includes('?')) return null;
+  const before = paragraphs.at(-2) ?? '';
+  const listed = /^\s*([-*]|\d+[.)]|[A-Za-z][.)]|\*\*[A-Za-z0-9]+[.):]\*\*)\s/m.test(before);
+  const text = listed && paragraphs.length > 1 ? `${before}\n\n${closing}` : closing;
+  return text.length > 3_000 ? `${text.slice(0, 2_999)}…` : text;
+}
+
+/** Two askings of one question, whatever the spacing, case or emphasis. */
+export function sameQuestion(a: string, b: string): boolean {
+  const norm = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[*_`#>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  return norm(a) === norm(b);
+}
+
 async function git(cwd: string, args: string[]): Promise<string | null> {
   try {
     const { stdout } = await run('git', ['-C', cwd, ...args], { timeout: 5_000 });

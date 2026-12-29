@@ -25,8 +25,13 @@ import { FILE_KIND } from './paths.js';
 
 // Most pressing first: this is also the order the console lists them in.
 // `waiting`: it has work to start and is held until there is room for another session.
+// `stuck`: something went wrong that is Mycroft's to put right (a message that
+// has not gone in, a line not handed over, a turn cut short), not a question
+// for the operator. "Needs you" is only for a question or a permission (the
+// operator, 2026-12-28).
 export const THREAD_STATE = [
   'needs_you',
+  'stuck',
   'running',
   'waiting',
   'idle',
@@ -35,6 +40,14 @@ export const THREAD_STATE = [
   'done',
 ] as const;
 export type ThreadState = (typeof THREAD_STATE)[number];
+
+// How a thread Mycroft's core speaks for stands, worked out from its work
+// items alone (domain threads/state.ts, coreState). `working`: a piece of its
+// work is under way. `needs_you`: something waits on the operator. `problem`:
+// a piece of work came to a problem. `held`: the operator stopped it and it
+// waits for their "go". `quiet`: none of those.
+export const CORE_THREAD_STATE = ['working', 'needs_you', 'problem', 'held', 'quiet'] as const;
+export type CoreThreadState = (typeof CORE_THREAD_STATE)[number];
 
 /** A session working for a thread, and what it is on. */
 export const ThreadWorkerSchema = z.object({
@@ -93,6 +106,10 @@ export type ThreadNudgeView = z.infer<typeof ThreadNudgeViewSchema>;
 
 export const ThreadCardSchema = ThreadSchema.extend({
   state: z.enum(THREAD_STATE),
+  /** For a thread Mycroft's core speaks for: how it stands, from its work items. Absent for any other thread. */
+  coreState: z.enum(CORE_THREAD_STATE).optional(),
+  /** For a thread Mycroft's core speaks for: how many of its pieces of work are under way now. Absent for any other thread. */
+  underWay: z.number().int().optional(),
   project: z.string().nullable(),
   workers: z.array(ThreadWorkerSchema),
   /** Tokens used by the model calls Mycroft made for this thread itself: naming it, choosing its model, checking its actions. */
@@ -107,6 +124,21 @@ export const ThreadCardSchema = ThreadSchema.extend({
   needs: z.array(NeedItemSchema),
   /** Lines queued with /later and not yet sent on. */
   queued: z.number().int(),
+  /** Messages still waiting to reach its sessions, and since when; null when none. */
+  // `why` is what the operator was told when the oldest was sent (where it is
+  // waiting); `lost` is true once it has waited longer than any turn
+  // plausibly takes (state.ts, STUCK_MAIL_AFTER_MS).
+  mail: z
+    .object({
+      count: z.number().int(),
+      since: z.coerce.date(),
+      why: z.string().nullable().optional(),
+      lost: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
+  /** The title of the thread it split out of; null for a thread at the top. */
+  parentTitle: z.string().nullable().optional(),
   /** A prompt that could not be handed to a session yet, in words; null when none. */
   blocked: z.string().nullable(),
   /** The latest of its own activity and its sessions'. */
@@ -135,6 +167,20 @@ export const ThreadCardSchema = ThreadSchema.extend({
   conflicts: z.array(ConflictViewSchema),
   /** Its work stopped and the operator has not looked at it since. */
   unseen: z.boolean(),
+  // Its session's turn is over, but a job it started (a deploy being watched,
+  // a test run) is still going: what the job is, and what the session said.
+  waitingOn: z.object({ job: z.string(), said: z.string().nullable() }).nullable().optional(),
+  // A deployment for this thread that is not over: what goes where, and how it stands.
+  deploying: z
+    .object({
+      id: z.number().int(),
+      project: z.string(),
+      environment: z.string(),
+      state: z.string(),
+      url: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type ThreadCard = z.infer<typeof ThreadCardSchema>;
 
@@ -197,6 +243,27 @@ export const ThreadsOverviewSchema = z.object({
   quotas: z.array(AccountQuotaSchema),
   /** Each node and how busy it was when last read. */
   nodes: z.array(NodeLoadViewSchema),
+  /**
+   * Operations on environments (deploys) not over, and those that ended
+   * lately: always in view, whichever thread is open (the operator,
+   * 2026-12-27: "emagineer-core deploying to hubtest, with a status").
+   */
+  operations: z
+    .array(
+      z.object({
+        id: z.number().int(),
+        project: z.string(),
+        environment: z.string(),
+        target: z.string(),
+        ref: z.string(),
+        state: z.string(),
+        startedAt: z.coerce.date().nullable(),
+        finishedAt: z.coerce.date().nullable(),
+        thread_id: z.number().int().nullable(),
+        url: z.string().nullable(),
+      }),
+    )
+    .default([]),
 });
 export type ThreadsOverview = z.infer<typeof ThreadsOverviewSchema>;
 

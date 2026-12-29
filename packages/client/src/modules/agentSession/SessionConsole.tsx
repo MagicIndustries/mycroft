@@ -8,7 +8,7 @@ import {
   type SessionSend,
   type SessionTimeline,
 } from '@app/shared/agentSession/agentSession.schemas.js';
-import type { BridgeDelivery } from '@app/shared/bridge/bridge.constants.js';
+import { DELIVERY_SAID as DELIVERY } from '@app/shared/bridge/bridge.constants.js';
 import { agentSessionCapabilities as caps } from '@app/shared/agentSession/agentSession.capabilities.js';
 import { Button } from '../../components/ui/button.js';
 import { cn } from '../../lib/utils.js';
@@ -51,17 +51,6 @@ const PARK_HELP = {
 };
 
 type Item = SessionTimeline['items'][number];
-
-// What the person is told after sending, by how the message will arrive.
-const DELIVERY: Record<BridgeDelivery, string> = {
-  held: 'Delivered: the session was waiting and has it now.',
-  working: 'Sent: it arrives when the session finishes its current turn.',
-  woken: 'Sent: the session was idle and has been restarted with it.',
-  starting: 'Sent: the session is starting; it arrives as soon as that has finished.',
-  queued:
-    'Queued: this session was started in a terminal, so it arrives with its next prompt there.',
-  kept: 'Kept: the session gets it with its next turn.',
-};
 
 const WHO: Record<Item['kind'], (item: Item) => string> = {
   prompt: () => 'Prompt',

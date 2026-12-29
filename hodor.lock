@@ -249,6 +249,56 @@
       "api": "control",
       "client": "client",
       "audit": "full"
+    },
+    "SessionReplacement": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "Plan": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "PlanStep": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "ProjectArea": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "ResultPacket": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "Delivery": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "ThreadBrief": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "BriefAmendment": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "WorkItem": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
+    },
+    "CoreTurn": {
+      "api": "control",
+      "client": "client",
+      "audit": "full"
     }
   },
   "apis": {

@@ -89,6 +89,16 @@ export const agentSession = pgTable('agent_session', {
   // The account its model calls are made on, once known. No foreign key is
   // declared the other way round: readings point at sessions.
   account_id: integer('account_id').references(() => account.id, { onDelete: 'restrict' }),
+  // How much conversation its newest model call read, in tokens: what it
+  // would carry into its next call. Read with the token counts. Past the
+  // operator's limit, the session is replaced rather than restarted.
+  contextTokens: integer('context_tokens').notNull().default(0),
+  // The session this one took over from with a handover, when it was started
+  // to replace one that had grown too long. Same thread, fresh conversation.
+  replaces_session_id: integer('replaces_session_id').references(
+    (): AnyPgColumn => agentSession.id,
+    { onDelete: 'restrict' },
+  ),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

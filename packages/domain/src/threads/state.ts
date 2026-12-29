@@ -1,4 +1,4 @@
-import type { ThreadState } from '@app/shared/thread/threadConsole.js';
+import type { CoreThreadState, ThreadState } from '@app/shared/thread/threadConsole.js';
 
 // The parts of a thread that are worked out, not stored: its state, a first
 // title, the name its sessions go by, and which thread a typed name means.
@@ -18,8 +18,10 @@ export interface StateFacts {
   needs: number;
   /** A prompt is being handed to a session right now. */
   starting: boolean;
-  /** A prompt cannot be handed over until the operator says something. */
+  /** A question or something Mycroft wants looked at waits on the operator. */
   blocked: boolean;
+  /** Something went wrong that is Mycroft's to put right, not the operator's to answer. */
+  trouble?: boolean;
   /** A prompt is held only until there is room for another session; nothing is wanted of the operator. */
   waiting?: boolean;
   /** It has been given at least one prompt. */
@@ -32,12 +34,63 @@ export interface StateFacts {
  */
 export function threadState(facts: StateFacts, now: Date): ThreadState {
   if (facts.closedAt) return 'done';
-  if (facts.blocked || facts.needs > 0 || facts.workers.some((w) => w.needs !== 'nothing'))
+  if (
+    facts.blocked ||
+    facts.needs > 0 ||
+    facts.workers.some((w) => w.needs === 'question' || w.needs === 'permission')
+  )
     return 'needs_you';
+  if (facts.trouble || facts.workers.some((w) => w.needs === 'failure')) return 'stuck';
   if (facts.starting || facts.workers.some((w) => w.state === 'working')) return 'running';
   if (facts.waiting) return 'waiting';
   if (!facts.prompted && facts.workers.length === 0) return 'unstarted';
   if (!facts.standing && now.getTime() - facts.activeAt.getTime() > STALE_AFTER_MS) return 'stale';
+  return 'idle';
+}
+
+/**
+ * How a thread Mycroft's core speaks for stands, from its work items and its
+ * deliveries; its sessions are never read. Most pressing first, as for any
+ * thread: something waiting on the operator, then a problem, then work under
+ * way, then work the operator held; otherwise it is quiet.
+ */
+export function coreState(facts: {
+  closedAt: Date | null;
+  items: { state: string }[];
+  /** Questions waiting on the operator in the thread. */
+  questions: number;
+  /**
+   * Finished work of the thread is on its way to delivered (pushed, checks
+   * running, being reviewed, being fixed): Mycroft holds it, so the thread is
+   * at work, never quiet.
+   */
+  delivering?: boolean;
+}): CoreThreadState {
+  const any = (state: string) => facts.items.some((i) => i.state === state);
+  if (facts.closedAt) return 'quiet';
+  if (facts.questions > 0 || any('needs_operator')) return 'needs_you';
+  if (any('problem')) return 'problem';
+  if (any('working') || facts.delivering) return 'working';
+  if (any('held')) return 'held';
+  return 'quiet';
+}
+
+/**
+ * The same, in the words every thread's state is given in, for a console that
+ * knows only those. There is no word there for held: it reads as idle, and
+ * `coreState` on the card says which it is. Work that is only waiting to
+ * start reads as waiting.
+ */
+export function coreThreadState(
+  core: CoreThreadState,
+  items: { state: string }[],
+  closedAt: Date | null = null,
+): ThreadState {
+  if (closedAt) return 'done';
+  if (core === 'needs_you') return 'needs_you';
+  if (core === 'problem') return 'stuck';
+  if (core === 'working') return 'running';
+  if (core === 'quiet' && items.some((i) => i.state === 'waiting')) return 'waiting';
   return 'idle';
 }
 
@@ -55,7 +108,12 @@ export function finishedUnseen(thread: {
   seenAt: Date | null;
 }): boolean {
   if (thread.owner !== 'operator' || thread.kind !== 'work') return false;
-  if (thread.state !== 'idle' && thread.state !== 'needs_you' && thread.state !== 'done')
+  if (
+    thread.state !== 'idle' &&
+    thread.state !== 'needs_you' &&
+    thread.state !== 'stuck' &&
+    thread.state !== 'done'
+  )
     return false;
   if (thread.stoppedAt === null) return false;
   return thread.seenAt === null || thread.stoppedAt.getTime() > thread.seenAt.getTime();
@@ -137,4 +195,53 @@ export function matchByName<T extends { id: number }>(
   const partial = rows.filter((r) => flat(r).includes(want));
   if (partial.length === 1 && partial[0]) return { one: partial[0] };
   return partial.length === 0 ? { none: true } : { many: partial };
+}
+
+// PLACEHOLDER, not measured: how long a message may wait to reach a session
+// before the operator is told. A turn of the sessions seen so far has run from
+// seconds to some minutes; half an hour waiting is longer than one plausibly
+// takes. Replace it from how long delivered messages really waited.
+export const STUCK_MAIL_AFTER_MS = 30 * 60_000;
+
+const clockOf = (at: Date) =>
+  at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Why the operator is told about mail that has not reached a thread's session,
+ * or null when nothing has waited long enough. Seen 2026-12-27: two messages
+ * to thread 194 waited three hours for a turn that had already ended, and
+ * nothing in the console said so.
+ */
+export function stuckMail(
+  mail: { since: Date } | null,
+  session: { state: string; since: Date | null } | null,
+  now: Date,
+): string | null {
+  if (!mail || now.getTime() - mail.since.getTime() < STUCK_MAIL_AFTER_MS) return null;
+  const where = session
+    ? `: the session has been ${session.state}${session.since ? ` since ${clockOf(session.since)}` : ''}`
+    : '';
+  return `Your message from ${clockOf(mail.since)} hasn't reached its session${where}. Mycroft keeps trying to hand it over every two minutes.`;
+}
+
+/**
+ * Where a line typed in a closed thread goes. A closed thread takes no more
+ * prompts; one that split out of another hands it to that one, which is where
+ * its work went back to (the operator, 2026-12-27). One at the top, or whose
+ * parent is closed too, has nowhere to send it.
+ */
+export function closedPrompt(
+  closed: { title: string },
+  parent: { id: number; title: string; closedAt: Date | null } | null,
+  text: string,
+): { to: number; text: string; said: string } | { refused: string } {
+  if (!parent || parent.closedAt)
+    return {
+      refused: `"${closed.title}" is closed, so it takes no more prompts. /reopen opens it again.`,
+    };
+  return {
+    to: parent.id,
+    text: `About "${closed.title}": ${text}`,
+    said: `"${closed.title}" is closed, so this went to "${parent.title}", the thread it came from.`,
+  };
 }

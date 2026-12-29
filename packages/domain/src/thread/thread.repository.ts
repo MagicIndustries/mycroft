@@ -49,6 +49,13 @@ export const threadRepository = {
         ),
       ),
   /** The threads pinned to the top of the list, in the operator's order. */
+  /** The open threads Mycroft's core speaks for, oldest first. */
+  findOpenCore: (): Promise<ThreadRow[]> =>
+    db
+      .select()
+      .from(thread)
+      .where(and(eq(thread.core, true), eq(thread.kind, 'work'), isNull(thread.closedAt)))
+      .orderBy(asc(thread.id)),
   findPinned: (): Promise<ThreadRow[]> =>
     db
       .select()

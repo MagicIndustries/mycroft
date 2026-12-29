@@ -1,4 +1,4 @@
-import { totalTokens } from '@app/shared/agentSession/tokenUse.js';
+import { newTokens } from '@app/shared/agentSession/tokenUse.js';
 import { type Actor, createSystemActor } from '@hodor/core';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
@@ -7,16 +7,27 @@ import { readUsage } from '../agentSession/transcriptUsage.js';
 import { threadService } from '../thread/thread.service.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import { loadService } from '../node/load.service.js';
+import { modelOptionService } from '../modelOption/modelOption.service.js';
+import { quotaService } from '../quota/quota.service.js';
 import { nodeService } from '../node/node.service.js';
 import { recommendNodeLimits } from '../node/recommend.js';
 import { settingService } from '../setting/setting.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
-import { type InForce, inForce, splitHeld, STARTING_LIMITS, startHeld } from './limits.js';
+import {
+  type InForce,
+  inForce,
+  liveInTree,
+  splitHeld,
+  STARTING_LIMITS,
+  startHeld,
+} from './limits.js';
 
 // The facts the limits are checked against, read from the records.
 
 /** The thread the operator started that this one came from, and every thread split out of it. */
-async function treeOf(thread: ThreadRow): Promise<{ ids: number[]; depth: number }> {
+async function treeOf(
+  thread: ThreadRow,
+): Promise<{ ids: number[]; threads: ThreadRow[]; depth: number }> {
   let root = thread;
   // How many threads from this one upward were split out by a session.
   let depth = 0;
@@ -32,14 +43,23 @@ async function treeOf(thread: ThreadRow): Promise<{ ids: number[]; depth: number
     root = parent;
   }
   const ids = [root.id];
+  const threads = [root];
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i];
     if (id === undefined) break;
     for (const child of await threadService.findChildren(id))
-      if (!ids.includes(child.id)) ids.push(child.id);
+      if (!ids.includes(child.id)) {
+        ids.push(child.id);
+        threads.push(child);
+      }
   }
-  return { ids, depth };
+  return { ids, threads, depth };
 }
+
+// One split decision at a time per thread tree: the check and the start it
+// allows run together, so two splits asked for at once cannot both pass on
+// the same count.
+const treeTurns = new Map<number, Promise<unknown>>();
 
 let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
@@ -104,7 +124,14 @@ export const limitsService = {
   async forStart(thread: ThreadRow) {
     const limits = await this.inForce();
     const asksNode = limits.node_load_percent || limits.node_memory_free_gb;
-    if (!limits.sessions_working && !limits.tokens_per_thread && !asksNode) return null;
+    // A session on a Claude account waits when every account is past its
+    // spill point. A thread with no model of its own runs on Claude Code.
+    const option = thread.model ? await modelOptionService.findByName(thread.model) : null;
+    const quota =
+      !option || option.runtime === 'claude_code'
+        ? ((await quotaService.pickAccount().catch(() => null))?.spill ?? null)
+        : null;
+    if (!limits.sessions_working && !limits.tokens_per_thread && !asksNode && !quota) return null;
     let working = await workingNow();
     // Before anything is held for want of room, the count is checked against
     // what Claude Code itself says: a session it reports as blocked or idle is
@@ -123,7 +150,7 @@ export const limitsService = {
           s.kind === 'claude_code' && s.state !== 'ended'
             ? await readUsage(s.cwd, s.externalId).catch(() => null)
             : null;
-        treeTokens += totalTokens(
+        treeTokens += newTokens(
           now ?? {
             input: s.tokensInput,
             cacheWrite: s.tokensCacheWrite,
@@ -143,18 +170,46 @@ export const limitsService = {
           memoryAvailableMb: read.memoryAvailableMb,
         }
       : undefined;
-    return startHeld(limits, { working, treeTokens, ...(node ? { node } : {}) });
+    return startHeld(limits, { working, treeTokens, quota, ...(node ? { node } : {}) });
   },
 
-  /** Why a session's split out of this thread goes to the operator and does not start by itself; null when it may. */
+  /**
+   * Why a session's split out of this thread goes to the operator and does not
+   * start by itself; null when it may. A thread in the tree that has not had
+   * its first session yet counts as one at work (see `liveInTree`). Call it
+   * inside `oneSplitAtATime`, together with the start it allows.
+   */
   async forSplit(thread: ThreadRow): Promise<string | null> {
     const limits = await this.inForce();
     const tree = await treeOf(thread);
     const live = limits.sessions_per_thread
-      ? (await agentSessionService.findForThreads(tree.ids)).filter((s) => s.state !== 'ended')
-          .length
+      ? liveInTree(tree.threads, await agentSessionService.findForThreads(tree.ids))
       : 0;
     return splitHeld(limits, { depth: tree.depth, live });
+  },
+
+  /** Sessions at work or about to be under the tree this thread is in (see `liveInTree`). */
+  async liveIn(thread: ThreadRow): Promise<number> {
+    const tree = await treeOf(thread);
+    return liveInTree(tree.threads, await agentSessionService.findForThreads(tree.ids));
+  },
+
+  /**
+   * Run a split check and the start it allows with no other split in the same
+   * thread tree in between. Do not nest: a call inside `run` for the same tree
+   * waits for ever.
+   */
+  async oneSplitAtATime<T>(thread: ThreadRow, run: () => Promise<T>): Promise<T> {
+    const root = (await treeOf(thread)).ids[0] ?? thread.id;
+    const before = treeTurns.get(root) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(run);
+    const tail = mine.catch(() => undefined);
+    treeTurns.set(root, tail);
+    try {
+      return await mine;
+    } finally {
+      if (treeTurns.get(root) === tail) treeTurns.delete(root);
+    }
   },
 
   /**

@@ -362,6 +362,25 @@ function useOutputs(thread: ThreadCard) {
  * Beside the Output tab's name: a mark when there is a published page to look
  * at, so a page is never only a link somewhere in the history.
  */
+/** "see its 2 outputs", opening the Output tab; nothing when it has made none. */
+export function OutputLink({ thread }: { thread: ThreadCard }) {
+  const outputs = useOutputs(thread);
+  const count =
+    outputs.data?.status === 200
+      ? outputs.data.body.pages.length + outputs.data.body.items.length
+      : 0;
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new Event('mycroft:show-output'))}
+      className="shrink-0 text-primary underline hover:text-foreground"
+    >
+      see its {count === 1 ? 'output' : `${count} outputs`}
+    </button>
+  );
+}
+
 export function OutputMark({ thread }: { thread: ThreadCard }) {
   const outputs = useOutputs(thread);
   const pages = outputs.data?.status === 200 ? outputs.data.body.pages.length : 0;

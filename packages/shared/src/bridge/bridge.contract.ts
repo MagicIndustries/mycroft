@@ -1,6 +1,11 @@
 import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
 import { BridgeQuestionAskSchema } from '../operatorQuestion/question.js';
+import {
+  PacketReadResultSchema,
+  PacketReadSchema,
+  PacketReportSchema,
+} from '../resultPacket/resultPacket.schemas.js';
 import { errorBody } from '@hodor/core/contract';
 import {
   BridgeHelloSchema,
@@ -24,6 +29,8 @@ import {
   BridgeWorkProjectsSchema,
   BridgePartReadSchema,
   BridgeSplitProposeSchema,
+  BridgePlanProposeSchema,
+  BridgePlanAmendSchema,
   BridgePartsListSchema,
   BridgeAccessRunSchema,
   BridgeReportResultSchema,
@@ -55,6 +62,23 @@ export const bridgeContract = c.router({
     path: '/bridge/reports',
     body: BridgeReportSchema,
     responses: { 201: BridgeReportResultSchema, 401: errorBody },
+  },
+  // A result packet from a session (report_result), and packets read back
+  // from the store (read_packets).
+  packet: {
+    method: 'POST',
+    path: '/bridge/packets',
+    body: PacketReportSchema,
+    responses: {
+      201: z.object({ id: z.number().int(), packet: z.number().int().nullable() }),
+      401: errorBody,
+    },
+  },
+  packetsRead: {
+    method: 'POST',
+    path: '/bridge/packets/read',
+    body: PacketReadSchema,
+    responses: { 200: PacketReadResultSchema, 401: errorBody, 404: errorBody },
   },
   note: {
     method: 'POST',
@@ -114,6 +138,18 @@ export const bridgeContract = c.router({
     method: 'POST',
     path: '/bridge/threads/split',
     body: BridgeSplitProposeSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  planPropose: {
+    method: 'POST',
+    path: '/bridge/plans',
+    body: BridgePlanProposeSchema,
+    responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
+  },
+  planAmend: {
+    method: 'POST',
+    path: '/bridge/plans/amend',
+    body: BridgePlanAmendSchema,
     responses: { 200: BridgeAccessAnswerSchema, 401: errorBody, 404: errorBody },
   },
   partsList: {

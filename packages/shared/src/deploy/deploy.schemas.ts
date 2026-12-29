@@ -11,6 +11,19 @@ export const ScriptSettingsSchema = z.object({
   secrets: z.record(z.string(), z.string()).default({}),
 });
 
+/**
+ * githubBranch: the repo deploys itself from a branch. GitHub Actions runs a
+ * workflow when that branch is pushed (emagineer-core: `test` and `prod`).
+ */
+export const GithubBranchSettingsSchema = z.object({
+  /** The branch whose push starts the deploy. */
+  branch: z.string().min(1, 'Say which branch deploys'),
+  /** The workflow file that does the deploy, e.g. deploy-test.yml. */
+  workflow: z.string().min(1, 'Say which workflow deploys'),
+  /** Checked once the run has passed, when given. */
+  healthUrl: z.string().url().optional(),
+});
+
 export const ReleaseScriptSettingsSchema = z.object({
   /** The box: its address and the user that deploys. */
   host: z.string().min(1, 'Say which host'),

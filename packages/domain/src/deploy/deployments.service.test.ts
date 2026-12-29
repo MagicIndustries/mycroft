@@ -137,10 +137,11 @@ describe('a session asking for a deployment', () => {
     expect(rows).toHaveLength(0);
   });
 
-  it('is refused while another deployment to the same target is not over', async () => {
+  it('joins one already waiting for the same target and ref, since it deploys the same thing', async () => {
     await ask('core-prod');
     const second = await ask('core-prod');
-    expect(second?.ok).toBe(false);
+    expect(second?.ok).toBe(true);
+    expect(second?.text).toContain('joined it');
     expect(rows).toHaveLength(1);
   });
 

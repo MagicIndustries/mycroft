@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { mycroftHome } from '../home.js';
@@ -113,8 +113,10 @@ export async function baseOf(repo: string): Promise<string> {
   return 'HEAD';
 }
 
+// A trial instance names its branches so nobody takes one for real work
+// (MYCROFT_BRANCH_PREFIX; unset everywhere else, where a branch is mycroft/…).
 export const branchName = (threadId: number, slug: string) =>
-  `mycroft/t${threadId}${slug ? `-${slug}` : ''}`;
+  `${process.env['MYCROFT_BRANCH_PREFIX'] || 'mycroft/'}t${threadId}${slug ? `-${slug}` : ''}`;
 
 /**
  * Make ready the place a thread works, and say where it is. The session
@@ -128,14 +130,19 @@ export async function prepareWorkspace(
   folder: string | null,
   /** The thread this one split out of and is waited on by, when there is one. */
   waitedOnBy: number | null = null,
+  /** Whether to say how work is laid out in parts: never to one already given a single piece. */
+  inParts: boolean = waitedOnBy === null,
 ): Promise<Workspace | { error: string }> {
   const cwd = join(workspaceRoot(), `t${threadId}`);
   await mkdir(cwd, { recursive: true });
   const home = `You are working in ${cwd}, a folder Mycroft made for this thread of work.`;
+  const parts = inParts ? [IN_PARTS] : [];
   if (folder === null)
     return {
       cwd,
-      brief: [home, 'No repo has been brought into it.', MORE_REPOS, HOW_IT_SHOWS].join('\n'),
+      brief: [home, 'No repo has been brought into it.', MORE_REPOS, ...parts, HOW_IT_SHOWS].join(
+        '\n',
+      ),
     };
 
   const top = await git(folder, 'rev-parse', '--show-toplevel');
@@ -146,6 +153,7 @@ export async function prepareWorkspace(
         home,
         `The project's files are in ${folder}, which is not a git repo.`,
         MORE_REPOS,
+        ...parts,
         HOW_IT_SHOWS,
       ].join('\n'),
     };
@@ -154,7 +162,7 @@ export async function prepareWorkspace(
   if ('error' in added) return added;
   return {
     cwd,
-    brief: [home, ...added.told, MORE_REPOS, HOW_IT_SHOWS].join('\n'),
+    brief: [home, ...added.told, MORE_REPOS, ...parts, HOW_IT_SHOWS].join('\n'),
     made: added.made,
   };
 }
@@ -177,6 +185,14 @@ export function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
 // diagram or a formula is worth writing.
 const HOW_IT_SHOWS =
   'What you say to the operator is shown as rendered markdown. Headings, lists, tables, code blocks, maths ($…$ and $$…$$) and mermaid diagrams (a fenced block marked mermaid) all display. Use a table for a comparison, and a diagram for a flow or a structure, when it says the thing better than a paragraph would, and not otherwise.';
+
+// Thread 188, 2026-12-26: asked to do every embricks ticket and open one pull
+// request, its session did them one after another. Nothing had told it about
+// plans (only an ask across repos was), and Claude Code shows Mycroft's tools
+// by name until one is looked up. Told to every thread the operator starts;
+// a step or split-out thread was given one piece already.
+const IN_PARTS =
+  "When the work is several pieces that can be done apart (several tickets, issues or separate changes), do not do them one after another here: lay them out with Mycroft's propose_plan tool (look up its description first), one step per piece, so each runs in a thread of its own at the same time. A piece that needs another's result names it in depends_on. When one combined result is asked for, such as a single pull request, set combined to true in propose_plan and say so in its reason: when every step is done you are woken once, and then you put the parts together (each step's work is on its own branch of the same clone), commit them on your branch and report_result: Mycroft pushes it, opens the one pull request and has it checked. Steps whose work you take in are not given pull requests of their own.";
 
 const MORE_REPOS =
   "If the work needs another repo or folder from this machine, call list_repos and then bring_repo: Mycroft puts a worktree of it in this folder. Do not clone repos yourself and do not work in the operator's own checkouts.";
@@ -202,7 +218,7 @@ export async function addRepo(
   const tree = join(cwd, name);
   const branch = branchName(threadId, slug);
   let from: string | null = null;
-  const made = !existsSync(tree);
+  let made = !existsSync(tree);
   if (made) {
     const theirs = waitedOnBy === null ? null : join(workspaceRoot(), `t${waitedOnBy}`, name);
     const parentBranch =
@@ -213,6 +229,14 @@ export async function addRepo(
     // ("could not lock config file", seen 2026-12-19 when six threads on one
     // repo were started together and one was left without a worktree).
     const failed = await inTurn(folder, async () => {
+      // Another start for the same thread may have made it while this one
+      // waited its turn: two pieces of one thread's work started together
+      // share the one worktree (seen 2026-12-29: the second failed with "a
+      // branch named ... already exists").
+      if (existsSync(tree)) {
+        made = false;
+        return null;
+      }
       const own = await ownClone(folder);
       if ('error' in own) return own;
       const base = from ?? (await baseOf(own.path));
@@ -239,9 +263,19 @@ export async function addRepo(
             `That branch starts from ${from}, the branch of the thread this work split out of, as it was committed. Work not yet committed there is not here.`,
           ]
         : []),
-      'Commit your work on that branch. Do not push, merge or open a pull request unless you are asked to.',
+      'Commit your work on that branch, then report it with report_result. Do not push, merge or open a pull request yourself: when you report a result, Mycroft pushes the branch, opens the pull request, waits for CI and has the work reviewed by another model, and sends you anything that needs fixing. The work is delivered only when all of that has passed.',
     ],
   };
+}
+
+/** A thread's folder, whether or not it has been made yet. */
+export const threadFolder = (threadId: number) => join(workspaceRoot(), `t${threadId}`);
+
+/** The repo worktrees in a thread's folder, by their paths; none when the folder is not there. */
+export async function repoTrees(threadId: number): Promise<string[]> {
+  const folder = threadFolder(threadId);
+  const names = await readdir(folder).catch(() => [] as string[]);
+  return names.map((name) => join(folder, name)).filter((tree) => existsSync(join(tree, '.git')));
 }
 
 /** Whether a folder is the top of a git repo. */
@@ -251,5 +285,10 @@ export const isRepo = async (folder: string) =>
 /** Claude Code's refusal to start in a folder it has not been told to trust. */
 export const isUntrusted = (out: string) => /Workspace not trusted/i.test(out);
 
-export const trustAdvice = () =>
-  `Claude Code on this machine has not been told to trust Mycroft's workspace folder. Run \`claude\` once in ${workspaceRoot()} and accept the trust prompt; that covers every thread from then on. Then say /go.`;
+/** What to do about a start refused for trust; trust is kept per login folder, so each account's is named. */
+export const trustAdvice = (loginFolders: string[] = []) =>
+  `Claude Code on this machine has not been told to trust Mycroft's workspace folder. Run \`claude\` once in ${workspaceRoot()} and accept the trust prompt; that covers every thread from then on.${
+    loginFolders.length > 0
+      ? ` Trust is kept per account, so do the same for each account's login folder: ${loginFolders.map((f) => `\`CLAUDE_CONFIG_DIR=${f} claude\``).join(', ')}.`
+      : ''
+  } Then say /go.`;

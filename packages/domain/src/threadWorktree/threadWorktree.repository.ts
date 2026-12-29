@@ -17,6 +17,14 @@ export const threadWorktreeRepository = {
       .where(isNull(threadWorktree.landedAt))
       .orderBy(asc(threadWorktree.id));
   },
+  /** Every worktree whose branch has landed, oldest first. */
+  findLanded(): Promise<ThreadWorktreeRow[]> {
+    return db
+      .select()
+      .from(threadWorktree)
+      .where(isNotNull(threadWorktree.landedAt))
+      .orderBy(asc(threadWorktree.id));
+  },
   /** Every worktree of one repo whose branch has landed, oldest first. */
   findLandedInFolder(folderId: number): Promise<ThreadWorktreeRow[]> {
     return db

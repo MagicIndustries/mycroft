@@ -2,14 +2,18 @@
 import type { JobDefinition } from '@hodor/core';
 import { tokenUseJob } from './agentSession/tokenUse.job.js';
 import { waitingMailJob } from './bridge/waitingMail.job.js';
+import { coreStalledJob } from './core/stalled.job.js';
 import { nodeLoadJob } from './node/load.job.js';
 import { repoChangesJob } from './repoChanges/repoChanges.job.js';
+import { deliveryWatchJob } from './threads/delivery.job.js';
 import { mergeRelayJob } from './threads/mergeRelay.job.js';
 
 export const jobs = [
   tokenUseJob,
   waitingMailJob,
+  coreStalledJob,
   nodeLoadJob,
   repoChangesJob,
+  deliveryWatchJob,
   mergeRelayJob,
 ] as const satisfies ReadonlyArray<JobDefinition<never>>;

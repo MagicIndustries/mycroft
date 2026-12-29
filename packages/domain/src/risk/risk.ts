@@ -56,11 +56,61 @@ const test = (pattern: string, text: string): boolean => {
   }
 };
 
+// Flags after which a quoted string is a command another program runs.
+const RUNS_NEXT = /(?:^|\s)(?:-c|-e|--command|--eval|eval)\s*$/;
+
+/**
+ * A shell command as the risk rules read it: what it runs, not the text it
+ * passes along. A quoted string holding spaces or shell punctuation is
+ * someone's words or a search pattern (`grep 'deploy|ssh'`), so it is blanked;
+ * a one-word quoted string (`-X "POST"`) is kept without its quotes. Kept
+ * whole, because they are run: a string after `-c`, `-e` or `eval`, a double-
+ * quoted string with `$(` or a backtick in it, and every heredoc body.
+ * The operator's report, 2026-12-26: a fetch-and-fast-forward command was
+ * checked as a remote shell because it grepped docs for the word ssh.
+ */
+export function commandView(command: string): string {
+  let out = '';
+  let i = 0;
+  while (i < command.length) {
+    const heredoc = command.slice(i).match(/^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
+    if (heredoc?.[2]) {
+      const end = command.indexOf(`\n${heredoc[2]}`, i);
+      const stop = end === -1 ? command.length : end + heredoc[2].length + 1;
+      out += command.slice(i, stop);
+      i = stop;
+      continue;
+    }
+    const ch = command[i] ?? '';
+    if (ch === '\\') {
+      out += command.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch !== "'" && ch !== '"') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < command.length && command[j] !== ch) j += ch === '"' && command[j] === '\\' ? 2 : 1;
+    const inner = command.slice(i + 1, j);
+    const run = RUNS_NEXT.test(out) || (ch === '"' && /\$\(|`/.test(inner));
+    out += run ? ` ${inner} ` : /[\s|;&()<>]/.test(inner) ? ' _ ' : inner;
+    i = j + 1;
+  }
+  return out;
+}
+
 /** Whether one rule covers an action, whatever its status. */
 export function covers(rule: RuleFacts, action: Action): boolean {
   if (rule.project_id !== null && rule.project_id !== action.project_id) return false;
   if (rule.tool !== null && rule.tool.trim() !== '' && !test(rule.tool, action.tool)) return false;
-  return test(rule.pattern, action.text);
+  // An exemption was written against the whole command and only ever lets
+  // something through; every other rule reads what the command runs.
+  const text =
+    action.tool === 'Bash' && rule.check !== 'none' ? commandView(action.text) : action.text;
+  return test(rule.pattern, text);
 }
 
 /** The rule that decides an action: the first active one, in rank order, that covers it. */
@@ -108,6 +158,12 @@ export interface StartingRule {
   check: RiskCheckKind;
   rank: number;
   status: 'active' | 'proposed';
+  /**
+   * Added after databases had already been given the starting rules: made
+   * once where no rule of its name is on record (retired ones count, so
+   * retiring it sticks; deleting it does not, since nothing of it is left).
+   */
+  addedLater?: boolean;
   reason: string;
 }
 
@@ -255,6 +311,40 @@ export const STARTING_RULES: StartingRule[] = [
     rank: 140,
     status: 'active',
     reason:
-      "Ordinary GitHub work on the operator's own repos (pushing branches, pull requests, issues, comments, merges) is not held. These are: forcing or deleting the default branch, deleting or reshaping a repo, and changing its secrets, variables, protection rules, collaborators, hooks or workflows.",
+      "Ordinary GitHub work on the operator's own repos (pushing work branches, pull requests, issues, comments) is not held. These are: forcing or deleting the default branch, deleting or reshaping a repo, and changing its secrets, variables, protection rules, collaborators, hooks or workflows. Merges and pushes to main or a deploy branch are held by the rule below.",
+  },
+  {
+    // The operator, 2026-12-27: sessions merged embricks #52 and pushed core to
+    // test and then prod after a "go ahead" to a long plan, and no rule stood
+    // in the way. Until the checks have earned more trust, getting work into
+    // main or onto a server is his to allow, each time.
+    name: 'Merging, or pushing to main or a deploy branch',
+    category: 'production_change',
+    tool: '^Bash$',
+    pattern: `\\bgh\\s+pr\\s+merge\\b|\\bgh\\s+api\\b${REST}/pulls/\\d+/merge\\b|\\bgit\\s${REST}\\bpush\\b${REST}(\\s|:|refs/heads/)(main|master|test|testing|staging|prod|production|release)(\\s|$)`,
+    check: 'operator',
+    rank: 145,
+    status: 'active',
+    reason:
+      "Merging a pull request, or pushing to main, master or a branch a deploy runs from (test, staging, prod), changes what the operator's users or teammates get. Mycroft's own pushes of a thread's work branch are not held; a session's merge or deploy is, every time, whatever plan it was given a go-ahead for.",
+    addedLater: true,
   },
 ];
+
+const REUSED = /^As analyzed before \(check (\d+)\): /;
+
+/**
+ * The note for an action allowed because exactly it was analyzed before. That
+ * earlier check may itself have been a reuse, so its own "As analyzed before"
+ * is taken off and the first analysis is cited: chains such as "check 45: check
+ * 19: check 7: ..." were piling up (seen 2026-12-27 on thread 194).
+ */
+export function reusedNote(before: { id: number; note: string | null }): string {
+  let note = before.note ?? '';
+  let first = before.id;
+  for (let m = REUSED.exec(note); m; m = REUSED.exec(note)) {
+    first = Number(m[1]);
+    note = note.slice(m[0].length);
+  }
+  return `As analyzed before (check ${first}): ${note}`;
+}

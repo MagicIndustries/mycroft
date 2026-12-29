@@ -46,6 +46,15 @@ export function names(text: string, word: string): boolean {
   return new RegExp(`(^|[^A-Za-z0-9_-])${escaped}($|[^A-Za-z0-9_-])`, 'i').test(text);
 }
 
+/** Whether the text starts with the word (after an optional "the", "for" or "on"). */
+export function leadsWith(text: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  return new RegExp(
+    `^\\s*(?:(?:for|on|in)\\s+)?(?:the\\s+)?${escaped}($|[^A-Za-z0-9_-])`,
+    'i',
+  ).test(text);
+}
+
 export function linksFor(
   text: string,
   repos: readonly KnownRepo[],
@@ -67,8 +76,22 @@ export function linksFor(
   // A standing or one-off project the text names. A repo's own project is
   // reached through the repo, so that one alias list serves both.
   const wider = projects.filter((p) => p.kind !== 'repo');
-  for (const project of wider)
-    if (words(project.name, project.aliases, termsOf(project.id)).some((w) => names(text, w)))
+  const wordsOf = (p: KnownProject) => words(p.name, p.aliases, termsOf(p.id));
+  for (const project of wider.filter((p) => p.kind === 'area'))
+    if (wordsOf(project).some((w) => names(text, w))) add(project.id, 'prompt');
+  // An initiative's name in passing is not what the work is about: notes on
+  // RN screens that mention "the Brickieverse card" and "the path widget" were
+  // filed under both (the operator, 2026-12-26). One counts only when the text
+  // leads with it ("The Path: ..."), or when it is the one initiative named
+  // and no repo is. Otherwise it waits for the files the work changes to say so.
+  const initiatives = wider.filter(
+    (p) => p.kind === 'initiative' && wordsOf(p).some((w) => names(text, w)),
+  );
+  for (const project of initiatives)
+    if (
+      wordsOf(project).some((w) => leadsWith(text, w)) ||
+      (initiatives.length === 1 && named.length === 0)
+    )
       add(project.id, 'prompt');
   // The area that holds every repo named, when exactly one does. An initiative
   // is never guessed this way: it is named, or inherited from a parent thread.

@@ -10,5 +10,7 @@ export const THREAD_PROJECT_HOW = [
   'commits',
   'operator',
   'model',
+  // The files its branch changes fall in the project's areas (projectArea).
+  'files',
 ] as const;
 export type ThreadProjectHow = (typeof THREAD_PROJECT_HOW)[number];

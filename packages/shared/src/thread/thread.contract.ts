@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ThreadPlanAnswerSchema, ThreadPlanQuerySchema } from './threadPlan.js';
 import { QuestionAnswerSchema, QuestionAnsweredSchema } from '../operatorQuestion/question.js';
 import { initContract } from '@ts-rest/core';
 import { errorBody } from '@hodor/core/contract';
@@ -32,6 +33,8 @@ import {
 // Owned forever. The base is the record admin; the console routes are what the
 // operator works through: every thread and its state, what was said in one,
 // and the one prompt line everything is typed at.
+
+import { ThreadCoreQuerySchema, ThreadCoreViewSchema } from './threadCore.js';
 
 const c = initContract();
 
@@ -89,6 +92,13 @@ export const threadContract = c.router({
     responses: { 200: ThreadSeenResultSchema },
   },
   // Notes and queued lines nothing has been done with, oldest first.
+  // The thread's newest plan of steps (threads/plans.service.ts), or none.
+  plan: {
+    method: 'GET',
+    path: '/console/plan',
+    query: ThreadPlanQuerySchema,
+    responses: { 200: ThreadPlanAnswerSchema },
+  },
   kept: {
     method: 'GET',
     path: '/console/kept',
@@ -107,6 +117,14 @@ export const threadContract = c.router({
     path: '/console/notices',
     body: NoticeSettleSchema,
     responses: { 200: ThreadSaidSchema },
+  },
+  // The record of a thread Mycroft's core speaks for: its brief, what changed
+  // it, and its work items (domain core/core.service.ts). Empty for any other.
+  core: {
+    method: 'GET',
+    path: '/console/core',
+    query: ThreadCoreQuerySchema,
+    responses: { 200: ThreadCoreViewSchema },
   },
   // What a thread and the threads under it produced, as files.
   outputs: {

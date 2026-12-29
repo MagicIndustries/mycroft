@@ -1,7 +1,8 @@
-// Makes the demo instance ready: room for many sessions at once, and the
-// initiatives the made-up work is filed under. Safe to run again.
+// Makes the demo instance ready: room for many sessions at once. The projects
+// the work is filed under are the ones the demo database was copied with
+// (Brickieverse, Emagineer platform, mycroft, mdhatter, emagineerRN,
+// emagineer-core). Safe to run again.
 import { call } from './api.mjs';
-import { INITIATIVES } from './scenario.mjs';
 
 const list = async (path) => {
   const out = [];
@@ -27,19 +28,4 @@ for (const limit of await list('/workLimits')) {
     await call('PATCH', `/workLimits/${limit.id}`, patch);
 }
 
-const projects = await list('/projects');
-for (const want of INITIATIVES) {
-  if (projects.some((p) => p.name === want.name)) continue;
-  const parent = projects.find((p) => p.name === want.partOf);
-  const made = await call('POST', '/projects', {
-    name: want.name,
-    kind: 'initiative',
-    parent_id: parent?.id ?? null,
-    description: `Demo initiative (made-up work), part of ${want.partOf}.`,
-    organisation_id: null,
-    aliases: null,
-  });
-  projects.push(made);
-  console.log(`made initiative ${made.name} (${made.id}) under ${parent?.name ?? 'nothing'}`);
-}
 console.log('setup done');

@@ -48,6 +48,7 @@ const HOW: Record<string, string> = {
   commits: 'work was committed there',
   operator: 'you said so',
   model: 'a guess by a model',
+  files: "the files its work changes are in the project's areas",
 };
 /** How a link was made, in words. */
 export const howWords = (how: string): string => HOW[how] ?? how;

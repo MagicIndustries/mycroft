@@ -3,6 +3,7 @@ import {
   actionOf,
   covers,
   patternError,
+  reusedNote,
   ruleFor,
   STARTING_RULES,
   type Action,
@@ -83,6 +84,33 @@ describe('the starting rules', () => {
     expect(decided(bash('git status'))).toBeNull();
   });
 
+  it('read what a command runs, not words it passes along', () => {
+    // The command the operator asked about on 2026-12-26.
+    expect(
+      decided(
+        bash(
+          "cd t188 && (cd embricks && git fetch -q origin) & grep -rniE 'deploy|ssh' docs README.md | head",
+        ),
+      ),
+    ).toBeNull();
+    expect(decided(bash('git commit -m "set up ssh and rsync for the deploy"'))).toBeNull();
+    expect(decided(bash('rg "aws s3 cp" src'))).toBeNull();
+  });
+
+  it('still catch commands that quoting or nesting runs', () => {
+    const remote = 'analyzer: Remote shell or copy to a server';
+    expect(decided(bash('ssh prod uptime'))).toBe(remote);
+    expect(decided(bash('sh -c "ssh prod uptime"'))).toBe(remote);
+    expect(decided(bash("bash -c 'rsync -a dist/ prod:/srv'"))).toBe(remote);
+    expect(decided(bash('eval "scp a prod:/tmp"'))).toBe(remote);
+    expect(decided(bash('echo "$(ssh prod cat /etc/hostname)"'))).toBe(remote);
+    expect(decided(bash("bash <<'EOF'\nssh prod uptime\nEOF"))).toBe(remote);
+    expect(decided(bash('cat <<EOF | sh\nrsync -a dist/ prod:/srv\nEOF'))).toBe(remote);
+    expect(decided(bash('curl -X "POST" https://api.example.com/x'))).toBe(
+      'analyzer: HTTP requests that send data',
+    );
+  });
+
   it("send outside services' tools to the analyzer, and never Mycroft's own", () => {
     expect(
       decided({ tool: 'mcp__claude_ai_Figma__use_figma', text: 'x {}', project_id: null }),
@@ -100,9 +128,22 @@ describe('the starting rules', () => {
     expect(decided(bash('git push -u origin feat/x'))).toBeNull();
     expect(decided(bash('git push --force-with-lease origin feat/x'))).toBeNull();
     expect(decided(bash('gh pr create --fill'))).toBeNull();
-    expect(decided(bash('gh pr merge 12 --squash'))).toBeNull();
     expect(decided(bash('gh issue comment 4 -b done'))).toBeNull();
-    expect(decided(bash('git push origin main'))).toBeNull();
+    expect(decided(bash('git push -u origin HEAD:refs/heads/mycroft/t360-test-notes'))).toBeNull();
+    expect(decided(bash('git push origin feat/test'))).toBeNull();
+    expect(decided(bash('git push origin test-fix'))).toBeNull();
+  });
+
+  it('hold every merge, and every push to main or a deploy branch', () => {
+    const held = /^operator: Merging/;
+    expect(decided(bash('gh pr merge 12 --squash'))).toMatch(held);
+    expect(decided(bash('gh pr merge 52 --merge --match-head-commit 60bd'))).toMatch(held);
+    expect(decided(bash('gh api repos/o/r/pulls/7/merge -X PUT'))).toMatch(held);
+    expect(decided(bash('git push origin main'))).toMatch(held);
+    expect(decided(bash('git push origin aed8ff17:test 2>&1 | tail -2'))).toMatch(held);
+    expect(decided(bash('git fetch -q; git push origin aed8ff17:prod 2>&1'))).toMatch(held);
+    expect(decided(bash('git push origin fd5623ca:refs/heads/test 2>&1'))).toMatch(held);
+    expect(decided(bash('git push origin HEAD:production'))).toMatch(held);
   });
 
   it('hold the critical GitHub changes', () => {
@@ -177,5 +218,20 @@ describe('an action as rules see it', () => {
   });
   it('is nothing for a shell call with no command', () => {
     expect(actionOf('Bash', {}, null)).toBeNull();
+  });
+});
+
+describe('reusedNote', () => {
+  it('cites the first analysis, not a chain of reuses', () => {
+    expect(reusedNote({ id: 7, note: 'Reads docs only.' })).toBe(
+      'As analyzed before (check 7): Reads docs only.',
+    );
+    expect(
+      reusedNote({
+        id: 45,
+        note: 'As analyzed before (check 19): As analyzed before (check 7): Reads docs only.',
+      }),
+    ).toBe('As analyzed before (check 7): Reads docs only.');
+    expect(reusedNote({ id: 3, note: null })).toBe('As analyzed before (check 3): ');
   });
 });

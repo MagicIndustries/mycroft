@@ -40,6 +40,28 @@ describe('git links', () => {
     ]);
   });
 
+  it('links a branch named as one, and a thread branch anywhere, only when the repo is known', () => {
+    const text =
+      'Made the folder ready on the branch mycroft/t313-trial-of-parallel, and merged branch `feat/plan-records`. The branch was pushed.';
+    expect(linkText(text)).toEqual([{ text }]);
+    expect(linkText(text, WEB)).toEqual([
+      { text: 'Made the folder ready on the branch ' },
+      {
+        text: 'mycroft/t313-trial-of-parallel',
+        href: `${WEB}/tree/mycroft/t313-trial-of-parallel`,
+        kind: 'branch',
+      },
+      { text: ', and merged branch `' },
+      { text: 'feat/plan-records', href: `${WEB}/tree/feat/plan-records`, kind: 'branch' },
+      { text: '`. The branch was pushed.' },
+    ]);
+    expect(linkText('Its work is on mycroft/t42-fix-icon.', WEB)).toEqual([
+      { text: 'Its work is on ' },
+      { text: 'mycroft/t42-fix-icon', href: `${WEB}/tree/mycroft/t42-fix-icon`, kind: 'branch' },
+      { text: '.' },
+    ]);
+  });
+
   it('leaves ordinary words that happen to be hexadecimal alone', () => {
     expect(linkText('the facade and a decade of deadbeef', WEB)).toEqual([
       { text: 'the facade and a decade of deadbeef' },

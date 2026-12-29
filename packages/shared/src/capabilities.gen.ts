@@ -4,9 +4,12 @@ import { accessRequestCapabilities } from './accessRequest/accessRequest.capabil
 import { accountCapabilities } from './account/account.capabilities.js';
 import { agentSessionCapabilities } from './agentSession/agentSession.capabilities.js';
 import { approvalCapabilities } from './approval/approval.capabilities.js';
+import { briefAmendmentCapabilities } from './briefAmendment/briefAmendment.capabilities.js';
 import { busMessageCapabilities } from './busMessage/busMessage.capabilities.js';
 import { connectionCapabilities } from './connection/connection.capabilities.js';
+import { coreTurnCapabilities } from './coreTurn/coreTurn.capabilities.js';
 import { decisionCapabilities } from './decision/decision.capabilities.js';
+import { deliveryCapabilities } from './delivery/delivery.capabilities.js';
 import { deployTargetCapabilities } from './deployTarget/deployTarget.capabilities.js';
 import { deploymentCapabilities } from './deployment/deployment.capabilities.js';
 import { environmentCapabilities } from './environment/environment.capabilities.js';
@@ -26,13 +29,17 @@ import { organisationCapabilities } from './organisation/organisation.capabiliti
 import { ownCallCapabilities } from './ownCall/ownCall.capabilities.js';
 import { parkedItemCapabilities } from './parkedItem/parkedItem.capabilities.js';
 import { partProposalCapabilities } from './partProposal/partProposal.capabilities.js';
+import { planCapabilities } from './plan/plan.capabilities.js';
+import { planStepCapabilities } from './planStep/planStep.capabilities.js';
 import { projectCapabilities } from './project/project.capabilities.js';
+import { projectAreaCapabilities } from './projectArea/projectArea.capabilities.js';
 import { projectFolderCapabilities } from './projectFolder/projectFolder.capabilities.js';
 import { projectRepoCapabilities } from './projectRepo/projectRepo.capabilities.js';
 import { quotaReadingCapabilities } from './quotaReading/quotaReading.capabilities.js';
 import { repoCapabilities } from './repo/repo.capabilities.js';
 import { repoNeedCapabilities } from './repoNeed/repoNeed.capabilities.js';
 import { repoRefCapabilities } from './repoRef/repoRef.capabilities.js';
+import { resultPacketCapabilities } from './resultPacket/resultPacket.capabilities.js';
 import { riskCheckCapabilities } from './riskCheck/riskCheck.capabilities.js';
 import { riskRuleCapabilities } from './riskRule/riskRule.capabilities.js';
 import { roleCapabilities } from './role/role.capabilities.js';
@@ -44,14 +51,17 @@ import { serviceCapabilities } from './service/service.capabilities.js';
 import { sessionEventCapabilities } from './sessionEvent/sessionEvent.capabilities.js';
 import { sessionInstructionCapabilities } from './sessionInstruction/sessionInstruction.capabilities.js';
 import { sessionReadCapabilities } from './sessionRead/sessionRead.capabilities.js';
+import { sessionReplacementCapabilities } from './sessionReplacement/sessionReplacement.capabilities.js';
 import { settingCapabilities } from './setting/setting.capabilities.js';
 import { termCapabilities } from './term/term.capabilities.js';
 import { threadCapabilities } from './thread/thread.capabilities.js';
+import { threadBriefCapabilities } from './threadBrief/threadBrief.capabilities.js';
 import { threadEntryCapabilities } from './threadEntry/threadEntry.capabilities.js';
 import { threadNudgeCapabilities } from './threadNudge/threadNudge.capabilities.js';
 import { threadProjectCapabilities } from './threadProject/threadProject.capabilities.js';
 import { threadWorktreeCapabilities } from './threadWorktree/threadWorktree.capabilities.js';
 import { userCapabilities } from './user/user.capabilities.js';
+import { workItemCapabilities } from './workItem/workItem.capabilities.js';
 import { workLimitCapabilities } from './workLimit/workLimit.capabilities.js';
 import { workRequestCapabilities } from './workRequest/workRequest.capabilities.js';
 
@@ -60,9 +70,12 @@ export const capabilityGroups = [
   accountCapabilities.$group,
   agentSessionCapabilities.$group,
   approvalCapabilities.$group,
+  briefAmendmentCapabilities.$group,
   busMessageCapabilities.$group,
   connectionCapabilities.$group,
+  coreTurnCapabilities.$group,
   decisionCapabilities.$group,
+  deliveryCapabilities.$group,
   deployTargetCapabilities.$group,
   deploymentCapabilities.$group,
   environmentCapabilities.$group,
@@ -82,13 +95,17 @@ export const capabilityGroups = [
   ownCallCapabilities.$group,
   parkedItemCapabilities.$group,
   partProposalCapabilities.$group,
+  planCapabilities.$group,
+  planStepCapabilities.$group,
   projectCapabilities.$group,
+  projectAreaCapabilities.$group,
   projectFolderCapabilities.$group,
   projectRepoCapabilities.$group,
   quotaReadingCapabilities.$group,
   repoCapabilities.$group,
   repoNeedCapabilities.$group,
   repoRefCapabilities.$group,
+  resultPacketCapabilities.$group,
   riskCheckCapabilities.$group,
   riskRuleCapabilities.$group,
   roleCapabilities.$group,
@@ -100,14 +117,17 @@ export const capabilityGroups = [
   sessionEventCapabilities.$group,
   sessionInstructionCapabilities.$group,
   sessionReadCapabilities.$group,
+  sessionReplacementCapabilities.$group,
   settingCapabilities.$group,
   termCapabilities.$group,
   threadCapabilities.$group,
+  threadBriefCapabilities.$group,
   threadEntryCapabilities.$group,
   threadNudgeCapabilities.$group,
   threadProjectCapabilities.$group,
   threadWorktreeCapabilities.$group,
   userCapabilities.$group,
+  workItemCapabilities.$group,
   workLimitCapabilities.$group,
   workRequestCapabilities.$group,
 ] as const satisfies readonly CapabilityGroup[];
