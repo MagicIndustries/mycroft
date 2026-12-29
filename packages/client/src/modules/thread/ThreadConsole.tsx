@@ -24,6 +24,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { howWords, THREAD_GROUPING } from '@app/shared/thread/headline.js';
 import { pagesIn } from '@app/shared/thread/paths.js';
 import { originWords, startedByWords } from '@app/shared/agentSession/purpose.js';
+import { BriefPanel } from './BriefPanel.js';
+import { CORE_TABS, PLAIN_TABS, type PanelTab, tabFor, tabLabel } from './coreRecord.js';
 import { PlanPanel } from './PlanPanel.js';
 import { PurposeMark } from './PurposeMark.js';
 import { QuestionCard } from './QuestionCard.js';
@@ -44,6 +46,7 @@ import {
 } from './Results.js';
 import { PathOpenerProvider } from '../../ui/pathOpener.js';
 import { ThreadMap } from './ThreadMap.js';
+import { WorkList } from './WorkList.js';
 import { noteTyped, readTyped } from './typed.js';
 import { quotaLine } from '@app/shared/quotaReading/accountQuota.js';
 import { THREAD_DEPTH } from '@app/shared/thread/threadConsole.js';
@@ -1959,7 +1962,6 @@ function StatusPanel({
 /** Asks the side panel to show its Output tab. */
 const SHOW_OUTPUT = 'mycroft:show-output';
 
-type PanelTab = 'thread' | 'output';
 const PANEL_TAB_KEY = 'mycroft.console.panelTab';
 function readPanelTab(): PanelTab {
   try {
@@ -1989,15 +1991,27 @@ function Context({
     enabled: thread !== null,
   });
   // Which of the panel's two tabs is showing; kept in this browser.
-  const [tab, setTab] = useState<PanelTab>(readPanelTab);
-  const showTab = useCallback((next: PanelTab) => {
-    setTab(next);
-    try {
-      localStorage.setItem(PANEL_TAB_KEY, next);
-    } catch {
-      // It still holds for this visit.
-    }
-  }, []);
+  const [plainTab, setTab] = useState<PanelTab>(readPanelTab);
+  // A thread Mycroft's core speaks for has two more tabs, and keeps its own
+  // choice of tab for as long as the console is open.
+  const coreId = thread?.core ? thread.id : null;
+  const [coreTabs, setCoreTabs] = useState<Readonly<Record<number, PanelTab>>>({});
+  const tab = tabFor(thread, coreTabs, plainTab);
+  const showTab = useCallback(
+    (next: PanelTab) => {
+      if (coreId !== null) {
+        setCoreTabs((was) => ({ ...was, [coreId]: next }));
+        return;
+      }
+      setTab(next);
+      try {
+        localStorage.setItem(PANEL_TAB_KEY, next);
+      } catch {
+        // It still holds for this visit.
+      }
+    },
+    [coreId],
+  );
   // The condition line under a thread's title can ask for the Output tab.
   useEffect(() => {
     const show = () => showTab('output');
@@ -2057,7 +2071,7 @@ function Context({
       {thread ? (
         // Two tabs: what the thread is and what is at work for it, and what it has made.
         <div role="tablist" aria-label="Beside the thread" className="mb-3 flex gap-1 border-b">
-          {(['thread', 'output'] as const).map((name) => (
+          {(coreId !== null ? CORE_TABS : PLAIN_TABS).map((name) => (
             <button
               key={name}
               type="button"
@@ -2065,18 +2079,22 @@ function Context({
               aria-selected={tab === name}
               onClick={() => showTab(name)}
               className={cn(
-                '-mb-px border-b-2 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide',
+                '-mb-px border-b-2 py-1 text-[11px] font-semibold uppercase tracking-wide',
+                // Four tabs have to fit the width two did.
+                coreId !== null ? 'whitespace-nowrap px-1.5' : 'px-2.5',
                 tab === name
                   ? 'border-primary text-primary'
                   : 'border-transparent text-muted-foreground hover:text-foreground',
               )}
             >
-              {name === 'thread' ? 'Thread' : 'Output'}
+              {tabLabel(name, coreId !== null)}
               {name === 'output' ? <OutputMark thread={thread} /> : null}
             </button>
           ))}
         </div>
       ) : null}
+      {thread && tab === 'work' ? <WorkList threadId={thread.id} queryKey={KEY} /> : null}
+      {thread && tab === 'brief' ? <BriefPanel threadId={thread.id} queryKey={KEY} /> : null}
       {thread && tab === 'output' ? (
         <div className="mb-4 space-y-3">
           {produced.length > 0 ? (
