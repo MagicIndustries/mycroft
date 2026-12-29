@@ -12,6 +12,7 @@ export const PlanStepSchemaBase = z.object({
   purpose: z.string().max(32).nullable(),
   model: z.string().max(64).nullable(),
   dependsOn: z.unknown(),
+  repos: z.unknown().nullable(),
   state: z.enum(PLAN_STEP_STATE),
   thread_id: z.number().int().nullable(),
   result: z.string().nullable(),

@@ -16,6 +16,10 @@ export const planStep = pgTable('plan_step', {
   purpose: varchar('purpose', { length: 32 }),
   model: varchar('model', { length: 64 }),
   dependsOn: jsonb('depends_on').$type<string[]>().notNull(),
+  // The repos of the thread the step's work touches, by name, when Mycroft's
+  // core runs the plan (core/plan.service.ts): none is a step that only reads
+  // and writes plain files. Null for a step run as a thread of its own.
+  repos: jsonb('repos').$type<string[]>(),
   state: varchar('state', { length: 255 }).$type<PlanStepState>().notNull(),
   thread_id: integer('thread_id').references(() => thread.id, { onDelete: 'restrict' }),
   result: text('result'),

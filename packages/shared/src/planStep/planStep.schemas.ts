@@ -12,18 +12,22 @@ import {
 
 // The keys of the steps this one waits for.
 const dependsOn = z.array(z.string().max(64));
+// The repos the step's work touches, by name, when Mycroft's core runs the
+// plan; null for a step run as a thread of its own.
+const repos = z.array(z.string().max(255)).nullable();
 
-export const PlanStepSchema = PlanStepSchemaBase.extend({ dependsOn });
+export const PlanStepSchema = PlanStepSchemaBase.extend({ dependsOn, repos });
 export type PlanStep = z.infer<typeof PlanStepSchema>;
 
 export const PlanStepPublicSchema = PlanStepPublicSchemaBase;
 export type PlanStepPublic = z.infer<typeof PlanStepPublicSchema>;
 
-export const PlanStepCreateSchema = PlanStepCreateSchemaBase.extend({ dependsOn });
+export const PlanStepCreateSchema = PlanStepCreateSchemaBase.extend({ dependsOn, repos });
 export type PlanStepCreate = z.infer<typeof PlanStepCreateSchema>;
 
 export const PlanStepUpdateSchema = PlanStepUpdateSchemaBase.extend({
   dependsOn: dependsOn.optional(),
+  repos: repos.optional(),
 });
 export type PlanStepUpdate = z.infer<typeof PlanStepUpdateSchema>;
 

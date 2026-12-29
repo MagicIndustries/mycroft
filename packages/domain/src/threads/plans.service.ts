@@ -87,6 +87,7 @@ async function addSteps(
         purpose: s.purpose ?? null,
         model: s.model ?? null,
         dependsOn: s.depends_on ?? [],
+        repos: null,
         state: 'waiting',
         thread_id: null,
         result: null,
@@ -129,6 +130,9 @@ async function advanceOnce(planId: number, actor: Actor): Promise<string | null>
   if (plan?.status !== 'running') return null;
   const parent = await threadService.findById(plan.thread_id);
   if (!parent || parent.closedAt) return null;
+  // A thread Mycroft's core speaks for: its plan's steps are pieces of the
+  // thread's own work, run by the core (core/plan.service.ts), never threads.
+  if (parent.core) return null;
   // The operator stopped it, or a thread above it: nothing more starts.
   if (await stoppedSince(parent)) return null;
   const rows = await planStepService.findForPlan(plan.id);
@@ -421,6 +425,7 @@ export const plansService = {
           purpose: s.purpose,
           model,
           dependsOn: s.dependsOn,
+          repos: null,
           state: s.state,
           thread_id: null,
           result: s.why,

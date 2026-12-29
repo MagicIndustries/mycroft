@@ -14,6 +14,7 @@ export const WorkItemSchemaBase = z.object({
   packet_id: z.number().int().nullable(),
   replaces_id: z.number().int().nullable(),
   workThread_id: z.number().int().nullable(),
+  planStep_id: z.number().int().nullable(),
   restarts: z.number().int().default(0),
   setAside: z.unknown().nullable(),
   note: z.string().nullable(),

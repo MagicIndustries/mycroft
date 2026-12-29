@@ -2,6 +2,7 @@ import { pgTable, bigint, integer, jsonb, text, timestamp, varchar } from 'drizz
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { auditColumns } from '@hodor/core/schema/postgres';
 import { agentSession } from '../agentSession/agentSession.table.js';
+import { planStep } from '../planStep/planStep.table.js';
 import { resultPacket } from '../resultPacket/resultPacket.table.js';
 import { thread } from '../thread/thread.table.js';
 import { user } from '../user/user.table.js';
@@ -25,6 +26,10 @@ export const workItem = pgTable('work_item', {
   // kept by thread, so each piece of work has one of its own (kind `item`),
   // under the thread it belongs to. Null until its first worker is started.
   workThread_id: integer('work_thread_id').references(() => thread.id, { onDelete: 'restrict' }),
+  // The step of the thread's plan this piece does, when the core runs a plan
+  // for the thread (core/plan.service.ts): the step stands as its newest piece
+  // does. Null for a piece started outside a plan.
+  planStep_id: integer('plan_step_id').references(() => planStep.id, { onDelete: 'restrict' }),
   // How many times a worker that ended with nothing to show was started again
   // from the order (core/stalled.ts).
   restarts: integer('restarts').notNull().default(0),
