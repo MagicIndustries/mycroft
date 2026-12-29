@@ -825,7 +825,7 @@ async function recordFor(
   w: WorktreeRow,
   actor: Actor,
 ): Promise<DeliveryRow | null> {
-  const found = await deliveryService.findForBranch(thread.id, w.branch);
+  const found = await deliveryService.findForBranch(thread.id, w.branch, w.tree);
   if (found) return found as DeliveryRow;
   const base = (await baseOf(w.tree)).replace(/^origin\//, '');
   if (base === 'HEAD') return null;
@@ -867,7 +867,9 @@ async function moveBranch(
   const slug = await slugOf(w.tree);
   if (!slug) return 'none';
   let d =
-    ((await deliveryService.findForBranch(thread.id, w.branch)) as DeliveryRow | undefined) ?? null;
+    ((await deliveryService.findForBranch(thread.id, w.branch, w.tree)) as
+      | DeliveryRow
+      | undefined) ?? null;
   if (d?.stage === 'delivered') {
     // Delivered, then worked on again: the new commits go through the gate afresh.
     const head = await git(w.tree, 'rev-parse', 'HEAD');
@@ -978,7 +980,7 @@ async function hasGatedWork(thread: ThreadRow): Promise<boolean> {
     const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
     const status = await git(w.tree, 'status', '--porcelain');
     if (ahead > 0 || (status ?? '') !== '') {
-      const d = await deliveryService.findForBranch(thread.id, w.branch);
+      const d = await deliveryService.findForBranch(thread.id, w.branch, w.tree);
       const head = await git(w.tree, 'rev-parse', 'HEAD');
       if (d?.stage === 'delivered' && head === d.reviewSha && !status) continue;
       return true;
@@ -1065,12 +1067,18 @@ async function reportFor(parentId: number): Promise<void> {
  * Thread 205, 2026-12-28: 212, 224 and 225 were merged by hand and seen to
  * land, but their deliveries stayed stuck and their plan steps "working".
  */
-async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<boolean> {
+async function landed(
+  thread: ThreadRow,
+  row: { branch: string; tree: string },
+  actor: Actor,
+): Promise<boolean> {
+  const branch = row.branch;
   const now = await threadService.findById(thread.id);
   if (!now || now.closedAt) return false;
   let moved = false;
+  // By repo as well: a thread has one branch name in every repo it works in.
   for (const d of (await deliveryService.findForThread(thread.id)) as DeliveryRow[])
-    if (d.branch === branch && d.stage !== 'delivered') {
+    if (d.branch === branch && d.tree === row.tree && d.stage !== 'delivered') {
       await deliveryService.update(
         d.id,
         { stage: 'delivered', deliveredAt: new Date(), reason: `merged into ${d.base}` },
@@ -1089,7 +1097,7 @@ async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<
   return true;
 }
 
-onLanded((thread, row, actor) => landed(thread, row.branch, actor).then(() => undefined));
+onLanded((thread, row, actor) => landed(thread, row, actor).then(() => undefined));
 
 export const deliveryGateService = {
   /** A thread's branch was merged: finish its delivery, and the thread when nothing else waits. */
@@ -1126,7 +1134,7 @@ export const deliveryGateService = {
         continue;
       done.add(w.thread_id);
       const actor = await systemActor();
-      await landed(thread, w.branch, actor).catch(() => false);
+      await landed(thread, w, actor).catch(() => false);
     }
     return { looked: threads.size };
   },

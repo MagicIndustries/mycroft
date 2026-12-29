@@ -10,6 +10,7 @@ export const deliveryService = {
   ...base,
   // -- custom domain methods below --
   findForThread: (threadId: number) => repo.findForThread(threadId),
-  findForBranch: (threadId: number, branch: string) => repo.findForBranch(threadId, branch),
+  findForBranch: (threadId: number, branch: string, tree: string) =>
+    repo.findForBranch(threadId, branch, tree),
   findAtStages: (stages: readonly DeliveryStage[]) => repo.findAtStages(stages),
 };
