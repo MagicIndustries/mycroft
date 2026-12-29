@@ -22,7 +22,7 @@ brought in and nothing outside `~/.mycroft-demo` and
 
 ```sh
 scripts/demo/instance.sh rebuild   # fresh demo database (server 4597, console 5194)
-node scripts/demo/setup.mjs        # limits for a dozen sessions; the demo initiatives
+node scripts/demo/setup.mjs        # limits for a dozen sessions; trial C1
 node scripts/demo/record.mjs       # about ten minutes; prints the mp4's path
 scripts/demo/instance.sh down      # when done
 ```
