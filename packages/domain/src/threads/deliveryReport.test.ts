@@ -13,6 +13,9 @@ import {
 
 const delivered: ReportDelivery = {
   repo: 'emagineerRN',
+  branch: 'mycroft/t9-form',
+  tree: '/work/t9/emagineerRN',
+  pushedAt: null,
   stage: 'delivered',
   headSha: 'h1',
   prNumber: 12,
@@ -110,7 +113,9 @@ describe('the delivery report', () => {
     );
     expect(text).toContain('Not checked yet: on a device');
     expect(text).toContain('2. **Library button** (thread 1)');
-    expect(text).toContain('pull request #12 into main (https://github.com/o/r/pull/12)');
+    expect(text).toContain(
+      'pull request #12 (https://github.com/o/r/pull/12) into main is open, not merged',
+    );
     expect(text).toContain('- 2.1 concern (Form.tsx): no empty state');
     expect(text).not.toContain('naming');
     expect(text).toContain('To look at: web build: http://localhost:8081');

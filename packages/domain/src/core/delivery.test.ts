@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   atRest,
+  canMerge,
   carryHandover,
   CHECK_HEADING,
   type DeliveryFacts,
   deliveryLine,
+  deliveredText,
+  deliveryWords,
   fixOrder,
   HANDOVER_CHOICES,
+  handoverChoices,
+  handoverHappened,
+  localText,
   type HandoverContent,
   handoverDue,
   type HandoverFacts,
@@ -21,9 +27,12 @@ import {
   STUCK_CHOICES,
   strayRepos,
   strayText,
+  stepsToCome,
   unrecordedTrees,
+  type WantStep,
+  wholeWant,
 } from './delivery.js';
-import { HELD } from '../threads/doneGate.js';
+import { HELD, MERGED_INTO, NOWHERE, TAKEN_AS_IS } from '../threads/doneGate.js';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 29, 10, minute));
 const piece = (state: string, over: Partial<RestItem> = {}): RestItem => ({
@@ -48,7 +57,136 @@ const delivery = (over: Partial<DeliveryFacts> = {}): DeliveryFacts => ({
   review: null,
   reviewNotes: null,
   reason: null,
+  pushedAt: null,
   ...over,
+});
+
+// The fault this guards against: a repo pushed to a remote that is not GitHub
+// and taken as it was by the operator was said to be "merged" and "already in
+// main" (trial thread 65, 2026-12-29). Each state is said as exactly what it is.
+describe('what is said of finished work is only what is true', () => {
+  const passed = delivery({
+    stage: 'delivered',
+    checks: 'passed',
+    checkRuns: [{ name: 'checks', state: 'passed' }],
+    review: 'passed',
+    pushedAt: at(1),
+  });
+  const elsewhere = delivery({
+    repo: 'two-trial',
+    stage: 'delivered',
+    prNumber: null,
+    prUrl: null,
+    checks: null,
+    reason: TAKEN_AS_IS,
+    pushedAt: at(1),
+  });
+  const local = delivery({
+    repo: 'notes',
+    tree: '/work/t9/notes',
+    stage: 'delivered',
+    prNumber: null,
+    prUrl: null,
+    checks: null,
+    reason: NOWHERE,
+  });
+  const merged = delivery({ ...passed, reason: `${MERGED_INTO}main` });
+
+  it('says an open pull request is open and not merged, with its checks and review', () => {
+    const words = deliveryWords(passed);
+    expect(words).toContain('pull request #12');
+    expect(words).toContain('is open, not merged');
+    expect(words).toContain('CI passed (1 checks)');
+    expect(words).toContain('review passed');
+  });
+
+  it('never says merged of work pushed to a remote that is not GitHub and taken as it is', () => {
+    const words = deliveryWords(elsewhere);
+    expect(words).toBe(
+      'pushed to a remote that is not GitHub, on the branch mycroft/t9-docs; no pull request, checks or review, and not merged; taken as it is by you',
+    );
+    const [line] = lookAtLines(content({ deliveries: [elsewhere], files: [] }));
+    expect(line).toMatch(/^- two-trial: pushed to a remote that is not GitHub/);
+    expect(line).not.toMatch(/(^|[^t] )merged/);
+    expect(deliveredText(elsewhere)).not.toMatch(/is delivered|(^|[^t] )merged/);
+  });
+
+  it('says work in a repo with no remote is committed here, and that there is nowhere to push it', () => {
+    expect(deliveryWords(local)).toBe(
+      'committed in /work/t9/notes on the branch mycroft/t9-docs; the repo has no remote, so there is nowhere to push it, and nothing is merged',
+    );
+    expect(localText(local)).toContain('committed in /work/t9/notes');
+    expect(localText(local)).toContain('there is nowhere to push it');
+  });
+
+  it('says merged only of a branch the record says is merged', () => {
+    expect(deliveryWords(merged)).toContain('is merged into main');
+    for (const d of [passed, elsewhere, local])
+      expect(deliveryWords(d)).not.toContain('is merged into');
+  });
+
+  it('tells the model each repo as it stands, and to say no more', () => {
+    const happened = handoverHappened(content({ deliveries: [passed, elsewhere, local] }));
+    expect(happened).not.toContain('every repo it changed is delivered');
+    expect(happened).toContain('Say of a repo only what its line says');
+    expect(happened).toContain('two-trial: pushed to a remote that is not GitHub');
+    expect(happened).toContain('notes: committed in /work/t9/notes');
+  });
+
+  it('offers to merge only when there is an open pull request', () => {
+    expect(canMerge([passed, local])).toBe(true);
+    expect(canMerge([elsewhere, local])).toBe(false);
+    expect(canMerge([merged])).toBe(false);
+    expect(handoverChoices(true).map((c) => c.core)).toEqual(['merge', 'change', 'not_now']);
+    expect(handoverChoices(false).map((c) => c.core)).toEqual(['change', 'not_now']);
+    // With nothing to merge, no choice speaks of merging.
+    for (const c of handoverChoices(false)) expect(c.detail).not.toMatch(/merge/i);
+  });
+
+  it('writes steps to check only for what there is to open', () => {
+    const text = handoverText(content({ deliveries: [local], files: [] }), null);
+    expect(text).not.toContain('pull request');
+    expect(text).toContain('git -C /work/t9/notes log');
+  });
+});
+
+describe('the whole want, for the independent review', () => {
+  const steps: WantStep[] = [
+    { key: 's1', title: 'Add the table', state: 'done', ask: 'Add a table.', repos: ['core'] },
+    { key: 's2', title: 'Add the screen', state: 'waiting', ask: 'Add a screen.', repos: ['core'] },
+    { key: 's3', title: 'Write notes', state: 'done', ask: 'Write notes.', repos: [] },
+    { key: 's4', title: 'Old idea', state: 'cancelled', ask: 'Drop me.', repos: ['core'] },
+  ];
+  const brief = { summary: 'A catalogue.', wants: 'A table and a screen for it.' };
+
+  it('gives the brief, what changed it and every step with where it stands', () => {
+    const text = wholeWant({ brief, amendments: ['Use British spelling.'], steps, repo: 'core' });
+    expect(text).toContain(
+      'What the operator wants from it, as it stands now: A table and a screen',
+    );
+    expect(text).toContain('1. Use British spelling.');
+    expect(text).toContain('- s1 (done; in core) Add the table: Add a table.');
+    expect(text).toContain('- s3 (done; plain files, no repo) Write notes');
+    expect(text).toContain('- s4 (dropped: no longer wanted; in core) Old idea');
+  });
+
+  it('allows a partial change only where steps are still to come for that repo', () => {
+    expect(stepsToCome(steps, 'core').map((s) => s.key)).toEqual(['s2']);
+    expect(wholeWant({ brief, amendments: [], steps, repo: 'core' })).toContain(
+      'Steps still to come for the repo core: s2.',
+    );
+    const done = steps.map((s) => (s.key === 's2' ? { ...s, state: 'done' } : s));
+    expect(wholeWant({ brief, amendments: [], steps: done, repo: 'core' })).toContain(
+      'No step is still to come for the repo core: everything asked of core above should be in this change. Name anything that is missing.',
+    );
+  });
+
+  it('says everything asked should be there when the work has no plan', () => {
+    expect(wholeWant({ brief, amendments: [], steps: [], repo: 'core' })).toContain(
+      'everything asked of the repo core above should be in this change',
+    );
+    expect(wholeWant({ brief: null, amendments: [], steps: [], repo: 'core' })).toBeNull();
+  });
 });
 
 describe('atRest', () => {
@@ -240,6 +378,7 @@ const facts = (over: Partial<HandoverFacts> = {}): HandoverFacts => ({
   deliveries: [{ id: 1, stage: 'delivered', reason: null, headSha: 'aaa', reviewSha: 'aaa' }],
   undelivered: 0,
   questions: 0,
+  outputs: 0,
   last: null,
   ...over,
 });
@@ -284,6 +423,35 @@ describe('handoverDue', () => {
     expect(handoverDue(facts({ questions: 1 }))).toBe(false);
     expect(handoverDue(facts({ deliveries: [] }))).toBe(false);
     expect(handoverDue(facts({ closed: true }))).toBe(false);
+  });
+
+  it('hands over work that touched no repo when it made something, and only then', () => {
+    // Files were made: handed over, with what was made and where.
+    expect(handoverDue(facts({ deliveries: [], outputs: 2 }))).toBe(true);
+    // It only answered questions: nothing to hand over.
+    expect(handoverDue(facts({ deliveries: [], outputs: 0 }))).toBe(false);
+    // Still at work, or a question open: not yet.
+    expect(
+      handoverDue(
+        facts({
+          deliveries: [],
+          outputs: 2,
+          items: [
+            { id: 1, state: 'done' },
+            { id: 2, state: 'working' },
+          ],
+        }),
+      ),
+    ).toBe(false);
+    expect(handoverDue(facts({ deliveries: [], outputs: 2, questions: 1 }))).toBe(false);
+    // Once for what it stands on.
+    const first = facts({ deliveries: [], outputs: 2 });
+    expect(handoverDue({ ...first, last: handoverSignature(first) })).toBe(false);
+  });
+
+  it('hands over a thread whose only repo has no remote', () => {
+    const local = [{ id: 1, stage: 'delivered', reason: NOWHERE, headSha: 'aaa', reviewSha: null }];
+    expect(handoverDue(facts({ deliveries: local }))).toBe(true);
   });
 
   it('counts a delivery the operator left as it is as settled', () => {
@@ -351,7 +519,7 @@ describe('handoverText', () => {
     const lines = text.split('\n');
     expect(lines[0]).toBe('**Ready for you: Docs for the release pipeline**');
     expect(text).toContain(
-      '- [emagineer-core: pull request #12](https://github.com/o/emagineer-core/pull/12): checks passed (1), review passed',
+      '- [emagineer-core: pull request #12](https://github.com/o/emagineer-core/pull/12): open, not merged; CI passed (1 checks); review passed',
     );
     expect(text).toContain('- File: /work/t9/emagineer-core/docs/release.md');
     expect(text.indexOf('The release page is written')).toBeLessThan(text.indexOf('**Look at**'));
@@ -385,10 +553,18 @@ describe('handoverText', () => {
   it('lists a delivery the operator took as it is for what it is', () => {
     const [line] = lookAtLines(
       content({
-        deliveries: [delivery({ stage: 'delivered', review: 'failed', checks: 'passed' })],
+        deliveries: [
+          delivery({
+            stage: 'delivered',
+            review: 'failed',
+            checks: 'passed',
+            reason: TAKEN_AS_IS,
+          }),
+        ],
       }),
     );
-    expect(line).toContain('delivered as it is by you (review failed)');
+    expect(line).toContain('open, not merged');
+    expect(line).toContain('review failed; taken as it is by you');
   });
 });
 

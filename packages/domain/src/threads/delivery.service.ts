@@ -36,6 +36,12 @@ import {
   type GateFacts,
   type GateStep,
   HELD,
+  MAX_ROUNDS,
+  MERGED_INTO,
+  NOWHERE,
+  remoteKind,
+  standingLine,
+  TAKEN_AS_IS,
   logExcerpt,
   nextStep,
   type SendBack,
@@ -98,14 +104,26 @@ export const reviewModel = () => process.env['MYCROFT_REVIEW_MODEL'] || 'opus';
 export interface CoreGate {
   /** Whether no piece of the thread's work is still to do at this repo of it, so the gate may take what is in it. */
   atRest(thread: ThreadRow, repo: string): Promise<boolean>;
-  /** What was asked for and what the pieces reported, for the pull request and the reviewer. */
-  asked(thread: ThreadRow): Promise<{ asks: string[]; report: string | null }>;
+  /**
+   * What was asked for and what the pieces reported, for the pull request and
+   * the reviewer. `whole` is the whole of what the operator wants from the
+   * thread (its brief, what changed it, its plan's steps), which the review
+   * of `repo` is judged against.
+   */
+  asked(
+    thread: ThreadRow,
+    repo?: string,
+  ): Promise<{ asks: string[]; report: string | null; whole?: string | null }>;
   /** Finished work goes back to be fixed: a fresh piece of work is started for it. */
   sendBack(thread: ThreadRow, d: DeliveryRow, back: SendBack): Promise<void>;
   /** The work cannot move by itself: the core asks the operator, once, in the thread. */
   ask(thread: ThreadRow, d: DeliveryRow, why: string): Promise<void>;
-  /** A step the operator should hear of was taken: its pull request was opened, or it is delivered. */
-  moved(thread: ThreadRow, d: DeliveryRow, what: 'opened' | 'delivered'): void;
+  /**
+   * A step the operator should hear of was taken: its pull request was
+   * opened, it is delivered, or (`local`) it is committed in a repo with no
+   * remote and can go no further.
+   */
+  moved(thread: ThreadRow, d: DeliveryRow, what: 'opened' | 'delivered' | 'local'): void;
   /** A look at the thread is over, or one of its deliveries was settled: it may be ready to hand over. */
   looked(thread: ThreadRow): Promise<void>;
   /** The operator answered the core's question about a delivery: `work` carries it out, and the core says so in the thread. */
@@ -396,8 +414,9 @@ async function review(
   const notShownDir = join(tmpdir(), 'mycroft-review', `delivery-${d.id}-${Date.now()}`);
   // A thread the core speaks for has no session of its own: what was asked is
   // its brief and the orders of its pieces, and the report is theirs.
-  const core = thread.core && coreGate ? await coreGate.asked(thread) : null;
+  const core = thread.core && coreGate ? await coreGate.asked(thread, d.repo) : null;
   const { prompt, notShown } = reviewQuestion({
+    ...(core?.whole ? { whole: core.whole } : {}),
     thread: thread.title,
     repo: d.repo,
     branch: d.branch,
@@ -635,13 +654,19 @@ async function settle(
           {
             stage: 'delivered',
             deliveredAt: new Date(),
-            reason: 'delivered as it is, by the operator',
+            reason: TAKEN_AS_IS,
           },
           actor,
         );
-      await pack(thread, 'result', 'Delivered as it is, by the operator.', {}, actor);
+      await pack(thread, 'result', 'Taken as it is, by the operator.', {}, actor);
       await finished(thread, actor);
-      said.push(thread.core ? 'taken as delivered, as it is' : `${n} delivered as it is`);
+      // What is said is where each repo now stands, exactly: taking work as
+      // it is pushes and merges nothing.
+      said.push(
+        thread.core
+          ? `taken as it is, and nothing was merged${rows.length > 0 ? ` (${rows.map((r) => `${r.repo}: ${standingLine({ ...r, reason: TAKEN_AS_IS })}`).join('; ')})` : ''}`
+          : `${n} delivered as it is`,
+      );
       continue;
     }
     const d = rows[0];
@@ -905,7 +930,8 @@ async function take(
     }
     case 'delivered': {
       patch.deliveredAt = new Date();
-      patch.reason = null;
+      // Merged is said only of a branch whose pull request GitHub says is merged.
+      patch.reason = step.how === 'merged' ? `${MERGED_INTO}${d.base}` : null;
       const after = (await deliveryService.update(d.id, patch, actor)) as DeliveryRow;
       const line = deliveredLine(after);
       await say(`Delivered "${thread.title}": ${line}`);
@@ -1028,6 +1054,55 @@ async function pushOnly(
   return 'moving';
 }
 
+/**
+ * Finished work in a repo with no remote, in a thread the core speaks for
+ * (the "remote" of Mycroft's clone is then the operator's own checkout, and
+ * nothing is ever pushed into a checkout of theirs). There is nowhere to push
+ * it, so the gate used to say nothing of it and the thread was never handed
+ * over. The work is recorded as gone as far as it can: committed here, with
+ * why. The operator is told once, and the handover says so again.
+ */
+async function localOnly(
+  thread: ThreadRow,
+  w: WorktreeRow,
+  d: DeliveryRow | null,
+  actor: Actor,
+): Promise<GateOutcome> {
+  const head = await git(w.tree, 'rev-parse', 'HEAD');
+  const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
+  const loose = ((await git(w.tree, 'status', '--porcelain')) ?? '').split('\n').filter(Boolean);
+  if (!head || (ahead === 0 && loose.length === 0)) return 'none';
+  const row = d ?? (await recordFor(thread, w, actor));
+  if (!row) return 'none';
+  if (loose.length > 0) {
+    // Left uncommitted: it goes back to be committed, as in any repo, a
+    // bounded number of times; after that what is committed is what stands.
+    if (row.rounds < MAX_ROUNDS && coreGate) {
+      await deliveryService.update(
+        row.id,
+        { stage: 'built', headSha: head, rounds: row.rounds + 1, reason: null },
+        actor,
+      );
+      await coreGate.sendBack(thread, row, { why: 'uncommitted', files: loose });
+      return 'moving';
+    }
+    if (ahead === 0) return 'none';
+  }
+  if (row.stage === 'delivered' && row.headSha === head) return 'delivered';
+  const after = (await deliveryService.update(
+    row.id,
+    { stage: 'delivered', headSha: head, reason: NOWHERE, deliveredAt: new Date() },
+    actor,
+  )) as DeliveryRow;
+  await noteOwn({
+    kind: 'delivery',
+    thread_id: thread.id,
+    summary: `${w.name} has no remote: ${w.branch} (${head.slice(0, 7)}) is committed in ${w.tree} and there is nowhere to push it`,
+  });
+  coreGate?.moved(thread, after, 'local');
+  return 'delivered';
+}
+
 /** Move one branch as far as it will go now. */
 async function moveBranch(
   thread: ThreadRow,
@@ -1036,26 +1111,27 @@ async function moveBranch(
   actor: Actor,
 ): Promise<GateOutcome> {
   if (!existsSync(w.tree)) return 'none';
-  const slug = await slugOf(w.tree);
-  if (!slug) return 'none';
   let d =
     ((await deliveryService.findForBranch(thread.id, w.branch, w.tree)) as
       | DeliveryRow
       | undefined) ?? null;
+  const remote = await git(w.tree, 'remote', 'get-url', 'origin');
+  if (thread.core) {
+    const where = remoteKind(
+      remote,
+      (await projectFolderService.findAll()).map((f) => f.path),
+    );
+    if (where === 'none') return localOnly(thread, w, d, actor);
+    // Delivered, then worked on again: the new commits go through the gate afresh.
+    if (d?.stage === 'delivered' && deliveredAt(d, await git(w.tree, 'rev-parse', 'HEAD')))
+      return 'delivered';
+    if (where === 'elsewhere' && remote) return pushOnly(thread, w, d, remote, actor);
+  }
+  const slug = await slugOf(w.tree);
+  if (!slug) return 'none';
   // Delivered, then worked on again: the new commits go through the gate afresh.
   if (d?.stage === 'delivered' && deliveredAt(d, await git(w.tree, 'rev-parse', 'HEAD')))
     return 'delivered';
-  const remote = await git(w.tree, 'remote', 'get-url', 'origin');
-  // Not when the "remote" is the operator's own checkout (a repo with no
-  // remote of its own, which Mycroft cloned from the checkout): nothing is
-  // ever pushed into a checkout of theirs.
-  if (
-    thread.core &&
-    remote &&
-    !/github\.com[:/]/i.test(remote) &&
-    !(await projectFolderService.findAll()).some((f) => f.path === remote)
-  )
-    return pushOnly(thread, w, d, remote, actor);
   // In a thread the core speaks for the gate looks again and again (the
   // stalled check): work that waits on the operator's answer is left waiting.
   if (thread.core && how === 'watch' && d?.stage === 'stuck') return 'moving';
@@ -1265,11 +1341,13 @@ async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<
     if (d.branch === branch && d.stage !== 'delivered') {
       await deliveryService.update(
         d.id,
-        { stage: 'delivered', deliveredAt: new Date(), reason: `merged into ${d.base}` },
+        { stage: 'delivered', deliveredAt: new Date(), reason: `${MERGED_INTO}${d.base}` },
         actor,
       );
       moved = true;
-    }
+    } else if (d.branch === branch && !d.reason?.startsWith(MERGED_INTO))
+      // Already over, and now merged: its record says so, so what is said of it stays true.
+      await deliveryService.update(d.id, { reason: `${MERGED_INTO}${d.base}` }, actor);
   if (moved)
     await noteOwn({
       kind: 'delivery',
@@ -1286,14 +1364,17 @@ onLanded((thread, row, actor) => landed(thread, row.branch, actor).then(() => un
 /**
  * Where each repo a thread changed stands at the gate: whether it holds work
  * that is not delivered as the branch now is, and its delivery so far. A repo
- * with no remote has nowhere to be delivered to and is left out.
+ * with no remote has nowhere to be delivered to: in a thread the core speaks
+ * for it is still here (its work is recorded as committed on this machine,
+ * moveBranch); in any other thread it is left out.
  */
 async function standing(
   thread: ThreadRow,
 ): Promise<{ repo: string; tree: string; undelivered: boolean; delivery: DeliveryRow | null }[]> {
   const out: Awaited<ReturnType<typeof standing>> = [];
   for (const w of await threadWorktreeService.findForThread(thread.id)) {
-    if (w.landedAt !== null || !existsSync(w.tree) || !(await slugOf(w.tree))) continue;
+    if (w.landedAt !== null || !existsSync(w.tree)) continue;
+    if (!thread.core && !(await slugOf(w.tree))) continue;
     const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
     const dirty = ((await git(w.tree, 'status', '--porcelain')) ?? '') !== '';
     const head = await git(w.tree, 'rev-parse', 'HEAD');
@@ -1507,6 +1588,12 @@ async function release(
       continue;
     }
     for (const d of (await deliveryService.findForThread(thread_id)) as DeliveryRow[]) {
+      // A repo with no pull request has nothing to merge, and is said so: a
+      // "merge it" that passed over it in silence read as if it were merged.
+      if (thread.core && d.stage === 'delivered' && !d.prNumber)
+        said.push(
+          `${d.repo} has no pull request, so nothing of it was merged (${standingLine(d)})`,
+        );
       if (d.stage !== 'delivered' || !d.prNumber) continue;
       const slug = await slugOf(d.tree);
       if (!slug) continue;
@@ -1523,6 +1610,7 @@ async function release(
         '.state',
       ]);
       if (state?.trim() === 'MERGED') {
+        await deliveryService.update(d.id, { reason: `${MERGED_INTO}${d.base}` }, actor);
         merged.set(slug, { base: d.base, thread_id: parent });
         said.push(
           thread.core

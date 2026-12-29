@@ -4,6 +4,12 @@ import {
   checkRunState,
   checksState,
   deliveredLine,
+  isMerged,
+  MERGED_INTO,
+  NOWHERE,
+  remoteKind,
+  standingLine,
+  TAKEN_AS_IS,
   gateApplies,
   type GateFacts,
   MAX_ROUNDS,
@@ -141,6 +147,9 @@ describe('reading checks', () => {
 describe('the delivered line', () => {
   it('says the pull request, the checks and the review', () => {
     const line = deliveredLine({
+      branch: 'mycroft/t7-x',
+      tree: '/work/t7/x',
+      reason: null,
       prNumber: 7,
       prUrl: pr.url,
       base: 'main',
@@ -150,8 +159,72 @@ describe('the delivered line', () => {
       reviewNotes: { summary: 'ok', findings: [{ severity: 'concern', issue: 'x' }] },
     });
     expect(line).toBe(
-      `pull request #7 into main (${pr.url}); CI passed (1 checks); review passed with 1 concern`,
+      `pull request #7 (${pr.url}) into main is open, not merged; CI passed (1 checks); review passed with 1 concern`,
     );
+  });
+
+  const base = {
+    branch: 'mycroft/t7-x',
+    tree: '/work/t7/x',
+    base: 'main',
+    prNumber: null,
+    prUrl: null,
+    checks: null,
+    checkRuns: null,
+    review: null,
+    reviewNotes: null,
+    reason: null,
+  } as const;
+
+  it('says merged only when the record says so', () => {
+    expect(
+      standingLine({ ...base, prNumber: 7, prUrl: pr.url, reason: `${MERGED_INTO}main` }),
+    ).toBe(`pull request #7 (${pr.url}) is merged into main`);
+    // A record from before the reason was written: found merged by the gate.
+    expect(isMerged({ reason: null, review: null, prNumber: 7 })).toBe(true);
+    // Taken as it is, pushed elsewhere, or with nowhere to go: never merged.
+    expect(isMerged({ reason: TAKEN_AS_IS, review: null, prNumber: null })).toBe(false);
+    expect(isMerged({ reason: NOWHERE, review: null, prNumber: null })).toBe(false);
+    expect(isMerged({ reason: null, review: 'passed', prNumber: 7 })).toBe(false);
+  });
+
+  it('says each other state for what it is', () => {
+    expect(standingLine({ ...base, reason: TAKEN_AS_IS, pushedAt: now })).toBe(
+      'pushed to a remote that is not GitHub, on the branch mycroft/t7-x; no pull request, checks or review, and not merged; taken as it is by you',
+    );
+    expect(standingLine({ ...base, reason: NOWHERE })).toBe(
+      'committed in /work/t7/x on the branch mycroft/t7-x; the repo has no remote, so there is nowhere to push it, and nothing is merged',
+    );
+    expect(standingLine({ ...base, reason: TAKEN_AS_IS })).toBe(
+      'committed in /work/t7/x on the branch mycroft/t7-x only: not pushed, and not merged; taken as it is by you',
+    );
+    expect(
+      standingLine({
+        ...base,
+        prNumber: 7,
+        review: 'failed',
+        checks: 'failed',
+        reason: TAKEN_AS_IS,
+      }),
+    ).toBe(
+      'pull request #7 into main is open, not merged; CI failed; review failed; taken as it is by you',
+    );
+  });
+});
+
+describe('remoteKind', () => {
+  it('tells GitHub from another remote from none at all', () => {
+    expect(remoteKind('git@github.com:o/r.git')).toBe('github');
+    expect(remoteKind('https://github.com/o/r')).toBe('github');
+    expect(remoteKind('git@gitlab.example.com:o/r.git')).toBe('elsewhere');
+    expect(remoteKind(null)).toBe('none');
+    expect(remoteKind('')).toBe('none');
+  });
+
+  it("counts the operator's own checkout as no remote: nothing is pushed into it", () => {
+    expect(remoteKind('/Users/o/dev/notes', ['/Users/o/dev/notes'])).toBe('none');
+    // A path that is not a checkout of theirs (a bare repo) can be pushed to.
+    expect(remoteKind('/srv/git/notes.git', ['/Users/o/dev/notes'])).toBe('elsewhere');
   });
 });
 

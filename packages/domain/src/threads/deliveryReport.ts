@@ -25,6 +25,9 @@ export type ItemClass =
 export type ReportDelivery = Pick<
   Delivery,
   | 'repo'
+  | 'branch'
+  | 'tree'
+  | 'pushedAt'
   | 'stage'
   | 'headSha'
   | 'prNumber'

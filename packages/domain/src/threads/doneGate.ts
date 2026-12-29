@@ -253,22 +253,93 @@ export function checkRunState(run: {
   return 'failed';
 }
 
-/** The delivered branch in one line. */
-export function deliveredLine(
-  d: Pick<
-    Delivery,
-    'prNumber' | 'prUrl' | 'base' | 'checks' | 'checkRuns' | 'review' | 'reviewNotes'
-  >,
-): string {
-  const pr = d.prNumber
-    ? `pull request #${d.prNumber} into ${d.base} (${d.prUrl})`
-    : `into ${d.base}`;
-  const checks =
-    d.checks === 'none' ? 'no CI on this repo' : `CI passed (${d.checkRuns?.length ?? 0} checks)`;
-  if (d.review === null) return `${pr}, merged`;
-  // The operator took it as it was, with the review not passed.
-  if (d.review !== 'passed')
-    return `${pr}; ${checks}; delivered as it is by you (review ${d.review})`;
-  const concerns = d.reviewNotes?.findings.filter((f) => f.severity !== 'nit').length ?? 0;
-  return `${pr}; ${checks}; review passed${concerns > 0 ? ` with ${concerns} concern${concerns === 1 ? '' : 's'}` : ''}`;
+// The reasons a delivery is recorded as over without its pull request having
+// been checked and reviewed. What is said of a repo is read from these and
+// from the rest of its record, never from the stage alone: "delivered" once
+// stood for "merged" in words that reached the operator, for a repo that was
+// only pushed to a remote that is not GitHub and taken as it was (trial
+// thread 65, 2026-12-29).
+/** The operator took the work as it stood, with the gate not passed. */
+export const TAKEN_AS_IS = 'delivered as it is, by the operator';
+/** The repo has no remote: the work is committed on this machine and can go no further. */
+export const NOWHERE = 'committed locally: the repo has nowhere to be pushed';
+/** The start of the reason on a delivery whose branch is in its base branch. */
+export const MERGED_INTO = 'merged into ';
+
+/** Where a repo's remote is, as far as delivering to it goes. */
+export type RemoteKind = 'github' | 'elsewhere' | 'none';
+
+/**
+ * What kind of remote a worktree's `origin` is. Mycroft's own clone of a repo
+ * that has no remote is cloned from the operator's checkout, so its origin is
+ * that folder: nothing is ever pushed into a checkout of theirs, and it
+ * counts as no remote at all. Any other address, a path to a bare repo
+ * included, is somewhere the branch can be pushed.
+ */
+export function remoteKind(remote: string | null, checkouts: readonly string[] = []): RemoteKind {
+  const url = remote?.trim() ?? '';
+  if (!url || checkouts.includes(url)) return 'none';
+  return /github\.com[:/]/i.test(url) ? 'github' : 'elsewhere';
+}
+
+/** What a delivery's record says of where the work is, and nothing more. */
+export type Standing = Pick<
+  Delivery,
+  | 'branch'
+  | 'tree'
+  | 'base'
+  | 'prNumber'
+  | 'prUrl'
+  | 'checks'
+  | 'checkRuns'
+  | 'review'
+  | 'reviewNotes'
+  | 'reason'
+> & { pushedAt?: Date | null };
+
+/** Whether the record says the branch is in its base branch. */
+export const isMerged = (d: Pick<Delivery, 'reason' | 'review' | 'prNumber'>): boolean =>
+  d.reason?.startsWith(MERGED_INTO) === true ||
+  // A record from before the reason was written: the gate found its pull
+  // request merged, which is the only way one came to be over with no review
+  // and no reason.
+  (d.reason === null && d.review === null && d.prNumber !== null);
+
+/**
+ * Where the work of a delivery that is over stands, exactly: merged; a pull
+ * request that is open, with its checks and review as they are; pushed to a
+ * remote that is not GitHub; or committed on this machine only. Every
+ * sentence code writes about finished work is made from this, so none can
+ * say more than the record does.
+ */
+export function standingLine(d: Standing): string {
+  const pr = d.prNumber ? `pull request #${d.prNumber}${d.prUrl ? ` (${d.prUrl})` : ''}` : null;
+  if (isMerged(d)) return pr ? `${pr} is merged into ${d.base}` : `merged into ${d.base}`;
+  const asIs = d.reason === TAKEN_AS_IS;
+  if (pr) {
+    const checks =
+      d.checks === 'none'
+        ? 'no CI on this repo'
+        : d.checks === 'passed'
+          ? `CI passed (${d.checkRuns?.length ?? 0} checks)`
+          : `CI ${d.checks ?? 'not read'}`;
+    const concerns = d.reviewNotes?.findings.filter((f) => f.severity !== 'nit').length ?? 0;
+    const review =
+      d.review === 'passed'
+        ? `review passed${concerns > 0 ? ` with ${concerns} concern${concerns === 1 ? '' : 's'}` : ''}`
+        : d.review === null
+          ? 'not reviewed'
+          : `review ${d.review}`;
+    return `${pr} into ${d.base} is open, not merged; ${checks}; ${review}${asIs ? '; taken as it is by you' : ''}`;
+  }
+  if (d.reason === NOWHERE)
+    return `committed in ${d.tree} on the branch ${d.branch}; the repo has no remote, so there is nowhere to push it, and nothing is merged`;
+  if (d.pushedAt)
+    return `pushed to a remote that is not GitHub, on the branch ${d.branch}; no pull request, checks or review, and not merged${asIs ? '; taken as it is by you' : ''}`;
+  return `committed in ${d.tree} on the branch ${d.branch} only: not pushed, and not merged${asIs ? '; taken as it is by you' : ''}`;
+}
+
+/** The delivered branch in one line: where it stands, exactly (standingLine). */
+export function deliveredLine(d: Standing): string {
+  return standingLine(d);
 }

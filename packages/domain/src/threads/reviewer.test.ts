@@ -6,6 +6,7 @@ import {
   DIFF_CAP,
   fitDiffs,
   readReviewAnswer,
+  REVIEWER_INSTRUCTIONS,
   reviewQuestion,
 } from './reviewer.js';
 
@@ -92,6 +93,19 @@ describe('reading the review', () => {
     expect(prompt).toContain('- src/big.ts: /tmp/r/core/src/big.ts.diff');
     expect(notShown).toEqual([{ file: '/tmp/r/core/src/big.ts.diff', text: big }]);
     expect(prompt).toContain('the repo has no CI checks');
+  });
+
+  it('gives the whole want when the thread keeps one, and tells the reviewer to judge against it', () => {
+    const whole =
+      'What the operator wants: a table and a screen.\nNo step is still to come for the repo core.';
+    const { prompt } = reviewQuestion({ ...base, repo: 'core', diff: file('a.ts', 5), whole });
+    expect(prompt).toContain(`<whole-want>\n${whole}\n</whole-want>`);
+    expect(prompt.indexOf('</work>')).toBeLessThan(prompt.indexOf('<whole-want>'));
+    expect(reviewQuestion({ ...base, repo: 'core', diff: '' }).prompt).not.toContain(
+      '<whole-want>',
+    );
+    expect(REVIEWER_INSTRUCTIONS).toContain('is not acceptable as "a first step"');
+    expect(REVIEWER_INSTRUCTIONS).toContain('names what is missing');
   });
 
   it('gives the diff of each repo the work spans, within one budget', () => {

@@ -30,6 +30,7 @@ export const REVIEWER_INSTRUCTIONS = [
   '- "unsure": you cannot tell from what you are given (the ask is ambiguous, the change cannot be judged without running it). Say what would settle it.',
   'A large change does not all fit in the question. Then the files left out are listed under <not-shown>, each with a file holding its diff, and you have read-only tools (Read, Grep, Glob): read every one of those diffs, and the worktree around them where you need to, before you decide. Never answer "unsure", or say the diff was cut off, because something was not shown inline: read it.',
   'Severity: "blocker" must be fixed before delivery; "concern" is worth the operator’s attention but need not stop it; "nit" is minor. A "passed" review has no blockers.',
+  'When a <whole-want> block is given, the work belongs to a thread whose whole want is on record there: its brief, what changed it along the way, and the steps of its plan. Judge the delivered change against all of it, not against one piece. Anything asked for there that the change does not do, in this repo or one of the others shown, is a blocker finding that names what is missing. A change that does part of what was asked is not acceptable as "a first step" or "a start": it passes as partial only when the block says steps are still to come for this repo. A step the block marks as dropped is no longer wanted.',
   'Judge against what was asked and the rules, not your own taste. Do not ask for tests, docs or refactors that were not asked for unless a rule given to you requires them.',
   'Adjustments: where the agent knowingly did something other than, less than or more than what was asked, and the change is sensible, list it under "adjustments" with what was changed and why (the agent’s reason, or your reading of it), written for the operator to confirm. It is not a finding. A deviation that was hidden, or whose reason does not hold, is a blocker finding instead.',
   'Unchecked: what nobody has checked yet and a later stage can (speed on full data, running on a device or against a live server) goes under "unchecked", one line each, not as a finding.',
@@ -92,6 +93,12 @@ export interface ReviewInput extends RepoDiff {
   others?: RepoDiff[];
   /** What the operator (or the plan step) asked for, oldest first. */
   asks: string[];
+  /**
+   * The whole of what the operator wants from the thread, when the thread
+   * keeps one (a thread Mycroft's core speaks for: core/delivery.ts,
+   * wholeWant): the change is judged against all of it.
+   */
+  whole?: string;
   /** Rules, preferences and decisions on record that apply to this work. */
   rules: string[];
   /** The repo's own agent instructions (CLAUDE.md / AGENTS.md), when there are any. */
@@ -153,6 +160,7 @@ export function reviewQuestion(input: ReviewInput): {
     `<work thread="${esc(input.thread)}" repo="${esc(input.repo)}" branch="${esc(input.branch)}">`,
     ...input.asks.map((a, i) => `<ask n="${i + 1}">\n${a}\n</ask>`),
     '</work>',
+    ...(input.whole ? [`<whole-want>\n${input.whole}\n</whole-want>`] : []),
     input.rules.length > 0
       ? `<rules>\n${input.rules.map((r) => `- ${r}`).join('\n')}\n</rules>`
       : '<rules>none on record</rules>',

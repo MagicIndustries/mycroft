@@ -1,6 +1,6 @@
 import type { DeliveryReviewNotes } from '@app/shared/delivery/delivery.constants.js';
 import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
-import { deliveredLine, HELD, type SendBack } from '../threads/doneGate.js';
+import { HELD, isMerged, type SendBack, standingLine } from '../threads/doneGate.js';
 
 // Delivery for a thread Mycroft's core speaks for, as rules over facts. The
 // gate itself is the one every thread's work goes through (threads/doneGate.ts
@@ -26,6 +26,7 @@ export type DeliveryFacts = Pick<
   | 'review'
   | 'reviewNotes'
   | 'reason'
+  | 'pushedAt'
 >;
 
 /** A delivery Mycroft is still moving: not delivered, and not waiting on the operator. */
@@ -159,7 +160,8 @@ export function deliveryWords(d: DeliveryFacts): string {
           ? `${prOf(d)}, left as it is by you, not delivered`
           : `${prOf(d)}, not delivered: ${d.reason ?? 'it cannot move by itself'}. Waiting on you`;
       case 'delivered':
-        return `delivered: ${deliveredLine(d)}`;
+        // Exactly where it stands, and no word that says more (standingLine).
+        return standingLine(d);
     }
   };
   return says();
@@ -167,6 +169,97 @@ export function deliveryWords(d: DeliveryFacts): string {
 
 /** The same with its repo, as a line: "emagineer-core: pull request #12, checks running". */
 export const deliveryLine = (d: DeliveryFacts): string => `${d.repo}: ${deliveryWords(d)}`;
+
+// ---- The whole want, for the independent review ---------------------------------
+
+/** One step of the thread's plan, as far as the review is told of it. */
+export interface WantStep {
+  key: string;
+  title: string;
+  state: string;
+  ask: string;
+  /** The repos it touches; null when it does not say (it may touch any). */
+  repos: readonly string[] | null;
+}
+
+// PLACEHOLDER, not measured: how much of one step's ask the reviewer is given.
+// Replace it from how long real steps' asks are against the review's window.
+const WANT_ASK_CHARS = 2000;
+
+const STEP_STANDS: Record<string, string> = {
+  done: 'done',
+  started: 'under way',
+  waiting: 'still to start',
+  held: 'stopped on a question for the operator',
+  failed: 'came to a problem and is not done',
+  set_aside: 'set aside and not done',
+  cancelled: 'dropped: no longer wanted',
+};
+
+/** The steps of a plan that are still to come at a repo: not done, and not given up. */
+export const stepsToCome = (steps: readonly WantStep[], repo: string): WantStep[] =>
+  steps.filter(
+    (s) =>
+      (s.state === 'waiting' || s.state === 'started' || s.state === 'held') &&
+      (s.repos === null || s.repos.includes(repo)),
+  );
+
+/**
+ * The whole of what the operator wants from a thread, as the independent
+ * review of one repo's change is given it: the brief, what changed it, and
+ * every step of the plan with where it stands. A review that saw only the
+ * piece just finished passed a partial change as "a first step"; with this
+ * it names what was asked for and is missing. The change may be partial only
+ * where the last lines say steps are still to come for that repo.
+ */
+export function wholeWant(f: {
+  brief: { summary: string; wants: string } | null;
+  amendments: readonly string[];
+  steps: readonly WantStep[];
+  repo: string;
+}): string | null {
+  if (!f.brief && f.steps.length === 0) return null;
+  const out: string[] = [];
+  if (f.brief) {
+    out.push(
+      `What the whole work is: ${f.brief.summary || '(not said)'}`,
+      `What the operator wants from it, as it stands now: ${f.brief.wants || '(not said)'}`,
+    );
+    if (f.amendments.length > 0)
+      out.push(
+        'What they changed along the way, oldest first:',
+        ...f.amendments.map((a, i) => `${i + 1}. ${a}`),
+      );
+  }
+  if (f.steps.length > 0) {
+    out.push(
+      '',
+      'The plan the work was laid out as. Every step is part of what is wanted, unless it is dropped:',
+      ...f.steps.map((s) => {
+        const where =
+          s.repos === null
+            ? ''
+            : s.repos.length > 0
+              ? `; in ${s.repos.join(', ')}`
+              : '; plain files, no repo';
+        const ask = s.ask.replace(/\s+/g, ' ').trim();
+        return `- ${s.key} (${STEP_STANDS[s.state] ?? s.state}${where}) ${s.title}: ${ask.length > WANT_ASK_CHARS ? `${ask.slice(0, WANT_ASK_CHARS - 1)}…` : ask}`;
+      }),
+    );
+    const coming = stepsToCome(f.steps, f.repo);
+    out.push(
+      '',
+      coming.length > 0
+        ? `Steps still to come for the repo ${f.repo}: ${coming.map((s) => s.key).join(', ')}. Their part is not expected in this change yet; everything else asked of ${f.repo} is.`
+        : `No step is still to come for the repo ${f.repo}: everything asked of ${f.repo} above should be in this change. Name anything that is missing.`,
+    );
+  } else
+    out.push(
+      '',
+      `The work has no plan with steps still to come: everything asked of the repo ${f.repo} above should be in this change. Name anything that is missing.`,
+    );
+  return out.join('\n');
+}
 
 // ---- Send-backs: a fresh piece of work -----------------------------------------
 
@@ -269,7 +362,14 @@ const link = (d: Pick<DeliveryFacts, 'prNumber' | 'prUrl'>) =>
 
 /** Said once, when a repo's finished work is pushed and its pull request is open. */
 export const openedText = (d: DeliveryFacts): string =>
-  `I have pushed the finished work in ${d.repo} and opened ${link(d)}. Its checks run now; when they pass it gets an independent review, and I will tell you when it is ready for you.`;
+  `I have pushed the finished work in ${d.repo} and opened ${link(d)}, which you can look at now. Nothing is merged. Its checks come next, where the repo has any, then an independent review, and I will tell you when it is ready for you.`;
+
+/**
+ * Said once, when a repo's finished work can go no further than this machine:
+ * the repo has no remote, so there is nowhere to push it.
+ */
+export const localText = (d: DeliveryFacts): string =>
+  `The finished work in ${d.repo} is committed in ${d.tree}, on the branch ${d.branch}. That repo has no remote, so there is nowhere to push it: no pull request, checks or review can be made for it, and nothing is merged. It stays there for you to take.`;
 
 /** Said when finished work went back to be fixed, naming the piece of work that fixes it. */
 export function sentBackText(d: DeliveryFacts, back: SendBack, title: string): string {
@@ -290,9 +390,12 @@ export function sentBackText(d: DeliveryFacts, back: SendBack, title: string): s
   }
 }
 
-/** Said when one repo is delivered and the thread is not ready to hand over yet. */
+/**
+ * Said when one repo has gone as far as it goes and the thread is not ready
+ * to hand over yet: where that repo stands, exactly.
+ */
 export const deliveredText = (d: DeliveryFacts): string =>
-  `${d.repo} is delivered: ${link(d)}, ${d.checks === 'none' ? 'no checks on this repo' : 'checks passed'}, ${d.review === 'passed' ? 'review passed' : `review ${d.review ?? 'not made'}`}.`;
+  `${d.repo} has gone as far as I take it by myself: ${standingLine(d)}.`;
 
 // ---- The question when a delivery cannot move by itself -------------------------
 
@@ -301,8 +404,9 @@ export const STUCK_CHOICES = [
   {
     choice: 'deliver',
     how: 'deliver',
-    label: 'Deliver it as it is',
-    detail: 'It counts as delivered with the checks and review as they stand.',
+    label: 'Take it as it is',
+    detail:
+      'It is taken as it stands, with the checks and review as they are. Nothing more is pushed, and nothing is merged.',
   },
   {
     choice: 'send_back',
@@ -351,6 +455,8 @@ export interface HandoverFacts {
   undelivered: number;
   /** Questions waiting on the operator in the thread, an earlier handover's own aside. */
   questions: number;
+  /** How many files, pictures and pages the thread's work made (its Output list). */
+  outputs: number;
   /** What the thread's last handover stood on; null when it has had none. */
   last: string | null;
 }
@@ -371,16 +477,22 @@ export function handoverSignature(f: Pick<HandoverFacts, 'items' | 'deliveries'>
  * last handover already stood on. New work finished and delivered later
  * changes what it stands on, so the handover is made again.
  *
- * A thread whose work touched no repo has nothing to deliver or merge, and
- * is not handed over this way: each piece's result is told as it comes.
+ * A thread whose work touched no repo is handed over too, when its work made
+ * something (files, pictures, pages: its Output list): the operator is told
+ * what was made and where. A thread that only answered questions made
+ * nothing to hand over, and each answer was told as it came.
  */
 export function handoverDue(f: HandoverFacts): boolean {
   if (f.closed || f.questions > 0 || f.undelivered > 0) return false;
   if (!f.items.some((i) => i.state === 'done')) return false;
   if (f.items.some((i) => i.state !== 'done' && i.state !== 'set_aside')) return false;
-  if (f.deliveries.length === 0 || !f.deliveries.every(isSettled)) return false;
-  // Nothing was delivered at all: every repo was left as it is by the operator.
-  if (!f.deliveries.some((d) => d.stage === 'delivered')) return false;
+  if (f.deliveries.length === 0) {
+    if (f.outputs === 0) return false;
+  } else {
+    if (!f.deliveries.every(isSettled)) return false;
+    // Nothing was delivered at all: every repo was left as it is by the operator.
+    if (!f.deliveries.some((d) => d.stage === 'delivered')) return false;
+  }
   return handoverSignature(f) !== f.last;
 }
 
@@ -403,24 +515,18 @@ export interface HandoverContent {
 // the thread's Output tab.
 export const HANDOVER_LISTED = 6;
 
-const reviewWords = (d: DeliveryFacts): string => {
-  if (d.stage !== 'delivered') return 'left as it is by you, not delivered';
-  const checks =
-    d.checks === 'none'
-      ? 'no checks on this repo'
-      : `checks passed (${(d.checkRuns ?? []).length})`;
-  if (d.review === null) return 'merged';
-  if (d.review !== 'passed') return `${checks}, delivered as it is by you (review ${d.review})`;
-  const n = toFix(d.reviewNotes);
-  return `${checks}, review passed${n > 0 ? ` with ${count(n, 'concern', 'concerns')}` : ''}`;
-};
+/** Where a repo stands in the handover's list: the same words as everywhere, without the link again. */
+const standsAt = (d: DeliveryFacts): string =>
+  d.stage !== 'delivered'
+    ? 'left as it is by you; nothing more was done with it'
+    : standingLine({ ...d, prUrl: null }).replace(/^pull request #\d+ (into \S+ )?is /, '');
 
 /** What to look at, as links and paths, one to a line. */
 export function lookAtLines(c: HandoverContent): string[] {
   const out = c.deliveries.map((d) =>
     d.prNumber && d.prUrl
-      ? `- [${d.repo}: pull request #${d.prNumber}](${d.prUrl}): ${reviewWords(d)}`
-      : `- ${d.repo} (${d.branch}): ${reviewWords(d)}`,
+      ? `- [${d.repo}: pull request #${d.prNumber}](${d.prUrl}): ${standsAt(d)}`
+      : `- ${d.repo}: ${standsAt(d)}`,
   );
   for (const url of c.pages.slice(0, HANDOVER_LISTED)) out.push(`- Page: ${url}`);
   for (const path of c.pictures.slice(0, HANDOVER_LISTED)) out.push(`- Picture: ${path}`);
@@ -447,13 +553,19 @@ export const CHECK_HEADING = '**To check it**';
  */
 export function handoverHappened(c: HandoverContent): string {
   return [
-    'The thread is ready for the operator. Every piece of its work is done and every repo it changed is delivered: pushed, pull request open, checks and an independent review settled. It is now handed to them to look at.',
+    'The thread is ready for the operator. Every piece of its work is done, and it is now handed to them to look at.',
     '',
     'The pieces of work and what each reported:',
     ...c.pieces.map((p) => `- ${p.title}: ${p.result ?? '(no result on record)'}`),
     '',
-    'Delivered:',
-    ...c.deliveries.map((d) => `- ${deliveryLine(d)}`),
+    ...(c.deliveries.length > 0
+      ? [
+          'Where the work in each repo stands, exactly. Say of a repo only what its line says: never that it is merged, in its main branch, pushed, checked or reviewed unless the line says so.',
+          ...c.deliveries.map((d) => `- ${deliveryLine(d)}`),
+        ]
+      : [
+          'The work touched no repo: nothing was committed, pushed or merged, and there is no pull request. What was made is plain files, listed below.',
+        ]),
     ...(c.adjustments.length > 0
       ? [
           '',
@@ -480,10 +592,7 @@ export function handoverText(c: HandoverContent, written: string | null): string
     c.pieces.map((p) => `- ${p.title}${p.result ? `: ${p.result}` : ''}`).join('\n');
   const steps =
     (written !== null && at >= 0 ? written.slice(at + CHECK_HEADING.length).trim() : '') ||
-    [
-      `1. Open ${c.deliveries.length === 1 ? 'the pull request' : 'each pull request'} above and read what changed.`,
-      '2. Check its checks and the review are as said here.',
-    ].join('\n');
+    plainSteps(c).join('\n');
   return [
     `**Ready for you: ${c.title}**`,
     '',
@@ -498,14 +607,58 @@ export function handoverText(c: HandoverContent, written: string | null): string
   ].join('\n');
 }
 
-/** The three choices a handover's question carries, in this order. */
+/** The steps to check the work when the model wrote none: only what there is to open. */
+function plainSteps(c: HandoverContent): string[] {
+  const prs = c.deliveries.filter((d) => d.prNumber && !isMerged(d)).length;
+  const local = c.deliveries.filter((d) => d.stage === 'delivered' && !d.prNumber);
+  const made = c.files.length + c.pictures.length + c.pages.length;
+  const steps = [
+    ...(prs > 0
+      ? [
+          `Open ${prs === 1 ? 'the pull request' : 'each pull request'} above and read what changed.`,
+          'Check its checks and the review are as said here.',
+        ]
+      : []),
+    ...local.map((d) => `Look at the branch ${d.branch} in ${d.tree}: \`git -C ${d.tree} log\`.`),
+    ...(made > 0
+      ? ['Open what was made, listed above, and see that it is what you asked for.']
+      : []),
+  ];
+  return (steps.length > 0 ? steps : ['Read the summary above against what you asked for.']).map(
+    (step, i) => `${i + 1}. ${step}`,
+  );
+}
+
+/** Whether a handover has a pull request Mycroft could merge: open, and not merged already. */
+export const canMerge = (deliveries: readonly DeliveryFacts[]): boolean =>
+  deliveries.some((d) => d.stage === 'delivered' && d.prNumber !== null && !isMerged(d));
+
+/**
+ * The choices a handover's question carries, in this order: merge it, change
+ * something, or not now. With nothing to merge (the work touched no repo, or
+ * no repo of it has an open pull request) there are the last two only.
+ */
+export const handoverChoices = (mergeable: boolean) =>
+  HANDOVER_CHOICES.filter((c) => mergeable || c.core !== 'merge').map((c) =>
+    mergeable
+      ? c
+      : {
+          ...c,
+          detail:
+            c.core === 'change'
+              ? 'Your next line here becomes work.'
+              : 'Nothing happens. This stays here for when you are ready.',
+        },
+  );
+
+/** The three choices a handover's question carries when there is something to merge, in this order. */
 export const HANDOVER_CHOICES = [
   {
     core: 'merge',
     how: 'merge',
     label: 'Good: merge it',
     detail:
-      'Mycroft merges the pull requests. Nothing is deployed: deploying is not part of this yet.',
+      'Mycroft merges the open pull requests. A repo with no pull request is left as it stands. Nothing is deployed: deploying is not part of this yet.',
   },
   {
     core: 'change',
