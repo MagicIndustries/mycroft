@@ -58,6 +58,8 @@ export type CoreStep =
       model?: string;
       /** What it finds or makes is something the operator asked to be told or shown: its result is told at once. */
       tell?: boolean;
+      /** A piece that came to a problem whose ground this one takes over: that piece is set aside. */
+      covers?: number;
     }
   /** Add something to a piece of work that is under way. */
   | { do: 'pass_note'; work: number; text: string }
@@ -214,6 +216,7 @@ export const CORE_SCHEMA = {
           skills: { type: 'array', items: { type: 'string' } },
           model: { type: 'string' },
           tell: { type: 'boolean' },
+          covers: { type: 'integer' },
         },
         required: ['do'],
       },
@@ -280,6 +283,7 @@ What you return
     - "skills": names from the skills index, when the piece should be done the way a skill sets out (for example "tdd" for work to be done test first). Its worker reads them before it starts. Name a skill only when the operator asked for it or the work plainly calls for it.
     - "model": the model the piece's worker is to run on, in the operator's word for it ("haiku", "sonnet", "opus"), only when their line asks for one for this work ("use haiku for this", "do it on opus"). Leave it out otherwise: the usual routing then chooses, and you never choose a model yourself.
     - "tell": true when what the piece finds out or makes is itself what the operator asked to be told or shown: research, a question answered, a file or a figure they asked to see. Its result is then told to them the moment it finishes. Leave it out for work whose result is a change made.
+    - "covers": the number of a piece that has a problem, when this new piece does what that one was for, in whole or as part of something wider. That piece is then set aside, so it no longer stands as a problem. Give it whenever you start work that makes a failed piece unneeded; a piece left as a problem keeps telling the operator the thread has a problem.
   - "pass_note" with "work" (the item's number) and "text": add something to a piece of work that is under way. The worker gets the text while it works and carries on.
   - "restart_work" with "work" and "change": set a piece of work aside and start it afresh with the change. "change" says what is now wanted instead, in full. Give "title" too when the old title no longer fits what is wanted. Give "model" too, as for "start_work", when the operator's line asks for the piece to run on a named model ("use opus for that check"); never say in "reply" that a piece runs on a model unless you gave "model" for it.
   - "stop_work" with "work": end one piece of work and set it aside.
@@ -294,6 +298,7 @@ Decide it yourself; do not ask which the operator meant.
 - If the line contradicts what a piece of work is doing ("no, do it this way instead", "not X, Y"), restart that piece with the change. What it had done is set aside, not lost. In your reply name what you set aside and say it has been kept.
 - If the line is about something that fits no piece under way, start a new piece.
 A piece that is finished, set aside or has a problem cannot take a note: start a new piece, or restart it with the change.
+A piece that has a problem stays a problem until it is restarted, covered by a new piece ("covers") or stopped. When the operator says a failed piece is no longer needed, or its questions have been answered some other way, stop it with "stop_work".
 
 Where the work is done
 
@@ -443,10 +448,12 @@ function readStep(value: unknown): CoreStep | null {
       (name) => text(name, SKILL_NAME_CHARS) ?? [],
     );
     const model = text(s['model'], SKILL_NAME_CHARS);
+    const covers = itemNumber(s['covers']);
     return {
       do: kind,
       title: text(s['title'], TITLE_CHARS) ?? ask.slice(0, 60),
       ask,
+      ...(covers === null ? {} : { covers }),
       ...(model ? { model } : {}),
       ...(s['tell'] === true ? { tell: true } : {}),
       ...(s['scratch'] === true ? { scratch: true } : {}),

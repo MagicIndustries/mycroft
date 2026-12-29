@@ -317,6 +317,17 @@ describe('coreStatus', () => {
     expect(line('problem', [item(1, { state: 'done' }), wrong])).toBe(
       'Has a problem: "Count to 60" ended twice with nothing to show',
     );
+    // When it failed is said, so an old failure is not read as a new one.
+    const at = new Date(2026, 11, 29, 14, 5);
+    const clock = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const day = at.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    const timed = [{ ...wrong, finished_at: at.toISOString() }];
+    expect(line('problem', timed, { now: new Date(2026, 11, 29, 18, 0) })).toBe(
+      `Has a problem: "Count to 60" ended twice with nothing to show, at ${clock}`,
+    );
+    expect(line('problem', timed, { now: new Date(2026, 11, 30, 9, 0) })).toBe(
+      `Has a problem: "Count to 60" ended twice with nothing to show, on ${day} at ${clock}`,
+    );
     expect(line('problem', [{ ...wrong, note: null }])).toBe(
       'Has a problem: "Count to 60" came to a problem',
     );

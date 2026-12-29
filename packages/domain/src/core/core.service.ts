@@ -451,6 +451,12 @@ async function carryOut(
           ...(entry ? { line: entry.id } : {}),
         });
         done.launch.push((await workService.add(thread, order)).id);
+        // A failed piece this one takes over from no longer stands as a
+        // problem. Only a piece that has a problem: live work is never
+        // ended by a new piece starting.
+        const covered = step.covers === undefined ? undefined : await find(step.covers);
+        if (covered?.state === 'problem')
+          await workService.setAside(covered, `Set aside: "${step.title}" does what it was for.`);
       } else if (step.do === 'hold') {
         await workService.hold(thread);
       } else if (step.do === 'resume') {
@@ -1379,6 +1385,7 @@ export const coreService = {
         replaces_id: i.replaces_id,
         work_thread_id: i.workThread_id,
         note: i.note,
+        finished_at: i.finishedAt ? new Date(i.finishedAt).toISOString() : null,
       })),
       deliveries: deliveries.map((d) => ({
         id: d.id,

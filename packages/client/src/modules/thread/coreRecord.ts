@@ -176,6 +176,8 @@ export interface WorkItemLike {
   replaces_id: number | null;
   /** Why it stands as it does, when there is a reason on record. */
   note?: string | null;
+  /** When it ended, however it ended. */
+  finished_at?: string | null;
 }
 
 export interface WorkRow {
@@ -275,6 +277,20 @@ function problemSaid(item: WorkItemLike): string {
 }
 
 /**
+ * When a piece came to its problem, as the end of a sentence: ", at 14:05"
+ * today, ", on 29 Dec at 14:05" on any other day. Nothing when no time is on
+ * record. Without it an old failure reads as one that has just happened.
+ */
+function whenSaid(at: string | null | undefined, now: Date): string {
+  const then = at ? new Date(at) : null;
+  if (!then || Number.isNaN(then.getTime())) return '';
+  const clock = then.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (then.toDateString() === now.toDateString()) return `, at ${clock}`;
+  const day = then.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return `, on ${day} at ${clock}`;
+}
+
+/**
  * The one sentence that says how a thread Mycroft's core speaks for stands,
  * from its `coreState` and its work items. Nothing in it is about sessions,
  * models or agents. `items` is null until the work list has been read: the
@@ -283,7 +299,7 @@ function problemSaid(item: WorkItemLike): string {
 export function coreStatus(
   state: CoreCardState | undefined,
   items: readonly WorkItemLike[] | null,
-  facts: { asks?: number; closed?: boolean } = {},
+  facts: { asks?: number; closed?: boolean; now?: Date } = {},
 ): CoreStatus {
   const of = (wanted: WorkItemState) => (items ?? []).filter((i) => i.state === wanted);
   const said = (head: string, detail: string | null, mark: string, tone: string): CoreStatus => ({
@@ -304,7 +320,7 @@ export function coreStatus(
     const detail = !first
       ? null
       : wrong.length === 1
-        ? problemSaid(first)
+        ? `${problemSaid(first)}${whenSaid(first.finished_at, facts.now ?? new Date())}`
         : `${pieces(wrong.length)} came to a problem`;
     return said('Has a problem', detail, '✕', 'text-destructive');
   }

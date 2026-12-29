@@ -24,6 +24,8 @@ export const ThreadCoreViewSchema = z.object({
       work_thread_id: z.number().int().nullable(),
       /** Why it stands as it does, in words: what it waits for, or what went wrong. */
       note: z.string().nullable(),
+      /** When it ended, however it ended; null while it has not. */
+      finished_at: z.string().nullable(),
     }),
   ),
   /**

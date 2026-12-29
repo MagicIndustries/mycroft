@@ -86,6 +86,17 @@ describe("the core's decision", () => {
     ]);
   });
 
+  it('keeps the failed piece a new piece takes over from', () => {
+    const read = readDecision({
+      understood: 'a',
+      reply: 'b',
+      work: [{ do: 'start_work', title: 'Key check', ask: 'Check the key.', covers: '#10' }],
+    });
+    expect(read?.steps).toEqual([
+      { do: 'start_work', title: 'Key check', ask: 'Check the key.', covers: 10 },
+    ]);
+  });
+
   it('leaves out an entry without what its kind needs, and a kind it does not know', () => {
     const read = readDecision({
       understood: 'a',
