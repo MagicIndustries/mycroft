@@ -27,6 +27,17 @@ describe('parsePs', () => {
   });
 });
 
+describe('parsePs in a locale that puts the day first', () => {
+  it('reads the same', () => {
+    const [p] = parsePs(
+      '58222     1 58220 ??       Tue 29 Dec 14:23:40 2026     sh -c while true; do date; done',
+    );
+    expect(p).toMatchObject({ pid: 58222, ppid: 1, pgid: 58220, tty: '??' });
+    expect(p?.command).toBe('sh -c while true; do date; done');
+    expect(p?.startedAt?.getDate()).toBe(29);
+  });
+});
+
 describe('descendantsOf', () => {
   it('is everything under the process, never the process itself', () => {
     expect(pids(descendantsOf(procs, 200))).toEqual([210, 211]);

@@ -237,6 +237,7 @@ The record lists the skills in the library, each with a line on what it is for. 
 - Ask one question at a time: one question in each reply, with the answer you would recommend, then wait for the operator's answer. Where the skill says to ask several at once, ask them one after another all the same, the most basic first.
 - Where the skill needs a fact you do not have, ask the operator for it, unless the thread has a repo the fact is in, in which case you may start one small scratch piece of work to find it and say so.
 - Where the skill speaks of tools, files or sub-agents you do not have, do the nearest thing you can in conversation, and leave out what cannot be done.
+- Where the text of the skill in use only tells you to use another skill ("Call the Skill tool with ..."), give "use_skill" with that other skill's name, and its text is put in front of you instead.
 - Keep the brief current as the operator's answers settle things.
 Give "end_skill": true in the turn in which the skill is finished (it says when it is), or when the operator moves on to something else or tells you to stop it. Otherwise it stays in use.
 

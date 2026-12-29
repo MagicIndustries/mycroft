@@ -554,6 +554,10 @@ async function raiseAsk(
   );
 }
 
+// How many skills one turn may take up one after another: the one asked for,
+// and the one that one's text points at. A bound on a loop, not a measure.
+const SKILL_HOPS = 2;
+
 /** What a turn came to, as it is recorded. */
 interface Turn {
   action: string;
@@ -659,9 +663,11 @@ async function runTurn(
       let decision = await decide(record);
       calls = [{ job: 'core', model: using.name, ok: true, durationMs: Date.now() - asked }];
       // A skill taken up: read again with its text in front of the model, so
-      // this same turn already follows it.
-      const wanted = skills.find((k) => k.name === decision.useSkill);
-      if (wanted && wanted.name !== skill) {
+      // this same turn already follows it. A skill whose text only points at
+      // another (grill-me says to use grilling) is followed to that one.
+      for (let hop = 0; hop < SKILL_HOPS; hop++) {
+        const wanted = skills.find((k) => k.name === decision.useSkill);
+        if (!wanted || wanted.name === skill) break;
         asked = Date.now();
         decision = await decide({
           ...record,

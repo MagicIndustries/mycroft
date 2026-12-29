@@ -40,9 +40,10 @@ export interface Proc {
 export function parsePs(out: string): Proc[] {
   const procs: Proc[] = [];
   for (const line of out.split('\n')) {
-    // lstart is five words: Tue Dec 29 14:10:01 2026.
+    // lstart is five words: Tue Dec 29 14:10:01 2026 (ps is run in the C
+    // locale; one that puts the day first reads the same way).
     const hit =
-      /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line);
+      /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\S+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line);
     if (!hit) continue;
     const started = new Date(hit[5] ?? '');
     procs.push({
