@@ -28,6 +28,7 @@ import { BriefPanel } from './BriefPanel.js';
 import {
   CORE_TABS,
   type CoreTabChoice,
+  coreAsksFor,
   coreCardWord,
   coreStatus,
   coreTabsByThread,
@@ -410,13 +411,16 @@ function RowPanel({
   under,
   at,
   now,
+  waiting,
 }: {
   thread: ThreadCard;
   under: ThreadCard[];
   at: { top: number; left: number };
   now: Date;
+  /** Everything waiting on the operator, for what a core thread is asking. */
+  waiting: readonly NeedsYouItem[];
 }) {
-  if (thread.core) return <CoreRowPanel thread={thread} at={at} />;
+  if (thread.core) return <CoreRowPanel thread={thread} at={at} waiting={waiting} />;
   const busy = thread.workers.filter((w) => w.state === 'working');
   const doing =
     thread.blocked ??
@@ -536,20 +540,50 @@ function coreProject(thread: ThreadCard): string | null {
  * The hover card of a thread Mycroft's core speaks for: its title, how it
  * stands, and what it asks. Nothing about what is at work for it.
  */
-function CoreRowPanel({ thread, at }: { thread: ThreadCard; at: { top: number; left: number } }) {
+function CoreRowPanel({
+  thread,
+  at,
+  waiting,
+}: {
+  thread: ThreadCard;
+  at: { top: number; left: number };
+  waiting: readonly NeedsYouItem[];
+}) {
   const project = coreProject(thread);
+  // What Mycroft is asking here, whole and in its own words, with the choices.
+  const asks = coreAsksFor(waiting, thread.id);
   return (
     <div
       role="tooltip"
-      className="pointer-events-none fixed z-30 w-80 rounded-md border bg-card p-3 text-xs shadow-lg"
-      style={{ left: at.left, top: Math.max(8, Math.min(at.top, window.innerHeight - 280)) }}
+      className={cn(
+        'pointer-events-none fixed z-30 max-h-[80vh] overflow-hidden rounded-md border bg-card p-3 text-xs shadow-lg',
+        // The whole ask is shown, so the panel is wider when there is one.
+        asks.length > 0 ? 'w-[28rem]' : 'w-80',
+      )}
+      style={{
+        left: at.left,
+        top: Math.max(8, Math.min(at.top, window.innerHeight - (asks.length > 0 ? 420 : 280))),
+      }}
     >
       <p className="font-medium">{thread.title}</p>
       <p className="mt-0.5">
-        <CoreStatusLine thread={thread} />
+        <CoreStatusLine thread={thread} {...(asks.length > 0 ? { asks: asks.length } : {})} />
       </p>
       {project ? <p className="mt-0.5 text-[11px] text-muted-foreground">{project}</p> : null}
-      {thread.blocked ? (
+      {asks.map((ask) => (
+        <div key={ask.question} className="mt-2 border-l-2 border-warning pl-2">
+          <p className="text-[11px] uppercase tracking-wide text-warning">Mycroft asks</p>
+          <p className="whitespace-pre-wrap">{ask.question}</p>
+          {ask.choices.length > 0 ? (
+            <ol className="mt-1 list-decimal pl-4 text-muted-foreground">
+              {ask.choices.map((choice) => (
+                <li key={choice}>{choice}</li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
+      ))}
+      {asks.length === 0 && thread.blocked ? (
         <p className="mt-2 line-clamp-4 whitespace-pre-wrap">{thread.blocked}</p>
       ) : null}
     </div>
@@ -686,6 +720,7 @@ function Rail({
   items,
   selection,
   finished,
+  waiting,
   now,
   onPick,
   onArrange,
@@ -718,6 +753,8 @@ function Rail({
   all: ListedThread[];
   /** The threads whose work stopped while the operator was looking elsewhere. */
   finished: ReadonlyMap<number, string>;
+  /** Everything waiting on the operator: a core thread's row panel shows what it asks, in full. */
+  waiting: readonly NeedsYouItem[];
   /** The new pinned list after a drag or a pin button; absent when the operator may not change it. */
   onArrange?: (pinned: number[]) => void;
   selection: number[];
@@ -1138,7 +1175,13 @@ function Rail({
       ) : null}
       {cards.map((card) => drawCard(card))}
       {looked ? (
-        <RowPanel thread={looked.thread} under={looked.under} at={looked.at} now={now} />
+        <RowPanel
+          thread={looked.thread}
+          under={looked.under}
+          at={looked.at}
+          now={now}
+          waiting={waiting}
+        />
       ) : null}
       <p className="px-3 py-2 text-[10px] leading-4 text-muted-foreground">
         <span className="text-primary">◆</span> System · <span className="text-primary">▪</span>{' '}
@@ -3258,7 +3301,8 @@ export function ThreadConsole() {
                 {capacity.limit === null && capacity.working === 1 ? '' : 's'} working
               </>
             ) : (
-              underWayWords(underWay)
+              // The limit is shown again, as it was when sessions were counted.
+              underWayWords(underWay, capacity.limit)
             )}
             {queuedForRoom > 0 ? ` · ${queuedForRoom} waiting for room` : ''}
           </Link>
@@ -3399,6 +3443,7 @@ export function ThreadConsole() {
             : {})}
           items={rail}
           all={listed}
+          waiting={needItems}
           system={{
             items: systemRail,
             all: systemListed,

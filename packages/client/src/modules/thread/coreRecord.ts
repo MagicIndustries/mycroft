@@ -112,9 +112,38 @@ export function piecesUnderWay(
   return pieces + Math.max(0, sessionsWorking - theirs);
 }
 
-/** "1 piece of work under way", "3 pieces of work under way". */
-export const underWayWords = (count: number): string =>
-  `${count} ${count === 1 ? 'piece' : 'pieces'} of work under way`;
+/**
+ * "1 piece of work under way", "3 pieces of work under way"; with the limit
+ * the operator keeps on how much may be at work at once, "3 of 6 pieces of
+ * work under way", so the top bar shows how much room is left as it did when
+ * it counted sessions.
+ */
+export const underWayWords = (count: number, limit: number | null = null): string =>
+  limit === null
+    ? `${count} ${count === 1 ? 'piece' : 'pieces'} of work under way`
+    : `${count} of ${limit} pieces of work under way`;
+
+/** One thing waiting on the operator, as far as a thread's row asks. */
+export interface WaitingLike {
+  thread_id: number | null;
+  question: { question: string; status: string; options: readonly { label: string }[] } | null;
+}
+
+/**
+ * What Mycroft is asking the operator in a thread, in full and in its own
+ * words: each open question with its choices, oldest first. The row's panel
+ * shows them whole, so the ask can be read without opening the thread.
+ */
+export function coreAsksFor(
+  waiting: readonly WaitingLike[],
+  threadId: number,
+): { question: string; choices: string[] }[] {
+  return waiting.flatMap((item) =>
+    item.thread_id === threadId && item.question && item.question.status === 'open'
+      ? [{ question: item.question.question, choices: item.question.options.map((o) => o.label) }]
+      : [],
+  );
+}
 
 type Mark = { shape: string; word: string; tone: string };
 

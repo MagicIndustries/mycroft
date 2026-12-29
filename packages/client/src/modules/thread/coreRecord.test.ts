@@ -14,6 +14,7 @@ import {
   stepDetail,
   tabFor,
   tabLabel,
+  coreAsksFor,
   underWayWords,
   WORK_MARK,
   withCoreTab,
@@ -241,6 +242,33 @@ describe('work under way, as the top bar counts it', () => {
     expect(underWayWords(1)).toBe('1 piece of work under way');
     expect(underWayWords(0)).toBe('0 pieces of work under way');
     expect(underWayWords(4)).toBe('4 pieces of work under way');
+  });
+
+  it('shows the limit when the operator keeps one', () => {
+    expect(underWayWords(2, 6)).toBe('2 of 6 pieces of work under way');
+    expect(underWayWords(1, 6)).toBe('1 of 6 pieces of work under way');
+    expect(underWayWords(2, null)).toBe('2 pieces of work under way');
+  });
+
+  it("gives a thread's open questions in full, with their choices", () => {
+    const long = `${'A step of the plan failed. '.repeat(20)}What do you want done?`;
+    const waiting = [
+      {
+        thread_id: 7,
+        question: {
+          question: long,
+          status: 'open',
+          options: [{ label: 'Try it again' }, { label: 'Stop' }],
+        },
+      },
+      { thread_id: 7, question: { question: 'Old', status: 'answered', options: [] } },
+      { thread_id: 8, question: { question: 'Other thread', status: 'open', options: [] } },
+      { thread_id: 7, question: null },
+    ];
+    expect(coreAsksFor(waiting, 7)).toEqual([
+      { question: long, choices: ['Try it again', 'Stop'] },
+    ]);
+    expect(coreAsksFor(waiting, 9)).toEqual([]);
   });
 });
 
