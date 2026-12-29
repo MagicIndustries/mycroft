@@ -130,3 +130,90 @@ export function coreCardWord(
   if (state === 'held') return { word: 'held', tone: 'text-muted-foreground' };
   return null;
 }
+
+/** How a core thread stands, said once: under its title and on its card in the list. */
+export interface CoreStatus {
+  /** The state in a word or two: "Working", "Needs you", "Has a problem", "Held by you", "Quiet". */
+  head: string;
+  /** What that means here, when there is something to add. */
+  detail: string | null;
+  /** The two together, as one sentence. */
+  line: string;
+  mark: string;
+  tone: string;
+}
+
+const pieces = (n: number) => (n === 1 ? '1 piece' : `${n} pieces`);
+
+/** A reason on record, cut to its first sentence without the full stop. */
+function firstSentence(text: string): string {
+  const line = (text.trim().split('\n')[0] ?? '').trim();
+  const end = line.search(/[.!?](\s|$)/);
+  const sentence = end > 0 ? line.slice(0, end) : line;
+  return sentence.length > 140 ? `${sentence.slice(0, 139)}…` : sentence;
+}
+
+/** What went wrong with a piece, as part of a sentence: `"Count to 60" ended twice with nothing to show`. */
+function problemSaid(item: WorkItemLike): string {
+  const why = item.note ? firstSentence(item.note) : '';
+  if (!why) return `"${item.title}" came to a problem`;
+  // The reasons on record speak of the piece as "It": the title takes its place.
+  if (/^it\s/i.test(why)) return `"${item.title}" ${why.slice(3)}`;
+  return `"${item.title}": ${why}`;
+}
+
+/**
+ * The one sentence that says how a thread Mycroft's core speaks for stands,
+ * from its `coreState` and its work items. Nothing in it is about sessions,
+ * models or agents. `items` is null until the work list has been read: the
+ * sentence is then the state alone, and never a guess.
+ */
+export function coreStatus(
+  state: CoreCardState | undefined,
+  items: readonly WorkItemLike[] | null,
+  facts: { asks?: number; closed?: boolean } = {},
+): CoreStatus {
+  const of = (wanted: WorkItemState) => (items ?? []).filter((i) => i.state === wanted);
+  const said = (head: string, detail: string | null, mark: string, tone: string): CoreStatus => ({
+    head,
+    detail,
+    line: detail ? `${head}: ${detail}` : head,
+    mark,
+    tone,
+  });
+  if (facts.closed) return said('Closed', null, '✓', 'text-muted-foreground');
+  if (state === 'needs_you') {
+    const asks = Math.max(facts.asks ?? 0, of('needs_operator').length, 1);
+    return said('Needs you', asks === 1 ? '1 question' : `${asks} questions`, '!', 'text-warning');
+  }
+  if (state === 'problem') {
+    const wrong = of('problem').sort((a, b) => b.id - a.id);
+    const first = wrong[0];
+    const detail = !first
+      ? null
+      : wrong.length === 1
+        ? problemSaid(first)
+        : `${pieces(wrong.length)} came to a problem`;
+    return said('Has a problem', detail, '✕', 'text-destructive');
+  }
+  if (state === 'working') {
+    const under = of('working').length;
+    const waiting = of('waiting').length;
+    const detail =
+      under === 0
+        ? null
+        : `${pieces(under)} under way${waiting > 0 ? `, ${waiting} waiting to start` : ''}`;
+    return said('Working', detail, '◐', 'text-primary');
+  }
+  if (state === 'held') return said('Held by you', null, '⏸', 'text-muted-foreground');
+  if (items === null) return said('Quiet', null, '○', 'text-muted-foreground');
+  const live = items.filter((i) => i.state !== 'set_aside');
+  const waiting = of('waiting').length;
+  const detail =
+    live.length === 0
+      ? 'nothing started yet'
+      : waiting > 0
+        ? `${pieces(waiting)} waiting to start`
+        : 'everything asked for is done';
+  return said('Quiet', detail, '○', 'text-muted-foreground');
+}

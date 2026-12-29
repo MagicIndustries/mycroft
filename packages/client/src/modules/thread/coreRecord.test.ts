@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CORE_TABS,
   coreCardWord,
+  coreStatus,
   PLAIN_TABS,
   STEP_MARK,
   stepDetail,
@@ -140,5 +141,81 @@ describe('the brief', () => {
     ];
     expect(stepDetail(steps, 2, 'a')).toEqual({ ask: 'do it', result: 'did it' });
     expect(stepDetail(steps, 2, 'b')).toBeNull();
+  });
+});
+
+describe('coreStatus', () => {
+  const line = (...args: Parameters<typeof coreStatus>) => coreStatus(...args).line;
+
+  it('counts the pieces under way, and those still to start', () => {
+    expect(line('working', [item(1, { state: 'working' }), item(2, { state: 'working' })])).toBe(
+      'Working: 2 pieces under way',
+    );
+    expect(
+      line('working', [item(1, { state: 'working' }), item(2), item(3, { state: 'done' })]),
+    ).toBe('Working: 1 piece under way, 1 waiting to start');
+  });
+
+  it('counts what waits on the operator, from the asks shown or the work items', () => {
+    expect(line('needs_you', [])).toBe('Needs you: 1 question');
+    expect(line('needs_you', [item(1, { state: 'needs_operator' })], { asks: 2 })).toBe(
+      'Needs you: 2 questions',
+    );
+    expect(
+      line('needs_you', [
+        item(1, { state: 'needs_operator' }),
+        item(2, { state: 'needs_operator' }),
+      ]),
+    ).toBe('Needs you: 2 questions');
+  });
+
+  it('names the piece that came to a problem, and why', () => {
+    const wrong = item(4, {
+      title: 'Count to 60',
+      state: 'problem',
+      note: 'It ended twice with nothing to show.',
+    });
+    expect(line('problem', [item(1, { state: 'done' }), wrong])).toBe(
+      'Has a problem: "Count to 60" ended twice with nothing to show',
+    );
+    expect(line('problem', [{ ...wrong, note: null }])).toBe(
+      'Has a problem: "Count to 60" came to a problem',
+    );
+    expect(line('problem', [{ ...wrong, note: 'No room on the disk. More follows.' }])).toBe(
+      'Has a problem: "Count to 60": No room on the disk',
+    );
+    expect(line('problem', [wrong, item(5, { state: 'problem' })])).toBe(
+      'Has a problem: 2 pieces came to a problem',
+    );
+  });
+
+  it('says held, and the three ways of being quiet', () => {
+    expect(line('held', [item(1, { state: 'held' })])).toBe('Held by you');
+    expect(line('quiet', [])).toBe('Quiet: nothing started yet');
+    expect(line('quiet', [item(1, { state: 'set_aside' })])).toBe('Quiet: nothing started yet');
+    expect(line('quiet', [item(1, { state: 'done' }), item(2, { state: 'set_aside' })])).toBe(
+      'Quiet: everything asked for is done',
+    );
+    expect(line('quiet', [item(1, { state: 'done' }), item(2)])).toBe(
+      'Quiet: 1 piece waiting to start',
+    );
+  });
+
+  it('says the state alone until the work list has been read, and closed when closed', () => {
+    expect(line('quiet', null)).toBe('Quiet');
+    expect(line('working', null)).toBe('Working');
+    expect(line('problem', null)).toBe('Has a problem');
+    expect(line(undefined, null)).toBe('Quiet');
+    expect(line('working', [item(1, { state: 'working' })], { closed: true })).toBe('Closed');
+  });
+
+  it('never speaks of sessions, models or agents', () => {
+    const all = (['working', 'needs_you', 'problem', 'held', 'quiet'] as const).map((s) =>
+      line(
+        s,
+        WORK_ITEM_STATE.map((state, i) => item(i + 1, { state })),
+      ),
+    );
+    expect(all.join(' ')).not.toMatch(/session|model|agent|worker/i);
   });
 });
