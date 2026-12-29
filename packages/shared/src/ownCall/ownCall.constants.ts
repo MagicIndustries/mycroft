@@ -24,5 +24,7 @@ export const OWN_CALL_JOB = [
   'project_areas',
   // The done gate's independent reviewer (threads/reviewer.ts).
   'review',
+  // Mycroft's core reading a line typed in a thread it speaks for (core/model.ts).
+  'core',
 ] as const;
 export type OwnCallJob = (typeof OWN_CALL_JOB)[number];

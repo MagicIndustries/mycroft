@@ -2,6 +2,8 @@ import type { QuestionAnswer } from '@app/shared/operatorQuestion/question.js';
 import { plansService } from '../threads/plans.service.js';
 // Takes the first line of a thread that holds a list of work (registers itself).
 import '../threads/intake.service.js';
+// Mycroft's core reads the lines of the threads it speaks for (registers itself).
+import '../core/core.service.js';
 // The done gate holds finished work until it is delivered (registers itself).
 import '../threads/delivery.service.js';
 import { questionsService } from '../questions/questions.service.js';
