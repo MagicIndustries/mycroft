@@ -261,6 +261,11 @@ export async function deleteTree(thread: ThreadRow, actor: Actor): Promise<numbe
   const ids = tree.map((t) => t.id);
   await endSessions(ids, actor, false);
   for (const id of ids) await removeFolders(id).catch(() => undefined);
+  // The core's work items first, newest first: each names the thread its
+  // worker worked in, its packet and the item it replaced, all removed below.
+  for (const id of ids)
+    for (const item of (await workItemRepository.findForThread(id)).reverse())
+      await workItemRepository.remove(item.id, actor);
   // Children before parents, so nothing is removed while another row points at it.
   for (const id of [...ids].reverse()) {
     await resultPacketRepository.removeMany({ thread_id: id }, actor);
@@ -284,14 +289,12 @@ export async function deleteTree(thread: ThreadRow, actor: Actor): Promise<numbe
     await termRepository.updateMany({ fromThread_id: id }, { fromThread_id: null }, actor);
     await threadNudgeRepository.removeMany({ thread_id: id }, actor);
     await threadNudgeRepository.removeMany({ child_id: id }, actor);
-    // The core's record of the thread (core/core.service.ts): its turns, its
-    // brief and what amended it, and its work items, before the lines they name.
+    // The core's record of the thread (core/core.service.ts): its turns, and
+    // its brief and what amended it, before the lines they name.
     await coreTurnRepository.removeMany({ thread_id: id }, actor);
     for (const brief of await threadBriefRepository.findForThread(id).then((b) => (b ? [b] : [])))
       await briefAmendmentRepository.removeMany({ brief_id: brief.id }, actor);
     await threadBriefRepository.removeMany({ thread_id: id }, actor);
-    for (const item of (await workItemRepository.findForThread(id)).reverse())
-      await workItemRepository.remove(item.id, actor);
     await threadEntryRepository.removeMany({ thread_id: id }, actor);
     await agentSessionRepository.updateMany(
       { thread_id: id },

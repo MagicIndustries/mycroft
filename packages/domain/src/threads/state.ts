@@ -1,4 +1,4 @@
-import type { ThreadState } from '@app/shared/thread/threadConsole.js';
+import type { CoreThreadState, ThreadState } from '@app/shared/thread/threadConsole.js';
 
 // The parts of a thread that are worked out, not stored: its state, a first
 // title, the name its sessions go by, and which thread a typed name means.
@@ -45,6 +45,46 @@ export function threadState(facts: StateFacts, now: Date): ThreadState {
   if (facts.waiting) return 'waiting';
   if (!facts.prompted && facts.workers.length === 0) return 'unstarted';
   if (!facts.standing && now.getTime() - facts.activeAt.getTime() > STALE_AFTER_MS) return 'stale';
+  return 'idle';
+}
+
+/**
+ * How a thread Mycroft's core speaks for stands, from its work items and
+ * nothing else; its sessions are never read. Most pressing first, as for any
+ * thread: something waiting on the operator, then a problem, then work under
+ * way, then work the operator held; otherwise it is quiet.
+ */
+export function coreState(facts: {
+  closedAt: Date | null;
+  items: { state: string }[];
+  /** Questions waiting on the operator in the thread. */
+  questions: number;
+}): CoreThreadState {
+  const any = (state: string) => facts.items.some((i) => i.state === state);
+  if (facts.closedAt) return 'quiet';
+  if (facts.questions > 0 || any('needs_operator')) return 'needs_you';
+  if (any('problem')) return 'problem';
+  if (any('working')) return 'working';
+  if (any('held')) return 'held';
+  return 'quiet';
+}
+
+/**
+ * The same, in the words every thread's state is given in, for a console that
+ * knows only those. There is no word there for held: it reads as idle, and
+ * `coreState` on the card says which it is. Work that is only waiting to
+ * start reads as waiting.
+ */
+export function coreThreadState(
+  core: CoreThreadState,
+  items: { state: string }[],
+  closedAt: Date | null = null,
+): ThreadState {
+  if (closedAt) return 'done';
+  if (core === 'needs_you') return 'needs_you';
+  if (core === 'problem') return 'stuck';
+  if (core === 'working') return 'running';
+  if (core === 'quiet' && items.some((i) => i.state === 'waiting')) return 'waiting';
   return 'idle';
 }
 

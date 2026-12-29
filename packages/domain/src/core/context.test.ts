@@ -26,16 +26,16 @@ describe("the core's context", () => {
       brief: { summary: 'Rework how the hub shows Klik pictures.', wants: 'A list.' },
       amendments: ['A list, not a grid.'],
       items: [
-        { title: 'Build the list', state: 'working' },
-        { title: 'Bigger thumbnails', state: 'waiting' },
+        { id: 4, title: 'Build the list', state: 'working', ask: 'Build it.' },
+        { id: 5, title: 'Bigger thumbnails', state: 'waiting', replaces: 3 },
       ],
       questions: ['Which screen first?'],
     });
     expect(text).toContain('- What the work is: Rework how the hub shows Klik pictures.');
     expect(text).toContain('- What the operator wants: A list.');
     expect(text).toContain('1. A list, not a grid.');
-    expect(text).toContain('- [working] Build the list');
-    expect(text).toContain('- [waiting] Bigger thumbnails');
+    expect(text).toContain('- #4 [working] Build the list Asked: Build it.');
+    expect(text).toContain('- #5 [waiting] Bigger thumbnails (took the place of #3)');
     expect(text).toContain('1. Which screen first?');
   });
 
@@ -63,5 +63,12 @@ describe("the core's context", () => {
     const prompt = corePrompt(empty, '  make it a list  ');
     expect(prompt.indexOf('THE RECORD')).toBeLessThan(prompt.indexOf("THE OPERATOR'S LINE"));
     expect(prompt.endsWith('make it a list')).toBe(true);
+  });
+
+  it('puts what happened in place of a line, for a turn nothing typed set off', () => {
+    const prompt = corePrompt(empty, '', 'The piece of work "Poem" is finished.');
+    expect(prompt).not.toContain("THE OPERATOR'S LINE");
+    expect(prompt).toContain('WHAT HAPPENED');
+    expect(prompt.endsWith('The piece of work "Poem" is finished.')).toBe(true);
   });
 });

@@ -9,6 +9,8 @@ import {
   matchByName,
   sessionName,
   threadState,
+  coreState,
+  coreThreadState,
   brief,
   reportBack,
 } from './state.js';
@@ -190,5 +192,41 @@ describe('closedPrompt', () => {
     expect(
       closedPrompt({ title: 'Child' }, { id: 1, title: 'P', closedAt: new Date() }, 'x'),
     ).toHaveProperty('refused');
+  });
+});
+
+describe('the state of a thread the core speaks for', () => {
+  const of = (states: string[], questions = 0, closedAt: Date | null = null) =>
+    coreState({ closedAt, items: states.map((state) => ({ state })), questions });
+
+  it('comes from its work items', () => {
+    expect(of([])).toBe('quiet');
+    expect(of(['done', 'set_aside'])).toBe('quiet');
+    expect(of(['done', 'working'])).toBe('working');
+    expect(of(['held', 'done'])).toBe('held');
+    expect(of(['problem', 'done'])).toBe('problem');
+    expect(of(['needs_operator'])).toBe('needs_you');
+    expect(of(['waiting'])).toBe('quiet');
+  });
+
+  it('puts what waits on the operator first, then a problem, then work under way', () => {
+    expect(of(['working'], 1)).toBe('needs_you');
+    expect(of(['working', 'problem', 'needs_operator'])).toBe('needs_you');
+    expect(of(['working', 'problem', 'held'])).toBe('problem');
+    expect(of(['working', 'held'])).toBe('working');
+  });
+
+  it('is quiet once closed', () => {
+    expect(of(['working'], 1, new Date())).toBe('quiet');
+  });
+
+  it('reads in the words every thread uses', () => {
+    expect(coreThreadState('working', [])).toBe('running');
+    expect(coreThreadState('needs_you', [])).toBe('needs_you');
+    expect(coreThreadState('problem', [])).toBe('stuck');
+    expect(coreThreadState('held', [])).toBe('idle');
+    expect(coreThreadState('quiet', [])).toBe('idle');
+    expect(coreThreadState('quiet', [{ state: 'waiting' }])).toBe('waiting');
+    expect(coreThreadState('working', [], new Date())).toBe('done');
   });
 });

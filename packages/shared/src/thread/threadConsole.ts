@@ -41,6 +41,14 @@ export const THREAD_STATE = [
 ] as const;
 export type ThreadState = (typeof THREAD_STATE)[number];
 
+// How a thread Mycroft's core speaks for stands, worked out from its work
+// items alone (domain threads/state.ts, coreState). `working`: a piece of its
+// work is under way. `needs_you`: something waits on the operator. `problem`:
+// a piece of work came to a problem. `held`: the operator stopped it and it
+// waits for their "go". `quiet`: none of those.
+export const CORE_THREAD_STATE = ['working', 'needs_you', 'problem', 'held', 'quiet'] as const;
+export type CoreThreadState = (typeof CORE_THREAD_STATE)[number];
+
 /** A session working for a thread, and what it is on. */
 export const ThreadWorkerSchema = z.object({
   session_id: z.number().int(),
@@ -98,6 +106,8 @@ export type ThreadNudgeView = z.infer<typeof ThreadNudgeViewSchema>;
 
 export const ThreadCardSchema = ThreadSchema.extend({
   state: z.enum(THREAD_STATE),
+  /** For a thread Mycroft's core speaks for: how it stands, from its work items. Absent for any other thread. */
+  coreState: z.enum(CORE_THREAD_STATE).optional(),
   project: z.string().nullable(),
   workers: z.array(ThreadWorkerSchema),
   /** Tokens used by the model calls Mycroft made for this thread itself: naming it, choosing its model, checking its actions. */

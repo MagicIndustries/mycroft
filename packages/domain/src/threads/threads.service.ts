@@ -32,6 +32,8 @@ import {
 import { PURPOSE_MEANS, readPurpose, repoRule } from '@app/shared/agentSession/purpose.js';
 import { isWaitingForRoom, WAITING_FOR_ROOM } from '../limits/limits.js';
 import { loadService } from '../node/load.service.js';
+import { coreTurnService } from '../coreTurn/coreTurn.service.js';
+import { workItemService } from '../workItem/workItem.service.js';
 import { needsList } from '../console/needsList.js';
 import { noticeService } from '../notice/notice.service.js';
 import { ownCallService } from '../ownCall/ownCall.service.js';
@@ -77,15 +79,17 @@ import { threadNudgeService } from '../threadNudge/threadNudge.service.js';
 import { orchestratorActionService } from '../orchestratorAction/orchestratorAction.service.js';
 import { noteOwn, own } from '../orchestrator/own.js';
 import {
+  brief,
+  closedPrompt,
+  coreState,
+  coreThreadState,
   finishedUnseen,
   firstTitle,
   matchByName,
-  sessionName,
-  threadState,
-  brief,
-  closedPrompt,
   reportBack,
+  sessionName,
   stuckMail,
+  threadState,
 } from './state.js';
 import { headlineLink, headlineOf } from '@app/shared/thread/headline.js';
 import { voiceOf } from '@app/shared/thread/transcriptVoice.js';
@@ -216,6 +220,11 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     projectLinksService.forThreads(ids),
     operatorQuestionService.findOpen(),
   ]);
+  // The work items of the threads Mycroft's core speaks for: their state is
+  // what those threads show (state.ts, coreState).
+  const workItems = await workItemService.findForThreads(
+    rows.filter((r) => r.core).map((r) => r.id),
+  );
   const ownUse = new Map(
     (await ownCallService.useByThread(ids)).map(({ thread_id, ...use }) => [thread_id, use]),
   );
@@ -361,9 +370,21 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
           lost: lost !== null,
         }
       : null;
+    // A thread the core speaks for stands as its work items do.
+    const pieces = workItems.filter((i) => i.thread_id === row.id);
+    const core = row.core
+      ? coreState({ closedAt: row.closedAt, items: pieces, questions: question ? 1 : 0 })
+      : undefined;
+    const asks = pieces.find((i) => i.state === 'needs_operator');
     const blocked = stuck
       ? (stuck.outcome ?? NOT_HANDED)
-      : (row.attention ?? lost ?? (question ? `Asks you: ${firstTitle(question.question)}` : null));
+      : (row.attention ??
+        lost ??
+        (question
+          ? `Asks you: ${firstTitle(question.question)}`
+          : asks
+            ? `Asks you: ${firstTitle(asks.note ?? asks.title)}`
+            : null));
     // Held only for want of room: it starts by itself, and wants nothing of the operator.
     const waitingForRoom = stuck ? isWaitingForRoom(stuck.outcome) : false;
     const activeAt = latest(
@@ -403,33 +424,37 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
         row.origin_session_id === null ? null : (titleOf.get(row.origin_session_id) ?? null),
       waitingOn: waitingOn.get(row.id) ?? null,
       deploying: deploying.get(row.id) ?? null,
+      ...(core ? { coreState: core } : {}),
       // One of Mycroft's own threads only records; it is never waiting or stale.
       state:
         row.owner === 'mycroft'
           ? ('idle' as const)
-          : row.kind === 'helper'
-            ? // A helper has no session to read a state from: it is at work until it stops.
-              row.closedAt
-              ? ('done' as const)
-              : ('running' as const)
-            : threadState(
-                {
-                  closedAt: row.closedAt,
-                  standing: row.standing,
-                  activeAt,
-                  workers,
-                  needs: needs.length,
-                  starting,
-                  // Only a question, or something Mycroft asked to be looked at,
-                  // is the operator's; a line not handed over or a message lost
-                  // is Mycroft's own trouble.
-                  blocked: !stuck && !lost && blocked !== null,
-                  trouble: (stuck !== undefined && !waitingForRoom) || lost !== null,
-                  waiting: waitingForRoom,
-                  prompted: typed.some((e) => e.kind === 'prompt'),
-                },
-                now,
-              ),
+          : core
+            ? // The core's thread: from its work items, never from sessions.
+              coreThreadState(core, pieces, row.closedAt)
+            : row.kind === 'helper'
+              ? // A helper has no session to read a state from: it is at work until it stops.
+                row.closedAt
+                ? ('done' as const)
+                : ('running' as const)
+              : threadState(
+                  {
+                    closedAt: row.closedAt,
+                    standing: row.standing,
+                    activeAt,
+                    workers,
+                    needs: needs.length,
+                    starting,
+                    // Only a question, or something Mycroft asked to be looked at,
+                    // is the operator's; a line not handed over or a message lost
+                    // is Mycroft's own trouble.
+                    blocked: !stuck && !lost && blocked !== null,
+                    trouble: (stuck !== undefined && !waitingForRoom) || lost !== null,
+                    waiting: waitingForRoom,
+                    prompted: typed.some((e) => e.kind === 'prompt'),
+                  },
+                  now,
+                ),
     };
     return { ...card, unseen: finishedUnseen(card) };
   });
@@ -1866,6 +1891,19 @@ export const threadsService = {
         text: row.attention,
         who: null,
       });
+    // What Mycroft's core said in the thread with nothing typed: a result
+    // that came back, a problem, a stall. A turn a line set off is already
+    // here as what became of that line.
+    if (row.core)
+      for (const turn of await coreTurnService.unpromptedForThread(threadId, RECENT))
+        items.push({
+          key: `c${turn.id}`,
+          at: turn.createdAt,
+          kind: 'mycroft',
+          voice: 'speaks',
+          text: turn.reply,
+          who: null,
+        });
     // Where it came from, and what split out of it.
     const lifecycle = (key: string, at: Date, text: string) =>
       items.push({ key, at, kind: 'lifecycle', voice: 'background', text, who: null });
@@ -1889,6 +1927,9 @@ export const threadsService = {
         });
     }
     for (const child of await threadService.findChildren(threadId)) {
+      // The thread a piece of the core's work is done in is not something the
+      // operator deals with: the core speaks of the work itself.
+      if (child.kind === 'item') continue;
       lifecycle(
         `split-${child.id}`,
         child.createdAt,
@@ -2055,7 +2096,9 @@ export const threadsService = {
             from: nameOf(t),
             question: questionView(q),
           });
-      if (show(progressRule, own) && !deep.has(t.id)) {
+      // What the worker of a piece of the core's work notes as it goes is the
+      // core's to read (the work item's note), not said to the operator.
+      if (show(progressRule, own) && !deep.has(t.id) && !(row.core && t.kind === 'item')) {
         const ids = (await agentSessionService.findForThreads([t.id])).map((s) => s.id);
         for (const line of await busMessageService.findOfKindFrom(ids, 'progress'))
           items.push({
@@ -2341,6 +2384,18 @@ export const threadsService = {
       );
     }
 
+    // The thread a piece of the core's work is done in: the operator talks to
+    // the thread it belongs to, where Mycroft passes it on or changes the work.
+    if (target?.kind === 'item' && line.do !== 'focus') {
+      const parent =
+        target.parent_id === null ? undefined : await threadService.findById(target.parent_id);
+      return said(
+        'error',
+        target.id,
+        `"${target.title}" is a piece of work Mycroft is running for "${parent?.title ?? 'another thread'}", so nothing can be sent to it. Say it there.`,
+      );
+    }
+
     if (line.do === 'focus')
       return target
         ? said('focus', target.id, `On "${target.title}".`)
@@ -2349,6 +2404,15 @@ export const threadsService = {
     // The operator's ways out, handled here at once, never queued behind the
     // thread's other work and never handed to its session (thread 233,
     // 2026-12-28): /stop, /clear and /delete.
+    // In a thread Mycroft's core speaks for, a stop is the core's to carry
+    // out and to answer in its own words: the line goes to it as typed
+    // ("stop", "wait", "hold on", "halt", /stop), and is recorded as a turn.
+    if (line.do === 'stop' && target?.core && !target.closedAt && coreLine) {
+      const typed = input.text.trim().replace(/^@\S+\s*/, '');
+      heardByCore(target, await addEntry(target.id, 'prompt', typed, viaGeneral, actor), actor);
+      return said('sent', target.id, 'Mycroft is reading it.');
+    }
+
     if (line.do === 'stop' || line.do === 'clear' || line.do === 'delete') {
       if (!target)
         return said('error', null, `/${line.do} needs a thread: focus one, or use @name.`);

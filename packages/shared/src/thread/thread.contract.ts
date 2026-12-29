@@ -34,6 +34,8 @@ import {
 // operator works through: every thread and its state, what was said in one,
 // and the one prompt line everything is typed at.
 
+import { ThreadCoreQuerySchema, ThreadCoreViewSchema } from './threadCore.js';
+
 const c = initContract();
 
 export const threadContract = c.router({
@@ -115,6 +117,14 @@ export const threadContract = c.router({
     path: '/console/notices',
     body: NoticeSettleSchema,
     responses: { 200: ThreadSaidSchema },
+  },
+  // The record of a thread Mycroft's core speaks for: its brief, what changed
+  // it, and its work items (domain core/core.service.ts). Empty for any other.
+  core: {
+    method: 'GET',
+    path: '/console/core',
+    query: ThreadCoreQuerySchema,
+    responses: { 200: ThreadCoreViewSchema },
   },
   // What a thread and the threads under it produced, as files.
   outputs: {

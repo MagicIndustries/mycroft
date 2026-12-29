@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CoreRecord } from './context.js';
-import { haltText, readShortcut, statusText } from './shortcuts.js';
+import { haltText, readShortcut, statusText, undoText } from './shortcuts.js';
 
 const record: CoreRecord = {
   title: 'Klik pictures',
@@ -32,8 +32,24 @@ describe("the core's shortcuts", () => {
   });
 
   it('leaves words that may answer a question to the model', () => {
-    for (const line of ['go ahead', 'continue', 'cancel', 'wait', 'yes'])
+    for (const line of ['go ahead', 'continue', 'cancel', 'yes'])
       expect(readShortcut(line)).toBeNull();
+  });
+
+  it('answers the bare words that are a /stop in any other thread', () => {
+    expect(readShortcut('stop')).toBe('stop');
+    expect(readShortcut('halt')).toBe('stop');
+    expect(readShortcut('/stop')).toBe('stop');
+    expect(readShortcut('wait')).toBe('hold');
+    expect(readShortcut('hold on')).toBe('hold');
+    expect(readShortcut('wait, what about the title?')).toBeNull();
+    expect(readShortcut('stop, i need to edit that')).toBeNull();
+  });
+
+  it('knows undo only as the whole line', () => {
+    expect(readShortcut('undo')).toBe('undo');
+    expect(readShortcut('Undo that.')).toBe('undo');
+    expect(readShortcut('undo the title change')).toBeNull();
   });
 
   it('says where a thread stands from the brief when no work exists', () => {
@@ -51,33 +67,51 @@ describe("the core's shortcuts", () => {
     );
   });
 
-  it('lists work items by state and open questions', () => {
+  it('lists work items by state, with what each came to, and open questions', () => {
     const text = statusText({
       ...record,
       items: [
-        { title: 'Build the list', state: 'working' },
-        { title: 'Thumbnails', state: 'needs_operator' },
-        { title: 'Old grid', state: 'done' },
+        { id: 1, title: 'Build the list', state: 'working' },
+        { id: 2, title: 'Thumbnails', state: 'needs_operator' },
+        { id: 3, title: 'Old grid', state: 'done', result: 'Removed in grid.tsx.' },
+        { id: 4, title: 'First go', state: 'set_aside' },
+        { id: 5, title: 'Icons', state: 'held', note: 'Held by you.' },
       ],
       questions: ['Which screen first?'],
     });
-    expect(text).toContain('Now: 1 piece of work under way.');
+    expect(text).toContain('Now: 1 piece of work under way, 1 held, 1 waiting on you.');
     expect(text).toContain('| ● working | Build the list |');
     expect(text).toContain('**⚠ waiting on you** | **Thumbnails**');
-    expect(text).toContain('| ✓ done | Old grid |');
+    expect(text).toContain('| ✓ done | Old grid | Removed in grid.tsx. |');
+    expect(text).toContain('| – left out | First go | Set aside; what it had done is kept. |');
+    expect(text).toContain('**Icons** | Held by you. |');
     expect(text).toContain('Which screen first?');
   });
 
-  it('says nothing is running when a stop or hold finds nothing', () => {
-    const f = { title: 'Klik pictures', running: 0, stopped: false, did: null };
-    expect(haltText('stop', f)).toBe(
-      'Nothing is running in "Klik pictures", so there is nothing to stop.',
+  it('says what a stop, hold or go did, in its own words', () => {
+    const none = { title: 'Klik pictures', pieces: [] };
+    expect(haltText('stop', none)).toBe(
+      'Nothing is under way in "Klik pictures", so there is nothing to stop.',
     );
-    expect(haltText('hold', f)).toContain('nothing to hold');
-    expect(haltText('go', f)).toContain('nothing to set going');
-    expect(haltText('go', { ...f, stopped: true })).toContain('no longer stopped');
-    expect(haltText('stop', { ...f, running: 1, did: 'Stopped "Klik pictures".' })).toBe(
-      'Stopped "Klik pictures".',
-    );
+    expect(haltText('hold', none)).toContain('nothing to hold');
+    expect(haltText('go', none)).toContain('nothing to set going');
+    const one = { title: 'Klik pictures', pieces: ['Build the list'] };
+    expect(haltText('stop', one)).toContain('I have stopped the work in "Klik pictures"');
+    expect(haltText('stop', one)).toContain('"Build the list"');
+    expect(haltText('stop', one)).toContain('until you say "go"');
+    expect(haltText('go', one)).toContain('going again: "Build the list"');
+    const said = haltText('stop', { title: 'T', pieces: ['a', 'b'] });
+    expect(said).toContain('all 2 pieces of work');
+    for (const word of ['session', 'agent', 'worker']) expect(said).not.toContain(word);
+  });
+
+  it('says what an undo did, or that there was nothing to undo', () => {
+    expect(undoText({ undone: null })).toContain('nothing to undo');
+    const said = undoText({
+      undone: { back: 'Count up', dropped: 'Count down', kept: '/tmp/t9' },
+    });
+    expect(said).toContain('brought back "Count up"');
+    expect(said).toContain('stopped "Count down"');
+    expect(said).toContain('kept at /tmp/t9');
   });
 });

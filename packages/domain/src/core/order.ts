@@ -1,0 +1,121 @@
+// A work order: one piece of work, with everything a fresh worker needs to do
+// it knowing nothing else. It is kept whole on the work item (`order`), so a
+// worker can be started again from it at any time. Pure.
+
+export interface WorkOrder {
+  /** A few words naming the piece of work. */
+  title: string;
+  /** What is to be done, in full. */
+  ask: string;
+  /** What the thread this belongs to is for, as it stood when the order was written. */
+  brief: { summary: string; wants: string } | null;
+  /** What changed the brief since it was first written, oldest first. */
+  amendments: string[];
+  /** What the operator changed about the ask: it wins wherever the two disagree. */
+  change?: string;
+  /** The earlier attempt this takes the place of, which was set aside. */
+  replaces?: {
+    title: string;
+    /** Where the earlier attempt's work was kept, when it left any. */
+    kept: string | null;
+    /** Whether the earlier attempt's work is worth reading (it stopped on a question or a problem). */
+    useful: boolean;
+  };
+  /**
+   * Set when a worker has been at this order before and its work may be in
+   * the folder: it ended with nothing to show, was stopped by the operator
+   * and set going again, or was set aside and brought back.
+   */
+  again?: 'ended' | 'held' | 'undone';
+}
+
+const AGAIN: Record<NonNullable<WorkOrder['again']>, string> = {
+  ended:
+    'An earlier attempt at this ended part way without reporting. Whatever it did is still in the folder: look at what is there first, and carry on from it rather than doing it twice.',
+  held: 'This work was stopped part way by the operator and has now been set going again. Whatever was done before is still in the folder: look at what is there first, and carry on from it rather than doing it twice.',
+  undone:
+    'This work was set aside part way and has now been brought back. Whatever was done before is still in the folder (in a repo, a commit named "Set aside" holds what was not committed): look at what is there first, and carry on from it rather than doing it twice.',
+};
+
+const str = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+/** An order as it was stored, read back. What is missing reads as empty, never as a failure. */
+export function readOrder(value: unknown): WorkOrder {
+  const o = (value ?? {}) as Record<string, unknown>;
+  const b = (o['brief'] ?? null) as Record<string, unknown> | null;
+  const r = (o['replaces'] ?? null) as Record<string, unknown> | null;
+  const again = o['again'];
+  const change = str(o['change']);
+  return {
+    title: str(o['title']) ?? '',
+    ask: str(o['ask']) ?? '',
+    brief: b ? { summary: str(b['summary']) ?? '', wants: str(b['wants']) ?? '' } : null,
+    amendments: Array.isArray(o['amendments']) ? o['amendments'].flatMap((a) => str(a) ?? []) : [],
+    ...(change ? { change } : {}),
+    ...(r
+      ? {
+          replaces: {
+            title: str(r['title']) ?? '',
+            kept: str(r['kept']) ?? null,
+            useful: r['useful'] === true,
+          },
+        }
+      : {}),
+    ...(again === 'ended' || again === 'held' || again === 'undone' ? { again } : {}),
+  };
+}
+
+/**
+ * The first and only prompt a worker is given: where it is, the ask, the
+ * brief it serves, and how it must hand its work back. `place` is what the
+ * worker is told about the folder it was started in.
+ */
+export function orderPrompt(order: WorkOrder, place: string): string {
+  const out: string[] = [
+    'You are doing one piece of work for Mycroft, which runs work for its operator. This message is everything you are given: you have no earlier conversation, and nobody will answer a question while you work. Do this one piece and nothing beyond it.',
+    '',
+    place.trim(),
+    '',
+    `THE WORK: ${order.title}`,
+    '',
+    order.ask,
+  ];
+  if (order.change)
+    out.push(
+      '',
+      'A CHANGE FROM THE OPERATOR, made after the work above was written. Where it disagrees with the work above, the change wins:',
+      '',
+      order.change,
+    );
+  if (order.replaces) {
+    const kept = order.replaces.kept ? ` Its work was kept at ${order.replaces.kept}.` : '';
+    out.push(
+      '',
+      order.replaces.useful
+        ? `An earlier attempt at this ("${order.replaces.title}") stopped before it was finished.${kept} Read what it left if that helps, and do the work here, in your own folder.`
+        : `This takes the place of an earlier attempt ("${order.replaces.title}"), which was set aside because what is wanted changed.${kept} Start afresh in your own folder: do not carry that attempt on, and do not change what it left.`,
+    );
+  }
+  if (order.again) out.push('', AGAIN[order.again]);
+  if (order.brief && (order.brief.summary || order.brief.wants)) {
+    out.push('', 'WHAT THIS IS PART OF (background, not more work for you)');
+    if (order.brief.summary) out.push(`- What the whole work is: ${order.brief.summary}`);
+    if (order.brief.wants) out.push(`- What the operator wants from it: ${order.brief.wants}`);
+    if (order.amendments.length > 0)
+      out.push(
+        '- What they changed along the way, oldest first:',
+        ...order.amendments.map((a) => `  - ${a}`),
+      );
+  }
+  out.push(
+    '',
+    'HOW TO HAND IT BACK',
+    '',
+    '- When the work is done, call the mycroft report_result tool once, with kind "result": a summary of what you did in a sentence or two, and where what you made is (the files, with their full paths). Calling it is the last thing you do; your work is not seen until you have.',
+    '- If you cannot finish, call report_result all the same, and say why: kind "blocked" when something outside your reach stops you, kind "error" when it failed, kind "needs_decision" when only the operator can settle something, with the question put plainly.',
+    '- Do not push, merge or open a pull request, and do not start other sessions or split the work into parts. In a repo, commit your work on the branch you were given.',
+    '- Something may reach you from Mycroft while you work, after one of your tool calls. It is the operator adding to this work: take it in and carry on.',
+  );
+  return out.join('\n');
+}

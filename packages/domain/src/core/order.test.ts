@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { orderPrompt, readOrder, type WorkOrder } from './order.js';
+
+const order: WorkOrder = {
+  title: 'Notes folder',
+  ask: 'Make a folder called notes with a file a.txt saying hello.',
+  brief: { summary: 'Two small things.', wants: 'A notes folder and a poem.' },
+  amendments: ['The poem is about bricks.'],
+};
+const PLACE = 'You are working in /tmp/t9, a folder Mycroft made for this thread of work.';
+
+describe('the prompt a worker is started with', () => {
+  it('gives the place, the ask and the brief it serves', () => {
+    const prompt = orderPrompt(order, PLACE);
+    expect(prompt).toContain(PLACE);
+    expect(prompt).toContain('THE WORK: Notes folder');
+    expect(prompt).toContain('Make a folder called notes with a file a.txt saying hello.');
+    expect(prompt).toContain('- What the whole work is: Two small things.');
+    expect(prompt).toContain('- What the operator wants from it: A notes folder and a poem.');
+    expect(prompt).toContain('  - The poem is about bricks.');
+    expect(prompt.indexOf('THE WORK')).toBeLessThan(prompt.indexOf('WHAT THIS IS PART OF'));
+  });
+
+  it('says how the work is handed back, and what the worker must not do', () => {
+    const prompt = orderPrompt(order, PLACE);
+    expect(prompt).toContain('call the mycroft report_result tool once, with kind "result"');
+    expect(prompt).toContain('Calling it is the last thing you do');
+    expect(prompt).toContain('kind "needs_decision"');
+    expect(prompt).toContain('Do not push, merge or open a pull request');
+    expect(prompt).toContain('nobody will answer a question while you work');
+  });
+
+  it('leaves the brief out when there is none', () => {
+    const prompt = orderPrompt({ ...order, brief: null, amendments: [] }, PLACE);
+    expect(prompt).not.toContain('WHAT THIS IS PART OF');
+    expect(prompt).toContain('HOW TO HAND IT BACK');
+  });
+
+  it('puts a change after the ask and says the change wins', () => {
+    const prompt = orderPrompt(
+      {
+        ...order,
+        change: 'Call the file b.txt instead.',
+        replaces: { title: 'Notes folder', kept: '/tmp/t8', useful: false },
+      },
+      PLACE,
+    );
+    expect(prompt).toContain('A CHANGE FROM THE OPERATOR');
+    expect(prompt).toContain('the change wins');
+    expect(prompt.indexOf('saying hello')).toBeLessThan(prompt.indexOf('Call the file b.txt'));
+    expect(prompt).toContain('which was set aside because what is wanted changed');
+    expect(prompt).toContain('Its work was kept at /tmp/t8.');
+    expect(prompt).toContain('Start afresh in your own folder');
+  });
+
+  it('points at an earlier attempt worth reading when it stopped on a question', () => {
+    const prompt = orderPrompt(
+      { ...order, change: 'Use blue.', replaces: { title: 'Notes', kept: null, useful: true } },
+      PLACE,
+    );
+    expect(prompt).toContain('stopped before it was finished');
+    expect(prompt).toContain('Read what it left if that helps');
+    expect(prompt).not.toContain('Its work was kept at');
+  });
+
+  it('tells a worker started again on the same order to look at what is there', () => {
+    expect(orderPrompt({ ...order, again: 'ended' }, PLACE)).toContain(
+      'An earlier attempt at this ended part way without reporting',
+    );
+    expect(orderPrompt({ ...order, again: 'held' }, PLACE)).toContain(
+      'stopped part way by the operator',
+    );
+    expect(orderPrompt({ ...order, again: 'undone' }, PLACE)).toContain(
+      'has now been brought back',
+    );
+    expect(orderPrompt(order, PLACE)).not.toContain('carry on from it rather than doing it twice');
+  });
+});
+
+describe('an order read back from the record', () => {
+  it('comes back as it was written', () => {
+    const full: WorkOrder = {
+      ...order,
+      change: 'b.txt',
+      replaces: { title: 'Old', kept: '/tmp/t8', useful: true },
+      again: 'held',
+    };
+    expect(readOrder(JSON.parse(JSON.stringify(full)))).toEqual(full);
+  });
+
+  it('reads what is missing as empty, never as a failure', () => {
+    expect(readOrder(null)).toEqual({ title: '', ask: '', brief: null, amendments: [] });
+    expect(readOrder({ title: 'T', ask: 'A', amendments: ['x', 3, ''], again: 'no' })).toEqual({
+      title: 'T',
+      ask: 'A',
+      brief: null,
+      amendments: ['x'],
+    });
+  });
+});

@@ -1,0 +1,585 @@
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createSystemActor, type Actor } from '@hodor/core';
+import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
+import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
+import type { WorkItem as WorkItemRow } from '@app/shared/workItem/workItem.schemas.js';
+import { agentSessionService } from '../agentSession/agentSession.service.js';
+import { authService } from '../auth/auth.service.js';
+import { briefAmendmentService } from '../briefAmendment/briefAmendment.service.js';
+import { limitsService } from '../limits/limits.service.js';
+import { projectLinksService } from '../projectLinks/projectLinks.service.js';
+import { resultPacketService } from '../resultPacket/resultPacket.service.js';
+import { threadService as threads } from '../thread/thread.service.js';
+import { threadBriefService } from '../threadBrief/threadBrief.service.js';
+import { unsavedWork } from '../threads/halt.js';
+import { packetText } from '../threads/packets.js';
+import { git, workspaceRoot } from '../threads/workspace.js';
+import { workItemService } from '../workItem/workItem.service.js';
+import { readOrder, type WorkOrder } from './order.js';
+import { afterDeath } from './stalled.js';
+import { DEFAULT_WORKER, registerWorker, type WorkerRef, workerOf } from './worker.js';
+import { claudeCodeWorker } from './workers/claudeCode.js';
+
+// The work of a thread Mycroft's core speaks for: its work items, and the
+// workers that do them. Each item is one order (order.ts) done by one worker
+// (worker.ts) in a thread of the item's own, kind `item`, under the thread it
+// belongs to. A worker is started fresh from the order and ended when its
+// piece is done; an item that needs another go is given another fresh worker.
+//
+// This file changes the record and directs workers. It says nothing to the
+// operator: what it hands back (`told`) is what happened, for the core to put
+// in its own words (core.service.ts).
+
+// The kinds of worker there are. Another kind is another line here.
+registerWorker(claudeCodeWorker);
+
+let system: Actor | null = null;
+async function systemActor(): Promise<Actor> {
+  if (!system) system = createSystemActor((await authService.seedSystem()).user_id);
+  return system;
+}
+
+/** Something that happened to a piece of work that the operator should hear of. */
+export interface WorkNews {
+  item: WorkItemRow;
+  /** What happened, as the core is told it. */
+  told: string;
+}
+
+/** Where a set-aside item's unfinished work was kept. */
+export interface Kept {
+  /** The folder its worker worked in; null when it never had one. */
+  folder: string | null;
+  /** How many things are in that folder. */
+  files: number;
+  /** Commits made to hold what was not committed, one for each repo that had any. */
+  commits: { tree: string; branch: string; commit: string; changed: number }[];
+}
+
+// Told when something goes wrong with a piece of work outside a turn of the
+// core (a worker that could not be started). The core registers itself, so
+// this file never imports it.
+let trouble: ((threadId: number, news: WorkNews) => void) | null = null;
+
+// Items a start is in hand for, in this process. A start takes a moment (the
+// place is made ready, the worker launched and heard from), and nothing else
+// may start, or call lost, an item in that moment.
+const starting = new Set<number>();
+
+// Workers already told once to hand their work back (by the record of what
+// runs them): a second turn that ends with nothing handed back is a problem.
+const reminded = new Set<number>();
+
+const REMIND =
+  'You have not handed your work back. Call the mycroft report_result tool now: kind "result" with what you did and where it is, or "blocked", "error" or "needs_decision" with why you could not finish. Your work is not seen until you do. If the tool is not available yet, look for it with ToolSearch and try once more.';
+
+const refOf = (item: WorkItemRow): WorkerRef | null =>
+  item.workThread_id === null
+    ? null
+    : {
+        item_id: item.id,
+        thread_id: item.workThread_id,
+        session_id: item.session_id,
+        startedAt: item.startedAt,
+      };
+
+/** End an item's worker, if it has one. */
+async function endWorker(item: WorkItemRow): Promise<void> {
+  const ref = refOf(item);
+  if (ref) await workerOf(item.worker)?.stop(ref);
+}
+
+const folderOf = (item: WorkItemRow): string | null => {
+  if (item.workThread_id === null) return null;
+  const folder = join(workspaceRoot(), `t${item.workThread_id}`);
+  return existsSync(folder) ? folder : null;
+};
+
+/**
+ * Keep what an item's worker left unfinished, so setting the item aside
+ * loses nothing. In a repo, what is not committed is committed on the item's
+ * own branch as "Set aside: <title>"; what is in the plain folder stays
+ * where it is. Nothing is pushed.
+ */
+async function keep(item: WorkItemRow): Promise<Kept> {
+  const folder = folderOf(item);
+  const commits: Kept['commits'] = [];
+  if (item.workThread_id !== null)
+    for (const u of await unsavedWork([item.workThread_id])) {
+      if (u.changed === 0) continue;
+      await git(u.tree, 'add', '-A');
+      await git(u.tree, 'commit', '--no-verify', '-m', `Set aside: ${item.title}`);
+      const commit = await git(u.tree, 'rev-parse', 'HEAD');
+      if (commit) commits.push({ tree: u.tree, branch: u.branch, commit, changed: u.changed });
+    }
+  const files = folder ? (await readdir(folder).catch(() => [])).length : 0;
+  return { folder, files, commits };
+}
+
+/** Where set-aside work was kept, in words; null when it left nothing. */
+export function keptText(kept: Kept | null): string | null {
+  if (!kept?.folder || (kept.files === 0 && kept.commits.length === 0)) return null;
+  const commits = kept.commits.map(
+    (c) => `what was not committed is in the commit ${c.commit.slice(0, 8)} on ${c.branch}`,
+  );
+  return [kept.folder, ...commits].join('; ');
+}
+
+/** A stored `setAside`, read back. */
+const readKept = (value: unknown): Kept | null => {
+  const k = value as Kept | null;
+  return k && typeof k === 'object' && Array.isArray(k.commits) ? k : null;
+};
+
+async function setState(
+  item: WorkItemRow,
+  patch: Parameters<typeof workItemService.update>[1],
+): Promise<WorkItemRow> {
+  const row = await workItemService.update(item.id, patch, await systemActor());
+  await threads.announce(item.thread_id);
+  return row ?? item;
+}
+
+/** Close or reopen the thread an item's worker works in, so a console shows it as it stands. */
+async function closeWorkThread(item: WorkItemRow, closed: boolean): Promise<void> {
+  if (item.workThread_id === null) return;
+  await threads.update(
+    item.workThread_id,
+    { closedAt: closed ? new Date() : null, lastActivityAt: new Date() },
+    await systemActor(),
+  );
+  await threads.announce(item.workThread_id);
+}
+
+const STATE_OF_PACKET: Record<string, WorkItemRow['state']> = {
+  result: 'done',
+  needs_decision: 'needs_operator',
+  blocked: 'problem',
+  error: 'problem',
+};
+
+export const workService = {
+  /** Be told when something goes wrong with a piece of work outside a turn of the core. */
+  onTrouble(told: (threadId: number, news: WorkNews) => void): void {
+    trouble = told;
+  },
+
+  /** Whether a start of this item is in hand right now. */
+  isStarting: (itemId: number): boolean => starting.has(itemId),
+
+  /** An order for a new piece of work in a thread, carrying the thread's brief as it stands. */
+  async orderFor(threadId: number, title: string, ask: string): Promise<WorkOrder> {
+    const brief = await threadBriefService.findForThread(threadId);
+    const amendments = brief ? await briefAmendmentService.findForBrief(brief.id) : [];
+    return {
+      title,
+      ask,
+      brief: brief ? { summary: brief.summary, wants: brief.wants } : null,
+      amendments: amendments.map((a) => a.text),
+    };
+  },
+
+  /**
+   * Add a piece of work to a thread: its order, and a thread of its own for
+   * its worker. It stands as waiting until `launch` starts it.
+   */
+  async add(
+    thread: ThreadRow,
+    order: WorkOrder,
+    replaces_id: number | null = null,
+  ): Promise<WorkItemRow> {
+    const actor = await systemActor();
+    const place = await threads.create(
+      {
+        title: order.title,
+        titledByOperator: false,
+        pinOrder: null,
+        project_id: thread.project_id,
+        standing: false,
+        summary: null,
+        lastActivityAt: new Date(),
+        closedAt: null,
+        parent_id: thread.id,
+        // The thread it belongs to does not wait on it the way a split thread
+        // is waited on: the core watches its work item.
+        relation: 'aside',
+        splitFrom: order.ask,
+        splitBy: null,
+        owner: 'operator',
+        model: thread.model,
+        origin: 'mycroft',
+        origin_session_id: null,
+        purpose: null,
+        resultWakes: false,
+        // What keeps it out of the operator's way: a console may leave a
+        // thread of this kind out, and nothing can be typed into it.
+        kind: 'item',
+        helperKey: null,
+        attention: null,
+        stoppedAt: null,
+        seenAt: null,
+        core: false,
+      },
+      actor,
+    );
+    await projectLinksService.inherit(place.id, thread.id, actor);
+    const item = await workItemService.create(
+      {
+        thread_id: thread.id,
+        title: order.title,
+        order,
+        state: 'waiting',
+        worker: DEFAULT_WORKER,
+        session_id: null,
+        packet_id: null,
+        replaces_id,
+        workThread_id: place.id,
+        restarts: 0,
+        setAside: null,
+        note: null,
+        startedAt: null,
+        finishedAt: null,
+      },
+      actor,
+    );
+    await threads.announce(thread.id);
+    return item;
+  },
+
+  /**
+   * Start a waiting item's worker, when there is room for one. Without room
+   * it stays waiting, with why on record, and is tried again when room is
+   * made. A worker that cannot be started makes the item a problem.
+   */
+  async launch(itemId: number): Promise<void> {
+    if (starting.has(itemId)) return;
+    starting.add(itemId);
+    let threadId: number | null = null;
+    try {
+      const item = await workItemService.findById(itemId);
+      if (item?.state !== 'waiting' || item.workThread_id === null) return;
+      threadId = item.thread_id;
+      const place = await threads.findById(item.workThread_id);
+      if (!place) return;
+      // More work at once starts only within the limits the operator keeps.
+      const held = await limitsService.forStart(place);
+      if (held) {
+        const why = 'wait' in held ? held.wait : held.ask;
+        if (item.note !== why) await setState(item, { note: why });
+        return;
+      }
+      const worker = workerOf(item.worker);
+      const earlier = (await agentSessionService.findForThreads([place.id])).length;
+      const started = worker
+        ? await worker.start(readOrder(item.order), {
+            item_id: item.id,
+            thread_id: place.id,
+            parent_id: item.thread_id,
+            project_id: place.project_id,
+            model: place.model,
+            earlier,
+          })
+        : { ok: false as const, error: `There is no worker of the kind "${item.worker}".` };
+      // It may have been held or set aside while its worker was starting.
+      const now = await workItemService.findById(itemId);
+      if (now?.state !== 'waiting') {
+        if (started.ok && now) await endWorker(now);
+        return;
+      }
+      if (!started.ok) {
+        const failed = await setState(now, {
+          state: 'problem',
+          note: `It could not be started: ${started.error.slice(0, 500)}`,
+          finishedAt: new Date(),
+        });
+        trouble?.(failed.thread_id, {
+          item: failed,
+          told: `The piece of work "${failed.title}" could not be started. ${started.error.slice(0, 500)}`,
+        });
+        return;
+      }
+      await setState(now, {
+        state: 'working',
+        session_id: started.session_id,
+        startedAt: new Date(),
+        note: null,
+      });
+    } catch (error) {
+      console.error('core could not start a piece of work', itemId, error);
+    } finally {
+      starting.delete(itemId);
+      if (threadId !== null) await threads.announce(threadId);
+    }
+  },
+
+  /** Try again every item that waits to start: room may have been made. */
+  async startWaiting(): Promise<void> {
+    for (const item of await workItemService.findUnfinished())
+      if (item.state === 'waiting' && !starting.has(item.id)) await this.launch(item.id);
+  },
+
+  /** Put something more in front of an item's worker while it works. False when it could not be given. */
+  async passNote(item: WorkItemRow, text: string): Promise<boolean> {
+    const ref = refOf(item);
+    if (item.state !== 'working' || !ref) return false;
+    const given = await workerOf(item.worker)?.note(
+      ref,
+      `Mycroft: the operator adds this to the work you are doing ("${item.title}"). Take it in and carry on:\n\n${text}`,
+    );
+    if (!given) return false;
+    // The order is what a fresh worker would be started from: it carries the addition too.
+    const order = readOrder(item.order);
+    await setState(item, { order: { ...order, ask: `${order.ask}\n\nAdded later: ${text}` } });
+    return true;
+  },
+
+  /**
+   * End an item's worker and set the item aside, keeping what it left
+   * unfinished. An item already finished or set aside is left as it is.
+   */
+  async setAside(item: WorkItemRow, why: string): Promise<{ item: WorkItemRow; kept: Kept }> {
+    if (item.state === 'done' || item.state === 'set_aside')
+      return {
+        item,
+        kept: readKept(item.setAside) ?? { folder: folderOf(item), files: 0, commits: [] },
+      };
+    // Marked first, so its worker's ending is not taken for a loss.
+    const aside = await setState(item, { state: 'set_aside', note: why, finishedAt: new Date() });
+    await endWorker(aside);
+    const kept = await keep(aside);
+    const row = await setState(aside, { setAside: kept });
+    await closeWorkThread(row, true);
+    return { item: row, kept };
+  },
+
+  /**
+   * Start a piece of work afresh with a change: the old item is set aside
+   * with what it left kept, and a new item takes its place, with an order
+   * that carries the change. A finished item stays finished and is only
+   * pointed back at.
+   */
+  async restart(
+    thread: ThreadRow,
+    item: WorkItemRow,
+    change: string,
+    /** A new title, when the old one no longer fits what is wanted. */
+    title?: string,
+  ): Promise<{ fresh: WorkItemRow; old: WorkItemRow; kept: Kept }> {
+    // What a piece that stopped on a question or a problem left is worth
+    // reading; what a piece going the wrong way left is not to be carried on.
+    const useful = item.state !== 'working' && item.state !== 'waiting' && item.state !== 'held';
+    const { item: old, kept } = await this.setAside(item, 'Set aside: what is wanted changed.');
+    const before = readOrder(item.order);
+    const current = await this.orderFor(
+      thread.id,
+      title ?? (before.title || item.title),
+      before.ask,
+    );
+    const order: WorkOrder = {
+      ...current,
+      change: before.change ? `${before.change}\n\nThen: ${change}` : change,
+      replaces: { title: item.title, kept: keptText(kept), useful },
+    };
+    const fresh = await this.add(thread, order, item.id);
+    return { fresh, old, kept };
+  },
+
+  /**
+   * Undo the thread's last restart: the item that took another's place is
+   * stopped and set aside, and the one it replaced is brought back, with a
+   * fresh worker that carries on from what was kept. Null when the thread's
+   * newest item did not take the place of one that is set aside.
+   */
+  async undo(
+    thread: ThreadRow,
+  ): Promise<{ back: WorkItemRow; dropped: WorkItemRow; kept: Kept } | null> {
+    const items = await workItemService.findForThread(thread.id);
+    const newest = items.at(-1);
+    const original =
+      newest?.replaces_id == null ? undefined : items.find((i) => i.id === newest.replaces_id);
+    if (!newest || !original || original.state !== 'set_aside' || newest.state === 'set_aside')
+      return null;
+    const { item: dropped, kept } = await this.setAside(newest, 'Set aside: you undid it.');
+    const back = await setState(original, {
+      state: 'waiting',
+      order: { ...readOrder(original.order), again: 'undone' },
+      note: null,
+      session_id: null,
+      packet_id: null,
+      finishedAt: null,
+    });
+    await closeWorkThread(back, false);
+    return { back, dropped, kept };
+  },
+
+  /**
+   * Hold everything in a thread where it is: every worker is ended and its
+   * item marked held. What each had done stays in its folder as it was.
+   */
+  async hold(thread: ThreadRow): Promise<WorkItemRow[]> {
+    const held: WorkItemRow[] = [];
+    for (const item of await workItemService.findForThread(thread.id)) {
+      if (item.state !== 'working' && item.state !== 'waiting') continue;
+      const row = await setState(item, { state: 'held', note: 'Held by you.' });
+      await endWorker(row);
+      held.push(row);
+    }
+    return held;
+  },
+
+  /** Set going again every item of a thread that was held: each waits for a fresh worker. */
+  async resume(thread: ThreadRow): Promise<WorkItemRow[]> {
+    const going: WorkItemRow[] = [];
+    for (const item of await workItemService.findForThread(thread.id)) {
+      if (item.state !== 'held') continue;
+      const order = readOrder(item.order);
+      going.push(
+        await setState(item, {
+          state: 'waiting',
+          // One that had started has work in its folder to carry on from.
+          order: item.startedAt ? { ...order, again: 'held' } : order,
+          note: null,
+          session_id: null,
+        }),
+      );
+    }
+    return going;
+  },
+
+  /**
+   * A worker's packet. Progress is kept on the item as where it stands. A
+   * closing packet settles the item (done, a problem, or waiting on the
+   * operator), is recorded on it, and ends the worker. Null when it changes
+   * nothing the operator needs to hear of.
+   */
+  async packet(
+    session: { id: number; thread_id: number | null },
+    packet: { id: number; kind: string; summary: string },
+  ): Promise<WorkNews | null> {
+    if (session.thread_id === null) return null;
+    const item = await workItemService.findForWorkThread(session.thread_id);
+    if (!item) return null;
+    if (packet.kind === 'progress') {
+      if (item.state === 'working')
+        await setState(item, { note: packet.summary.slice(0, 500), session_id: session.id });
+      return null;
+    }
+    // Held or set aside in the meantime: what it reports now is kept in the
+    // store, and the item stands as the operator left it.
+    if (item.state !== 'working' && item.state !== 'waiting') return null;
+    const state = STATE_OF_PACKET[packet.kind] ?? 'problem';
+    const settled = await setState(item, {
+      state,
+      packet_id: packet.id,
+      session_id: session.id,
+      finishedAt: new Date(),
+      note: state === 'done' ? null : packet.summary.slice(0, 500),
+    });
+    reminded.delete(session.id);
+    // Ended once its report has been answered: the call it is making now is
+    // the one this runs inside.
+    void endWorker(settled).catch(() => undefined);
+    if (state === 'done') await closeWorkThread(settled, true);
+    const whole = await resultPacketService.findById(packet.id);
+    const said = whole
+      ? packetText(
+          {
+            id: whole.id,
+            thread_id: whole.thread_id,
+            kind: whole.kind,
+            summary: whole.summary,
+            body: whole.body,
+            details: whole.details as PacketDetails | null,
+          },
+          true,
+        )
+      : packet.summary;
+    const how =
+      state === 'done'
+        ? 'is finished'
+        : state === 'needs_operator'
+          ? 'has stopped on something only the operator can settle'
+          : 'has stopped with a problem';
+    return {
+      item: settled,
+      told: `The piece of work "${settled.title}" ${how}. What was reported:\n\n${said}`,
+    };
+  },
+
+  /**
+   * A worker's turn ended. With its work handed back there is nothing to do.
+   * With nothing handed back it is told once to do so (`keep`, which keeps
+   * its turn going); a second time the item is a problem.
+   */
+  async turnEnded(
+    session: { id: number; thread_id: number | null },
+    said: string | null,
+  ): Promise<{ keep: string } | WorkNews | null> {
+    if (session.thread_id === null) return null;
+    const item = await workItemService.findForWorkThread(session.thread_id);
+    if (item?.state !== 'working') return null;
+    if (!reminded.has(session.id)) {
+      reminded.add(session.id);
+      return { keep: REMIND };
+    }
+    reminded.delete(session.id);
+    const failed = await setState(item, {
+      state: 'problem',
+      session_id: session.id,
+      finishedAt: new Date(),
+      note: 'It stopped without handing its work back.',
+    });
+    void endWorker(failed).catch(() => undefined);
+    return {
+      item: failed,
+      told: `The piece of work "${failed.title}" stopped without handing its work back, though it was asked to. Its last words were:\n\n${(said ?? '(nothing)').slice(0, 2000)}`,
+    };
+  },
+
+  /**
+   * An item's worker is gone with nothing handed back. The first time, the
+   * item is started again from its order with a fresh worker, and nothing is
+   * said. After that it is a problem. `sessionId`, when given, is the record
+   * of what ended: only the item's own current worker counts.
+   */
+  async lost(itemId: number, sessionId?: number): Promise<WorkNews | 'restarted' | null> {
+    if (starting.has(itemId)) return null;
+    const item = await workItemService.findById(itemId);
+    if (item?.state !== 'working') return null;
+    if (sessionId !== undefined && item.session_id !== sessionId) return null;
+    if (afterDeath(item.restarts) === 'restart') {
+      const again = await setState(item, {
+        state: 'waiting',
+        restarts: item.restarts + 1,
+        order: { ...readOrder(item.order), again: 'ended' },
+        session_id: null,
+        note: 'It ended with nothing to show and was started again.',
+      });
+      // The record of the one that went is closed, so nothing takes it for a worker.
+      await endWorker(item);
+      void this.launch(again.id);
+      return 'restarted';
+    }
+    const failed = await setState(item, {
+      state: 'problem',
+      finishedAt: new Date(),
+      note: 'It ended twice with nothing to show.',
+    });
+    await endWorker(failed);
+    return {
+      item: failed,
+      told: `The piece of work "${failed.title}" ended twice without handing anything back: once, then again after it was started afresh. It has not been started a third time. Whatever it did is in ${folderOf(failed) ?? 'its folder'}.`,
+    };
+  },
+
+  /** Whether an item's worker is still there. */
+  async alive(item: WorkItemRow): Promise<boolean> {
+    const ref = refOf(item);
+    if (!ref) return false;
+    return (await workerOf(item.worker)?.alive(ref)) ?? false;
+  },
+
+  keptOf: (item: WorkItemRow): Kept | null => readKept(item.setAside),
+};

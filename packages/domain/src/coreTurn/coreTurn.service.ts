@@ -8,4 +8,6 @@ export const coreTurnService = {
   ...base,
   // -- custom domain methods below --
   latestForThread: (threadId: number, limit: number) => repo.latestForThread(threadId, limit),
+  unpromptedForThread: (threadId: number, limit: number) =>
+    repo.unpromptedForThread(threadId, limit),
 };
