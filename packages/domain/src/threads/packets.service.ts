@@ -30,6 +30,21 @@ async function withChildren(threadId: number): Promise<number[]> {
   return ids;
 }
 
+type PacketRow = Awaited<ReturnType<typeof resultPacketService.record>>;
+type Session = NonNullable<Awaited<ReturnType<typeof agentSessionService.resolveLive>>>;
+
+// Mycroft's core asks for the packets of its own workers: sessions whose
+// thread is a work item's (kind `item`; core/worker.ts). Such a packet goes to
+// the core and nowhere else: the core records it on the work item, ends the
+// worker and tells the operator in its own words. Registered, so this file
+// never imports the core.
+let workPacket: ((session: Session, packet: PacketRow) => Promise<void>) | null = null;
+export function onWorkPacket(
+  handler: (session: Session, packet: PacketRow) => Promise<void>,
+): void {
+  workPacket = handler;
+}
+
 export const packetsService = {
   /**
    * A session's packet. It is also said the way sessions said things before
@@ -42,6 +57,7 @@ export const packetsService = {
     const session = await agentSessionService.resolveLive(input.from);
     const actor = await systemActor();
     let packet: number | null = null;
+    let forCore: PacketRow | null = null;
     if (session?.thread_id != null) {
       const row = await resultPacketService.record(
         {
@@ -56,6 +72,19 @@ export const packetsService = {
         actor,
       );
       packet = row.id;
+      if (workPacket && (await threadService.findById(session.thread_id))?.kind === 'item')
+        forCore = row;
+    }
+    // A worker of the core's: its packet is kept (above) and handed to the
+    // core. Nothing is said on the bus, so no session anywhere is told or
+    // woken by it; a progress line still shows as the worker's own note.
+    if (session && forCore && workPacket) {
+      if (input.kind === 'progress')
+        await bridgeService.note({ from: input.from, text: input.summary.slice(0, 500) });
+      await workPacket(session, forCore).catch((error) =>
+        console.error('core could not take a packet', forCore?.id, error),
+      );
+      return { id: 0, packet };
     }
     const text = packetText(
       {

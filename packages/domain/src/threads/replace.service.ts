@@ -76,6 +76,10 @@ export const replaceService = {
    */
   async replaceIfLong(old: Session, actor: Actor): Promise<boolean> {
     if (old.thread_id === null || old.kind !== 'claude_code') return false;
+    // A worker of Mycroft's core is ended when its piece is done and is never
+    // replaced: a piece that needs another go is given a fresh worker from its
+    // order (core/work.service.ts).
+    if ((await threadService.findById(old.thread_id))?.kind === 'item') return false;
     // One already under way and not yet heard from: the message waits for it.
     // Given up on after a while, so a fresh session that never came does not
     // leave the thread unable to go on: it is then tried again.

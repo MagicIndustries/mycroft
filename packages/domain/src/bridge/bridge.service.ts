@@ -228,6 +228,25 @@ async function countTokens(id: number, cwd: string, externalId: string, actor: A
 }
 
 /**
+ * Whether a session is the worker of one piece of work of Mycroft's core
+ * (core/worker.ts): its thread is a work item's own (kind `item`). Such a
+ * session is started fresh from its order and ended when its piece is done.
+ * It is never put to sleep, woken, restarted from its conversation or
+ * replaced, and what becomes of it is the core's to decide, so everything
+ * here that does those things leaves it alone.
+ */
+async function forWorkItem(session: Pick<Session, 'thread_id'>): Promise<boolean> {
+  if (session.thread_id === null) return false;
+  return (await threadService.findById(session.thread_id))?.kind === 'item';
+}
+// The core asks to be told when a worker's turn ends, and may answer with
+// something that keeps the turn going (it has not handed its work back), and
+// when a worker's process ends. Registered, so this file never imports the core.
+let workTurnEnded: ((session: Session, said: string | null) => Promise<string | null>) | null =
+  null;
+let workGone: ((session: Session) => Promise<void>) | null = null;
+
+/**
  * The thread of a finished session that nothing holds for more work, or null
  * when something does: it asked a question, it needs something, a thread it
  * waits on is still open, or its thread is the operator's own to close.
@@ -265,6 +284,7 @@ async function sleepIfDone(sessionId: number, actor: Actor, idleFor: number): Pr
   const session = await agentSessionService.findById(sessionId);
   if (session?.state !== 'idle' || Date.now() - (session.stateSince?.getTime() ?? 0) < idleFor)
     return;
+  if (await forWorkItem(session)) return;
   const thread = await nothingHolds(session);
   if (!thread) return;
   // Not while it waits on a job it started: stopped, it would never hear the
@@ -817,6 +837,11 @@ export const bridgeService = {
         actor,
       );
       held.get(session.id)?.({});
+      // A worker of the core's: the core decides what its ending means.
+      if (await forWorkItem(session)) {
+        if (workGone) void workGone(session).catch(() => undefined);
+        return {};
+      }
       // A fresh session on its way takes its questions over when heard from.
       if (!(await sessionReplacementService.findPendingFrom(session.id).catch(() => null)))
         for (const told of goneHandlers) void told(session, actor).catch(() => undefined);
@@ -847,6 +872,22 @@ export const bridgeService = {
           actor,
         );
         return { decision: 'block', reason: mail };
+      }
+      // A worker of the core's has one turn: its end is the end of its piece.
+      // No handover is written and no watch is set to put it to sleep; the
+      // core ends it, or keeps the turn going when nothing was handed back.
+      if (await forWorkItem(session)) {
+        const more = workTurnEnded
+          ? await workTurnEnded(session, lastMessage).catch(() => null)
+          : null;
+        await agentSessionService.update(
+          session.id,
+          { ...seen, lastMessage, state: more ? 'working' : 'idle' },
+          actor,
+        );
+        if (more) return { decision: 'block', reason: more };
+        void countTokens(session.id, session.cwd, session.externalId, actor);
+        return {};
       }
       if (!session.awaitingReply) {
         await agentSessionService.update(
@@ -1329,6 +1370,20 @@ export const bridgeService = {
     sleepHandlers.push(told);
   },
 
+  /**
+   * Be told when the turn of a worker of the core's ends (see forWorkItem).
+   * What is returned is given to the worker and keeps its turn going; null
+   * lets the turn end.
+   */
+  onWorkTurnEnded(told: (session: Session, said: string | null) => Promise<string | null>): void {
+    workTurnEnded = told;
+  },
+
+  /** Be told when the process of a worker of the core's ends. */
+  onWorkGone(told: (session: Session) => Promise<void>): void {
+    workGone = told;
+  },
+
   /** Be told when a session ends by itself with no fresh session taking over from it. */
   onGone(told: (session: Session, actor: Actor) => Promise<void>): void {
     goneHandlers.push(told);
@@ -1413,6 +1468,9 @@ export const bridgeService = {
     let gone = 0;
     for (const session of await agentSessionService.findLive()) {
       if (!ourBackground(session) || !settled(session, now)) continue;
+      // A worker of the core's is never marked asleep: the core's own check
+      // finds it gone and starts its piece again (core/stalled.job.ts).
+      if (await forWorkItem(session)) continue;
       const folder = session.account_id === null ? null : (folders.get(session.account_id) ?? null);
       if (!answered.has(folder)) continue;
       if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'gone') continue;
@@ -1477,6 +1535,7 @@ export const bridgeService = {
     for (const session of await agentSessionService.findLive()) {
       if (!ourBackground(session) || !settled(session, now)) continue;
       if (session.state !== 'working' && session.state !== 'held') continue;
+      if (await forWorkItem(session)) continue;
       if (listed(agents.find((a) => a.sessionId === session.externalId)) !== 'idle') continue;
       // A parked turn's ending was heard, and its words kept, when it was parked.
       const reply =
@@ -1506,6 +1565,7 @@ export const bridgeService = {
   async restIdle(actor: Actor): Promise<void> {
     for (const session of await agentSessionService.findLive()) {
       if (session.state !== 'idle' || (session.stateSince?.getTime() ?? 0) >= BOOTED) continue;
+      if (await forWorkItem(session)) continue;
       await sleepIfDone(session.id, actor, IDLE_CLOSE_AFTER_MS).catch(() => undefined);
     }
   },
@@ -1634,6 +1694,9 @@ async function deliver(
   // Just started and still to take its first prompt: the mail waits and is
   // handed over with that prompt. Restarting it now would lose the prompt.
   if (awaitsFirstPrompt(unprompted.get(target.title)?.at, Date.now())) return 'starting';
+  // A worker of the core's is never started again from its conversation:
+  // what did not reach it while it worked stays where it is.
+  if (await forWorkItem(target)) return 'queued';
 
   // Idle. Only a background session can be restarted from outside; one a person
   // started in a terminal keeps its mail until that person's next prompt.
