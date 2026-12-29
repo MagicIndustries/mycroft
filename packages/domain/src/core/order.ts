@@ -138,7 +138,8 @@ export function orderPrompt(order: WorkOrder, place: string): string {
     '',
     '- When the work is done, call the mycroft report_result tool once, with kind "result": a summary of what you did in a sentence or two, and where what you made is (the files, with their full paths). Calling it is the last thing you do; your work is not seen until you have.',
     '- If you cannot finish, call report_result all the same, and say why: kind "blocked" when something outside your reach stops you, kind "error" when it failed, kind "needs_decision" when only the operator can settle something, with the question put plainly.',
-    '- Do not push, merge or open a pull request, and do not start other sessions or split the work into parts. In a repo, commit your work on the branch you were given.',
+    "- In a repo, commit your work on the thread's branch: the one already checked out in the worktree you were given. Leave nothing that belongs to the work uncommitted. Do not push, merge or open a pull request: Mycroft delivers it. Once you have handed the work back, Mycroft pushes the branch, opens the pull request, waits for its checks and has it reviewed.",
+    '- Do not start other sessions or split the work into parts.',
     '- Something may reach you from Mycroft while you work, after one of your tool calls. It is the operator adding to this work: take it in and carry on.',
   );
   return out.join('\n');

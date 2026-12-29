@@ -17,8 +17,22 @@ export interface CoreRecord {
   turns: { understood: string; reply: string }[];
   /** The repos the thread works in, by name; absent or empty when it has none. */
   repos?: string[];
+  /**
+   * Where the thread's finished work stands on its way to delivered, a line
+   * for each repo it changed ("emagineer-core: pull request #12, checks
+   * running"); absent or empty when nothing has been delivered or is being.
+   */
+  deliveries?: string[];
+  /** Whether any of those is still moving: Mycroft is at it, with nothing wanted of the operator. */
+  delivering?: boolean;
   /** The question the core itself put to the operator that is still open, with its choices. */
-  ask?: { work: number | null; question: string; choices: string[] } | null;
+  ask?: {
+    work: number | null;
+    question: string;
+    choices: string[];
+    /** What it is about when not a piece of work: a delivery that is stuck, or the thread handed over. */
+    about?: 'delivery' | 'handover';
+  } | null;
   /** The skills in the library, each with a line on what it is for. */
   skills?: { name: string; summary: string }[];
   /** The skill in use, with its text and the conversation held under it so far, oldest first. */
@@ -110,12 +124,27 @@ export function contextText(record: CoreRecord): string {
       : 'Repos in this thread: none. Every piece works in the plain folder, and they can run together.',
     '',
   );
+  const deliveries = record.deliveries ?? [];
+  if (deliveries.length > 0)
+    out.push(
+      'Delivery of the finished work (Mycroft pushes it, opens the pull request, waits for checks and has it reviewed; you start no work for that):',
+      ...deliveries.map((d) => `- ${oneLine(d)}`),
+      '',
+    );
   const others = record.ask
     ? record.questions.filter((q) => q !== record.ask?.question)
     : record.questions;
   if (record.ask) {
     out.push(
-      `A question of yours is open, waiting on the operator${record.ask.work === null ? '' : `, about work item #${record.ask.work}`}:`,
+      `A question of yours is open, waiting on the operator${
+        record.ask.about === 'handover'
+          ? ': the thread is handed to them, ready to look at'
+          : record.ask.about === 'delivery'
+            ? ', about finished work that could not be delivered'
+            : record.ask.work === null
+              ? ''
+              : `, about work item #${record.ask.work}`
+      }:`,
       oneLine(record.ask.question),
       ...(record.ask.choices.length > 0
         ? ['Its choices:', ...record.ask.choices.map((c, i) => `${i + 1}. ${oneLine(c)}`)]

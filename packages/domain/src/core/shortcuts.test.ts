@@ -61,6 +61,26 @@ describe("the core's shortcuts", () => {
     expect(text).toContain('- A list, not a grid.');
   });
 
+  it('names where each delivery stands, and that the thread is at work while one is moving', () => {
+    const text = statusText({
+      ...record,
+      items: [{ id: 1, title: 'Build the list', state: 'done', result: 'Built in list.tsx.' }],
+      deliveries: ['emagineer-core: pull request #12, checks running'],
+      delivering: true,
+    });
+    expect(text).toContain('Now: I am delivering the finished work.');
+    expect(text).toContain('- emagineer-core: pull request #12, checks running');
+    // Delivered and at rest: the delivery is still named, and nothing is said to be moving.
+    const after = statusText({
+      ...record,
+      items: [{ id: 1, title: 'Build the list', state: 'done' }],
+      deliveries: ['emagineer-core: delivered: pull request #12 into main'],
+      delivering: false,
+    });
+    expect(after).toContain('Now: no work is under way right now.');
+    expect(after).toContain('- emagineer-core: delivered: pull request #12 into main');
+  });
+
   it('says so when nothing is on record', () => {
     expect(statusText({ ...record, brief: null, amendments: [] })).toContain(
       'Nothing is on record yet about what this thread is for.',

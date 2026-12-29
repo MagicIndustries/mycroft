@@ -3,8 +3,9 @@
 // standing still. Work that is merely waiting has a reason on record: a
 // worker is there doing it, the operator has been asked something, the
 // operator held it, or it waits for room. With none of those, nothing is
-// going to move it, and the stalled check (stalled.job.ts) does. Pure: the
-// facts are handed in.
+// going to move it, and the stalled check (stalled.job.ts) does. Finished work
+// can stall too: commits in a repo that nothing is delivering
+// (undeliveredRepos). Pure: the facts are handed in.
 
 export interface StalledItem {
   id: number;
@@ -45,6 +46,43 @@ export function stalledItems(facts: StalledFacts): Stalled[] {
     if (item.state === 'working' && !item.workerAlive) out.push({ id: item.id, why: 'dead' });
   }
   return out;
+}
+
+/** One repo a thread changed, as the stalled check reads it. */
+export interface StalledRepo {
+  repo: string;
+  /** It holds finished work that is not delivered as its branch now stands. */
+  undelivered: boolean;
+  /** The stage of its delivery; null when it has none yet. */
+  stage: string | null;
+}
+
+export interface UndeliveredFacts {
+  closed: boolean;
+  /** No piece of the thread's work is at its repos (delivery.ts, atRest). */
+  atRest: boolean;
+  /** The gate is looking at the thread right now. */
+  looking: boolean;
+  repos: StalledRepo[];
+}
+
+// Stages at which something else already holds the work: the delivery watch
+// looks again at a branch that waits on CI, and a stuck one waits on the
+// operator's answer (or was left as it is by them).
+const HELD_ELSEWHERE = new Set(['pushed', 'checks_running', 'stuck']);
+
+/**
+ * The repos of a thread whose finished work nobody holds: commits that are
+ * not delivered, no piece of work at the repo, and no delivery that is
+ * moving or waiting on someone. Every repo the thread changed is looked at,
+ * each by itself: one repo's delivery says nothing about another's. The
+ * stalled check starts the gate for these and never lets them sit.
+ */
+export function undeliveredRepos(facts: UndeliveredFacts): string[] {
+  if (facts.closed || !facts.atRest || facts.looking) return [];
+  return facts.repos
+    .filter((r) => r.undelivered && !(r.stage !== null && HELD_ELSEWHERE.has(r.stage)))
+    .map((r) => r.repo);
 }
 
 /** Whether the thread has stalled. */

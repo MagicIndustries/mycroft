@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DELIVERY_STAGE } from '../delivery/delivery.constants.js';
 import { WORK_ITEM_STATE } from '../workItem/workItem.constants.js';
 
 // The record of a thread Mycroft's core speaks for, as the console shows it:
@@ -23,6 +24,21 @@ export const ThreadCoreViewSchema = z.object({
       work_thread_id: z.number().int().nullable(),
       /** Why it stands as it does, in words: what it waits for, or what went wrong. */
       note: z.string().nullable(),
+    }),
+  ),
+  /**
+   * Where the thread's finished work stands on its way to delivered, one for
+   * each repo it changed: pushed, pull request, checks, review.
+   */
+  deliveries: z.array(
+    z.object({
+      id: z.number().int(),
+      repo: z.string(),
+      stage: z.enum(DELIVERY_STAGE),
+      /** Where it stands, in a line: "pull request #12, checks running". */
+      line: z.string(),
+      prNumber: z.number().int().nullable(),
+      prUrl: z.string().nullable(),
     }),
   ),
   /**

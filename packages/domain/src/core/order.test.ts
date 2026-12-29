@@ -27,6 +27,8 @@ describe('the prompt a worker is started with', () => {
     expect(prompt).toContain('Calling it is the last thing you do');
     expect(prompt).toContain('kind "needs_decision"');
     expect(prompt).toContain('Do not push, merge or open a pull request');
+    expect(prompt).toContain("commit your work on the thread's branch");
+    expect(prompt).toContain('Mycroft delivers it');
     expect(prompt).toContain('nobody will answer a question while you work');
   });
 

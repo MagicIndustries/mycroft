@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { afterDeath, isStalled, type StalledFacts, stalledItems } from './stalled.js';
+import {
+  afterDeath,
+  isStalled,
+  type StalledFacts,
+  stalledItems,
+  type UndeliveredFacts,
+  undeliveredRepos,
+} from './stalled.js';
 
 const facts = (over: Partial<StalledFacts>): StalledFacts => ({
   closed: false,
@@ -80,5 +87,72 @@ describe('afterDeath', () => {
     expect(afterDeath(0)).toBe('restart');
     expect(afterDeath(1)).toBe('problem');
     expect(afterDeath(2)).toBe('problem');
+  });
+});
+
+describe('undeliveredRepos', () => {
+  const of = (over: Partial<UndeliveredFacts>): UndeliveredFacts => ({
+    closed: false,
+    atRest: true,
+    looking: false,
+    repos: [],
+    ...over,
+  });
+
+  it('finds finished work that has no delivery at all', () => {
+    expect(
+      undeliveredRepos(of({ repos: [{ repo: 'core', undelivered: true, stage: null }] })),
+    ).toEqual(['core']);
+  });
+
+  it('finds the second repo of a thread whose first repo is delivered', () => {
+    // One delivery for each repo the thread changed: the first being
+    // delivered says nothing for the second, whose work nobody holds.
+    expect(
+      undeliveredRepos(
+        of({
+          repos: [
+            { repo: 'core', undelivered: false, stage: 'delivered' },
+            { repo: 'app', undelivered: true, stage: null },
+          ],
+        }),
+      ),
+    ).toEqual(['app']);
+    expect(
+      undeliveredRepos(
+        of({
+          repos: [
+            { repo: 'core', undelivered: true, stage: null },
+            { repo: 'app', undelivered: true, stage: null },
+          ],
+        }),
+      ),
+    ).toEqual(['core', 'app']);
+  });
+
+  it('leaves work that something already holds', () => {
+    const repos = (stage: string) => [{ repo: 'core', undelivered: true, stage }];
+    // The delivery watch looks again at a branch that waits on CI.
+    expect(undeliveredRepos(of({ repos: repos('pushed') }))).toEqual([]);
+    expect(undeliveredRepos(of({ repos: repos('checks_running') }))).toEqual([]);
+    // The operator has been asked, or left it as it is.
+    expect(undeliveredRepos(of({ repos: repos('stuck') }))).toEqual([]);
+    // A piece of work is at the repo, or the gate is looking right now.
+    expect(undeliveredRepos(of({ atRest: false, repos: repos('built') }))).toEqual([]);
+    expect(undeliveredRepos(of({ looking: true, repos: repos('built') }))).toEqual([]);
+    expect(undeliveredRepos(of({ closed: true, repos: repos('built') }))).toEqual([]);
+  });
+
+  it('takes up work whose delivery stopped part way with nobody at it', () => {
+    // A review cut off by a restart, a fix that finished or died: nothing
+    // would look again by itself.
+    for (const stage of ['built', 'reviewing', 'checks_failed', 'review_failed'])
+      expect(undeliveredRepos(of({ repos: [{ repo: 'core', undelivered: true, stage }] }))).toEqual(
+        ['core'],
+      );
+    // Delivered, then worked on again: the new commits are not delivered.
+    expect(
+      undeliveredRepos(of({ repos: [{ repo: 'core', undelivered: true, stage: 'delivered' }] })),
+    ).toEqual(['core']);
   });
 });

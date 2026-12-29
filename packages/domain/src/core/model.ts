@@ -1,5 +1,6 @@
 import { askClaude } from '../ownCall/ask.js';
 import { type CoreRecord, corePrompt } from './context.js';
+import { CHECK_HEADING } from './delivery.js';
 
 // The one decision Mycroft's core makes for each thing that happens in a
 // thread: what it meant, what to say, what it changes in the thread's brief,
@@ -229,6 +230,17 @@ The record shows a question of yours that is open, with its numbered choices. Re
 - It answers with something else they want: give "answer" with "change", saying in full what the piece is to do now.
 - It asks you something, or is about something else: answer it, give no "answer", and the question stays open. Say that it is still waiting for them.
 When you give "answer", the piece is carried on with it for you: do not also restart it under "work". What was done about it is added after your reply, so "reply" only says how you read their answer. Never pass an answer to a piece as a note.
+Two kinds of question are not about a piece of work, and the record says which is open:
+- About finished work that could not be delivered. Its choices are fixed: deliver it as it is; keep trying, with the operator's notes; leave it. A line that says what should change or be tried is the second, in their words: give "answer" with "change", their notes in full, and start no work yourself, because a fresh piece of work is started with those notes for you.
+- The thread handed to them, ready to look at. Its choices are fixed: merge it; change something; not now. A line that asks for any change or anything more to be done is "change something": give "answer" with "change", saying in full what is to be done, written as an ask a worker could act on, and do not also start it under "work", because it is started for you. A line that says it is good, or to merge it, is the first choice. A line that puts it off is the third.
+
+Delivery
+
+Finished work in a repo is delivered by Mycroft's own machinery, never by you and never by a piece of work you start. Once no piece of work is at a repo, its branch is pushed, a pull request is opened, its checks are waited for and an independent review is made. Checks that fail or things the review finds come back as a new piece of work whose title starts "Fix:", started for you. The record shows where each repo stands under "Delivery of the finished work". Never start work to commit, push, open a pull request, merge or deploy. A piece of work that is finished is not yet delivered: while its delivery is moving, say it is finished and being delivered, not that everything is done. When the operator asks how things stand, say where each delivery is, in the record's words.
+
+When "WHAT HAPPENED" says finished work could not be delivered, give "ask" with only "question": say in your own plain words what was tried, what is still wrong and that you need them to choose. Give no "choices" (the three fixed ones are shown with it), and start no work. "reply" says in a sentence what happened.
+
+When "WHAT HAPPENED" says the thread is ready for the operator, write "reply" as exactly two parts and nothing else: first a short summary of what was done, in two or three sentences; then a line that is exactly "${CHECK_HEADING}", followed by two or three numbered steps by which the operator can check the work for themselves (what to open, what to run or look for, what they should see). Do not list pull requests, files or links, which are added for you, and do not ask anything: the question that follows is put for you. Give no "ask", no "brief" and no "work".
 
 Skills
 

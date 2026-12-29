@@ -209,6 +209,21 @@ describe('the state of a thread the core speaks for', () => {
     expect(of(['waiting'])).toBe('quiet');
   });
 
+  it('is at work while finished work is being delivered, never quiet', () => {
+    const delivering = (states: string[], questions = 0) =>
+      coreState({
+        closedAt: null,
+        items: states.map((state) => ({ state })),
+        questions,
+        delivering: true,
+      });
+    expect(delivering(['done'])).toBe('working');
+    expect(delivering(['done', 'set_aside'])).toBe('working');
+    // What waits on the operator, and a problem, still come first.
+    expect(delivering(['done'], 1)).toBe('needs_you');
+    expect(delivering(['done', 'problem'])).toBe('problem');
+  });
+
   it('puts what waits on the operator first, then a problem, then work under way', () => {
     expect(of(['working'], 1)).toBe('needs_you');
     expect(of(['working', 'problem', 'needs_operator'])).toBe('needs_you');

@@ -49,8 +49,8 @@ export function threadState(facts: StateFacts, now: Date): ThreadState {
 }
 
 /**
- * How a thread Mycroft's core speaks for stands, from its work items and
- * nothing else; its sessions are never read. Most pressing first, as for any
+ * How a thread Mycroft's core speaks for stands, from its work items and its
+ * deliveries; its sessions are never read. Most pressing first, as for any
  * thread: something waiting on the operator, then a problem, then work under
  * way, then work the operator held; otherwise it is quiet.
  */
@@ -59,12 +59,18 @@ export function coreState(facts: {
   items: { state: string }[];
   /** Questions waiting on the operator in the thread. */
   questions: number;
+  /**
+   * Finished work of the thread is on its way to delivered (pushed, checks
+   * running, being reviewed, being fixed): Mycroft holds it, so the thread is
+   * at work, never quiet.
+   */
+  delivering?: boolean;
 }): CoreThreadState {
   const any = (state: string) => facts.items.some((i) => i.state === state);
   if (facts.closedAt) return 'quiet';
   if (facts.questions > 0 || any('needs_operator')) return 'needs_you';
   if (any('problem')) return 'problem';
-  if (any('working')) return 'working';
+  if (any('working') || facts.delivering) return 'working';
   if (any('held')) return 'held';
   return 'quiet';
 }

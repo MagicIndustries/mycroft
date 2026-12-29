@@ -77,12 +77,15 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function nowText(record: CoreRecord): string {
   const of = (state: string) => record.items.filter((i) => i.state === state).length;
   if (record.items.length === 0) return 'no work has been started.';
+  const moving = record.delivering === true;
   const parts = [
     of('working') > 0 ? `${count(of('working'), 'piece', 'pieces')} of work under way` : '',
     of('waiting') > 0 ? `${of('waiting')} waiting to start` : '',
     of('held') > 0 ? `${of('held')} held` : '',
     of('needs_operator') > 0 ? `${of('needs_operator')} waiting on you` : '',
     of('problem') > 0 ? `${of('problem')} with a problem` : '',
+    // Finished work on its way to delivered is Mycroft's to move: the thread is at work.
+    moving ? 'I am delivering the finished work' : '',
   ].filter(Boolean);
   return parts.length > 0 ? `${parts.join(', ')}.` : 'no work is under way right now.';
 }
@@ -100,7 +103,7 @@ export function statusText(record: CoreRecord): string {
     now: nowText(record),
     pieces,
     questions: record.questions.map((question) => ({ where: null, question })),
-    delivered: [],
+    delivered: record.deliveries ?? [],
     latest: null,
   });
   const brief = record.brief

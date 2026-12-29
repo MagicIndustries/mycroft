@@ -20,6 +20,34 @@ describe("the core's context", () => {
     expect(text).not.toContain('Your latest turns');
   });
 
+  it('shows where the finished work stands on its way to delivered', () => {
+    const text = contextText({
+      ...empty,
+      deliveries: [
+        'emagineer-core: pull request #12, checks running',
+        'emagineerRN: pull request #4, review found 2 things, fixing',
+      ],
+    });
+    expect(text).toContain('Delivery of the finished work');
+    expect(text).toContain('- emagineer-core: pull request #12, checks running');
+    expect(text).toContain('- emagineerRN: pull request #4, review found 2 things, fixing');
+    expect(contextText(empty)).not.toContain('Delivery of the finished work');
+  });
+
+  it('says what an open question of its own is about', () => {
+    const ask = {
+      work: null,
+      question: 'What next?',
+      choices: ['Good: merge it', 'Change something', 'Not now'],
+    };
+    expect(contextText({ ...empty, ask: { ...ask, about: 'handover' } })).toContain(
+      'the thread is handed to them, ready to look at',
+    );
+    expect(contextText({ ...empty, ask: { ...ask, about: 'delivery' } })).toContain(
+      'about finished work that could not be delivered',
+    );
+  });
+
   it('lays out the brief, its changes, work items with state, and open questions', () => {
     const text = contextText({
       ...empty,
