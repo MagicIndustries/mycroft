@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { createSystemActor, type Actor } from '@hodor/core';
 import type { DeliveryCheckRun } from '@app/shared/delivery/delivery.constants.js';
 import type { Delivery as DeliveryRow } from '@app/shared/delivery/delivery.schemas.js';
+import type { QuestionAction } from '@app/shared/operatorQuestion/question.js';
 import type { PacketDetails } from '@app/shared/resultPacket/resultPacket.schemas.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadWorktree as WorktreeRow } from '@app/shared/threadWorktree/threadWorktree.schemas.js';
@@ -33,7 +34,10 @@ import {
   gateApplies,
   type GateFacts,
   type GateStep,
+  HELD,
+  LOG_EXCERPT_CHARS,
   nextStep,
+  type SendBack,
   stageAfter,
 } from './doneGate.js';
 import { packetText, standingResult } from './packets.js';
@@ -82,6 +86,50 @@ const REVIEW_TIMEOUT_MS = 12 * 60_000;
 const MOST_STEPS = 8;
 
 export const reviewModel = () => process.env['MYCROFT_REVIEW_MODEL'] || 'opus';
+
+/**
+ * What a thread Mycroft's core speaks for does differently at the gate. Such
+ * a thread has no session to send anything back to: its work is done in
+ * pieces, each by a fresh worker, and the core is the only voice the operator
+ * hears. The core registers itself (core/deliver.service.ts), so this file
+ * never imports it.
+ */
+export interface CoreGate {
+  /** Whether no piece of the thread's work is at its repos, so the gate may take what is in them. */
+  atRest(thread: ThreadRow): Promise<boolean>;
+  /** What was asked for and what the pieces reported, for the pull request and the reviewer. */
+  asked(thread: ThreadRow): Promise<{ asks: string[]; report: string | null }>;
+  /** Finished work goes back to be fixed: a fresh piece of work is started for it. */
+  sendBack(thread: ThreadRow, d: DeliveryRow, back: SendBack): Promise<void>;
+  /** The work cannot move by itself: the core asks the operator, once, in the thread. */
+  ask(thread: ThreadRow, d: DeliveryRow, why: string): Promise<void>;
+  /** A step the operator should hear of was taken: its pull request was opened, or it is delivered. */
+  moved(thread: ThreadRow, d: DeliveryRow, what: 'opened' | 'delivered'): void;
+  /** A look at the thread is over, or one of its deliveries was settled: it may be ready to hand over. */
+  looked(thread: ThreadRow): Promise<void>;
+  /** The operator answered the core's question about a delivery: `work` carries it out, and the core says so in the thread. */
+  answered(threadId: number, actor: Actor, work: () => Promise<string>): Promise<string>;
+}
+let coreGate: CoreGate | null = null;
+export function onCoreGate(core: CoreGate): void {
+  coreGate = core;
+}
+
+// A trial instance marks the pull requests it opens, so nobody takes one for
+// real work (MYCROFT_PR_TITLE_PREFIX; unset everywhere else).
+const prTitle = (title: string) =>
+  `${process.env['MYCROFT_PR_TITLE_PREFIX'] ?? ''}${title}`.slice(0, 200);
+
+/**
+ * Whether a delivery is delivered as the branch now stands: reviewed at this
+ * commit, or taken as it is by the operator (or merged) with nothing
+ * committed since it was pushed.
+ */
+const deliveredAt = (
+  d: Pick<DeliveryRow, 'stage' | 'reviewSha' | 'headSha'> | null | undefined,
+  head: string | null,
+): boolean =>
+  d?.stage === 'delivered' && head !== null && (head === d.reviewSha || head === d.headSha);
 
 let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
@@ -174,6 +222,26 @@ async function checksOn(
   }));
 }
 
+/** The end of the logs of failed GitHub Actions runs, for the one who fixes them; null when none could be read. */
+async function failedLog(
+  tree: string,
+  slug: string,
+  failed: DeliveryCheckRun[],
+): Promise<string | null> {
+  const runs = new Set<string>();
+  for (const r of failed) {
+    const id = /\/actions\/runs\/(\d+)/.exec(r.url ?? '')?.[1];
+    if (id) runs.add(id);
+  }
+  const logs: string[] = [];
+  for (const id of runs) {
+    const out = await gh(tree, ['run', 'view', id, '-R', slug, '--log-failed']);
+    if (out) logs.push(out);
+  }
+  const all = logs.join('\n').trim();
+  return all ? all.slice(-LOG_EXCERPT_CHARS) : null;
+}
+
 /** What the gate needs to know of one branch now. */
 async function factsOf(
   tree: string,
@@ -220,6 +288,9 @@ async function factsOf(
 
 /** Whether this branch goes through the gate itself, or is carried on by other work. */
 async function applies(thread: ThreadRow, worktree: WorktreeRow): Promise<boolean> {
+  // A thread the core speaks for: its work in a repo goes through the gate
+  // once no piece of work is at that repo. Never carried on by another thread.
+  if (thread.core) return coreGate ? coreGate.atRest(thread) : false;
   const step = await planStepService.findByThread(thread.id);
   if (step) {
     // A plan step: carried on by a step that depends on it, or by the plan's
@@ -322,15 +393,18 @@ async function review(
   // Diffs of files too many to put in the question are written here for the
   // reviewer to read, with the worktrees, which it may read too.
   const notShownDir = join(tmpdir(), 'mycroft-review', `delivery-${d.id}-${Date.now()}`);
+  // A thread the core speaks for has no session of its own: what was asked is
+  // its brief and the orders of its pieces, and the report is theirs.
+  const core = thread.core && coreGate ? await coreGate.asked(thread) : null;
   const { prompt, notShown } = reviewQuestion({
     thread: thread.title,
     repo: d.repo,
     branch: d.branch,
     others,
-    asks: await asksOf(thread.id),
+    asks: [...(await asksOf(thread.id)), ...(core?.asks ?? [])],
     rules: await rulesFor(thread),
     instructions: await repoInstructions(d.tree),
-    report: await agentReport(thread.id),
+    report: core ? core.report : await agentReport(thread.id),
     checks,
     stat: (await git(d.tree, 'diff', '--stat', range)) ?? '',
     diff: (await git(d.tree, 'diff', range, '--', '.', ...UNREVIEWED)) ?? '',
@@ -370,6 +444,9 @@ async function pack(
   details: PacketDetails,
   actor: Actor,
 ): Promise<void> {
+  // In a thread the core speaks for, the core says what happened (a turn of
+  // its own) and the delivery row is the record: no packet is written there.
+  if (thread.core) return;
   await resultPacketService.record(
     {
       thread_id: thread.id,
@@ -405,9 +482,6 @@ async function itemsOf(threads: ThreadRow[], actor: Actor): Promise<ReportItem[]
   }
   return items;
 }
-
-// The reason on a delivery the operator said to hold (deliveryReport.ts shows it).
-const HELD = 'held by the operator';
 
 const isSettle = (q: { options: unknown }) =>
   (q.options as { action?: { do?: string } }[]).some((o) => o.action?.do === 'settle_delivery');
@@ -491,7 +565,12 @@ async function askSettle(
  * the same issue asked in two child threads, with nothing to answer in the
  * parent). Work on its own is asked about in its own thread.
  */
-async function askOperator(thread: ThreadRow, _d: DeliveryRow, why: string, actor: Actor) {
+async function askOperator(thread: ThreadRow, d: DeliveryRow, why: string, actor: Actor) {
+  if (thread.core && coreGate) {
+    // The core asks, once, in the thread, in its own words.
+    await coreGate.ask(thread, d, why);
+    return;
+  }
   await pack(thread, 'blocked', `Built, not delivered: ${why}.`, {}, actor);
   const parent = thread.parent_id === null ? null : await threadService.findById(thread.parent_id);
   if (parent && parent.kind === 'work' && parent.owner === 'operator' && !parent.closedAt) {
@@ -544,7 +623,8 @@ async function settle(
     if (how === 'hold') {
       // Not asked about again until something about it changes.
       for (const d of rows) await deliveryService.update(d.id, { reason: HELD }, actor);
-      said.push(`${n} held`);
+      if (thread.core) await coreGate?.looked(thread);
+      said.push(thread.core ? 'left as it is' : `${n} held`);
       continue;
     }
     if (how === 'deliver') {
@@ -560,10 +640,23 @@ async function settle(
         );
       await pack(thread, 'result', 'Delivered as it is, by the operator.', {}, actor);
       await finished(thread, actor);
-      said.push(`${n} delivered as it is`);
+      said.push(thread.core ? 'taken as delivered, as it is' : `${n} delivered as it is`);
       continue;
     }
     const d = rows[0];
+    if (thread.core && coreGate) {
+      // A fresh piece of work takes the notes and the review, once for each repo.
+      for (const r of rows) {
+        await coreGate.sendBack(thread, r, { why: 'operator', note, notes: r.reviewNotes });
+        await deliveryService.update(r.id, { stage: 'built', rounds: 0, reason: null }, actor);
+      }
+      said.push(
+        rows.length > 0
+          ? `sent back${note ? ' with your notes' : ''}, as a fresh piece of work`
+          : 'it is not waiting any more',
+      );
+      continue;
+    }
     await tellThread(
       thread_id,
       [
@@ -594,7 +687,13 @@ async function settle(
     : 'None of those pieces is waiting any more.';
 }
 
-onSettleDelivery(settle);
+onSettleDelivery((action, typed, actor) => {
+  const threadId = action.items[0]?.thread_id;
+  // The core's own question: what is done is said by the core, in the thread.
+  return action.core && coreGate && threadId !== undefined
+    ? coreGate.answered(threadId, actor, () => settle(action, typed, actor))
+    : settle(action, typed, actor);
+});
 
 const checkLines = (runs: DeliveryCheckRun[]) =>
   runs.map((r) => `- ${r.name}${r.url ? `: ${r.url}` : ''}`);
@@ -619,12 +718,18 @@ async function take(
   const patch: Parameters<typeof deliveryService.update>[1] = stage ? { stage } : {};
   switch (step.do) {
     case 'commit_first': {
-      await tellThread(
-        thread.id,
-        `Mycroft: your work in ${d.repo} has changes that are not committed. Commit what belongs to the work on ${d.branch} (leave out anything that does not), then report_result again. Do not push: Mycroft pushes it, opens the pull request and has it checked.`,
-        actor,
-        { kind: 'result', asked: true },
-      );
+      if (thread.core && coreGate)
+        await coreGate.sendBack(thread, d, {
+          why: 'uncommitted',
+          files: ((await git(d.tree, 'status', '--porcelain')) ?? '').split('\n').filter(Boolean),
+        });
+      else
+        await tellThread(
+          thread.id,
+          `Mycroft: your work in ${d.repo} has changes that are not committed. Commit what belongs to the work on ${d.branch} (leave out anything that does not), then report_result again. Do not push: Mycroft pushes it, opens the pull request and has it checked.`,
+          actor,
+          { kind: 'result', asked: true },
+        );
       patch.headSha = facts.head;
       patch.rounds = d.rounds + 1;
       await say(`Sent "${thread.title}" back to commit its work on ${d.branch}`);
@@ -661,7 +766,10 @@ async function take(
     }
     case 'open_pr': {
       const slug = await slugOf(d.tree);
-      const report = await agentReport(thread.id);
+      const report =
+        thread.core && coreGate
+          ? (await coreGate.asked(thread)).report
+          : await agentReport(thread.id);
       const body = [
         report ?? `Work of the Mycroft thread "${thread.title}".`,
         '',
@@ -678,7 +786,7 @@ async function take(
             '--base',
             d.base,
             '--title',
-            thread.title.slice(0, 200),
+            prTitle(thread.title),
             '--body',
             body,
           ])
@@ -715,16 +823,26 @@ async function take(
       patch.checkRuns = facts.checks;
       break;
     case 'fix_checks': {
-      await tellThread(
-        thread.id,
-        [
-          `Mycroft: CI failed on ${d.branch}${d.prNumber ? ` (pull request #${d.prNumber})` : ''}. Failed checks:`,
-          ...checkLines(step.failed),
-          'Read the failures (`gh run view --log-failed`, or the links), fix them, commit, and report_result again. Do not push: Mycroft pushes and checks again.',
-        ].join('\n'),
-        actor,
-        { kind: 'result', asked: true },
-      );
+      if (thread.core && coreGate) {
+        // The fresh worker that fixes it knows nothing: it is given the
+        // checks that failed and the end of their logs.
+        const slug = await slugOf(d.tree);
+        await coreGate.sendBack(thread, d, {
+          why: 'checks',
+          failed: step.failed,
+          log: slug ? await failedLog(d.tree, slug, step.failed) : null,
+        });
+      } else
+        await tellThread(
+          thread.id,
+          [
+            `Mycroft: CI failed on ${d.branch}${d.prNumber ? ` (pull request #${d.prNumber})` : ''}. Failed checks:`,
+            ...checkLines(step.failed),
+            'Read the failures (`gh run view --log-failed`, or the links), fix them, commit, and report_result again. Do not push: Mycroft pushes and checks again.',
+          ].join('\n'),
+          actor,
+          { kind: 'result', asked: true },
+        );
       patch.checks = 'failed';
       patch.checkRuns = facts.checks;
       patch.headSha = facts.head;
@@ -759,17 +877,20 @@ async function take(
       )) as DeliveryRow;
     }
     case 'fix_review': {
-      await tellThread(
-        thread.id,
-        [
-          `Mycroft: an independent review of ${d.branch} found problems to fix before it is delivered.`,
-          d.reviewNotes?.summary ?? '',
-          ...(d.reviewNotes ? findingLines(d.reviewNotes) : []),
-          'Fix the blockers, commit, and report_result again. If a finding is wrong, say why in your report and change nothing: the operator decides. Do not push: Mycroft pushes and checks again.',
-        ].join('\n'),
-        actor,
-        { kind: 'result', asked: true },
-      );
+      if (thread.core && coreGate)
+        await coreGate.sendBack(thread, d, { why: 'review', notes: d.reviewNotes });
+      else
+        await tellThread(
+          thread.id,
+          [
+            `Mycroft: an independent review of ${d.branch} found problems to fix before it is delivered.`,
+            d.reviewNotes?.summary ?? '',
+            ...(d.reviewNotes ? findingLines(d.reviewNotes) : []),
+            'Fix the blockers, commit, and report_result again. If a finding is wrong, say why in your report and change nothing: the operator decides. Do not push: Mycroft pushes and checks again.',
+          ].join('\n'),
+          actor,
+          { kind: 'result', asked: true },
+        );
       patch.rounds = d.rounds + 1;
       await say(`Sent "${thread.title}" back with the review's findings`);
       break;
@@ -811,12 +932,15 @@ async function take(
         },
         actor,
       );
+      if (thread.core) coreGate?.moved(thread, after, 'delivered');
       return after;
     }
     case 'nothing':
       return d;
   }
-  return (await deliveryService.update(d.id, patch, actor)) as DeliveryRow;
+  const after = (await deliveryService.update(d.id, patch, actor)) as DeliveryRow;
+  if (step.do === 'open_pr' && thread.core) coreGate?.moved(thread, after, 'opened');
+  return after;
 }
 
 /** Find or start the gate's record for one branch. */
@@ -868,11 +992,12 @@ async function moveBranch(
   if (!slug) return 'none';
   let d =
     ((await deliveryService.findForBranch(thread.id, w.branch)) as DeliveryRow | undefined) ?? null;
-  if (d?.stage === 'delivered') {
-    // Delivered, then worked on again: the new commits go through the gate afresh.
-    const head = await git(w.tree, 'rev-parse', 'HEAD');
-    if (head === d.reviewSha) return 'delivered';
-  }
+  // Delivered, then worked on again: the new commits go through the gate afresh.
+  if (d?.stage === 'delivered' && deliveredAt(d, await git(w.tree, 'rev-parse', 'HEAD')))
+    return 'delivered';
+  // In a thread the core speaks for the gate looks again and again (the
+  // stalled check): work that waits on the operator's answer is left waiting.
+  if (thread.core && how === 'watch' && d?.stage === 'stuck') return 'moving';
   // The session finished again after the operator was asked: their answer
   // reached it, so its rounds start over.
   if (d && how === 'finished' && (d.stage === 'stuck' || d.stage === 'delivered'))
@@ -930,7 +1055,8 @@ async function lookAt(thread: ThreadRow, how: 'finished' | 'watch'): Promise<Gat
         if (moved === 'moving') outcome = 'moving';
         else if (moved === 'delivered' && outcome === 'none') outcome = 'delivered';
       }
-      if (outcome === 'delivered') await finished(thread, actor);
+      if (thread.core) await coreGate?.looked(thread);
+      else if (outcome === 'delivered') await finished(thread, actor);
       await threadService.announce(thread.id);
       if (thread.parent_id !== null) void reportFor(thread.parent_id).catch(() => undefined);
       return outcome;
@@ -951,6 +1077,11 @@ async function lookAt(thread: ThreadRow, how: 'finished' | 'watch'): Promise<Gat
 async function finished(thread: ThreadRow, actor: Actor): Promise<void> {
   const now = await threadService.findById(thread.id);
   if (!now || now.closedAt) return;
+  // The core's thread is never closed or told by the gate: it may be ready to hand over.
+  if (now.core) {
+    await coreGate?.looked(now);
+    return;
+  }
   const lines = (await deliveryService.findForThread(thread.id))
     .filter((d) => d.stage === 'delivered')
     .map((d) => `- ${d.repo}: ${deliveredLine(d as DeliveryRow)}`);
@@ -980,7 +1111,7 @@ async function hasGatedWork(thread: ThreadRow): Promise<boolean> {
     if (ahead > 0 || (status ?? '') !== '') {
       const d = await deliveryService.findForBranch(thread.id, w.branch);
       const head = await git(w.tree, 'rev-parse', 'HEAD');
-      if (d?.stage === 'delivered' && head === d.reviewSha && !status) continue;
+      if (deliveredAt(d as DeliveryRow | undefined, head) && !status) continue;
       return true;
     }
   }
@@ -1091,11 +1222,47 @@ async function landed(thread: ThreadRow, branch: string, actor: Actor): Promise<
 
 onLanded((thread, row, actor) => landed(thread, row.branch, actor).then(() => undefined));
 
+/**
+ * Where each repo a thread changed stands at the gate: whether it holds work
+ * that is not delivered as the branch now is, and its delivery so far. A repo
+ * with no remote has nowhere to be delivered to and is left out.
+ */
+async function standing(
+  thread: ThreadRow,
+): Promise<{ repo: string; tree: string; undelivered: boolean; delivery: DeliveryRow | null }[]> {
+  const out: Awaited<ReturnType<typeof standing>> = [];
+  for (const w of await threadWorktreeService.findForThread(thread.id)) {
+    if (w.landedAt !== null || !existsSync(w.tree) || !(await slugOf(w.tree))) continue;
+    const ahead = Number(await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`)) || 0;
+    const dirty = ((await git(w.tree, 'status', '--porcelain')) ?? '') !== '';
+    const head = await git(w.tree, 'rev-parse', 'HEAD');
+    const d =
+      ((await deliveryService.findForBranch(thread.id, w.branch)) as DeliveryRow | undefined) ??
+      null;
+    out.push({
+      repo: w.name,
+      tree: w.tree,
+      undelivered: (ahead > 0 || dirty) && !(deliveredAt(d, head) && !dirty),
+      delivery: d,
+    });
+  }
+  return out;
+}
+
 export const deliveryGateService = {
   /** A thread's branch was merged: finish its delivery, and the thread when nothing else waits. */
   landed,
   /** Look at a thread's branches now (a session finished, or the operator asked). */
   look: (thread: ThreadRow) => lookAt(thread, 'finished'),
+  /** Look at a thread's branches again, changing nothing that waits on the operator. */
+  lookAgain: (thread: ThreadRow) => lookAt(thread, 'watch'),
+  /** Whether a look at the thread is under way right now. */
+  isLooking: (threadId: number): boolean => looking.has(threadId),
+  /** Where each repo a thread changed stands at the gate. */
+  standing,
+  /** Merge a thread's delivered pull requests, deploying nothing. Returns what was done, in words. */
+  merge: (threadId: number, actor: Actor): Promise<string> =>
+    release({ how: 'merge', items: [{ n: 1, thread_id: threadId }] }, undefined, actor),
   /** Move on every branch waiting for CI. Run by the watch job. */
   async watch(): Promise<{ looked: number }> {
     const rows = await deliveryService.findAtStages(['checks_running', 'pushed']);
@@ -1288,11 +1455,23 @@ async function release(
       ]);
       if (state?.trim() === 'MERGED') {
         merged.set(slug, { base: d.base, thread_id: parent });
-        said.push(`${n} merged (${d.repo} #${d.prNumber})`);
+        said.push(
+          thread.core
+            ? `merged ${d.repo} pull request #${d.prNumber} into ${d.base}`
+            : `${n} merged (${d.repo} #${d.prNumber})`,
+        );
         continue;
       }
       // Most often a conflict with work merged before it: its session brings
       // the branch up to date and the gate takes it round again.
+      if (thread.core && coreGate) {
+        await coreGate.sendBack(thread, d, { why: 'merge', detail: (out ?? '').slice(0, 500) });
+        await deliveryService.update(d.id, { stage: 'built', rounds: 0, reason: null }, actor);
+        said.push(
+          `${d.repo} #${d.prNumber} could not be merged, and a piece of work was started to bring it up to date`,
+        );
+        continue;
+      }
       await tellThread(
         thread_id,
         `Mycroft: pull request #${d.prNumber} could not be merged into ${d.base}${out ? `: ${out.slice(0, 500)}` : ''}. Bring your branch up to date with ${d.base} (merge it in), resolve any conflicts, run the checks, commit, and report_result again. Do not push: Mycroft pushes and checks again.`,
@@ -1383,7 +1562,20 @@ async function afterDeploy(
   await threadService.announce(thread.id);
 }
 
-onQuestionAction('release_batch', release);
+// The "ready for you" question of a thread the core speaks for is the core's
+// to carry out (core/deliver.service.ts): it says in the thread what it did.
+type CoreRelease = (
+  action: Extract<QuestionAction, { do: 'release_batch' }>,
+  typed: string | undefined,
+  actor: Actor,
+) => Promise<string>;
+let coreRelease: CoreRelease | null = null;
+export function onCoreRelease(handler: CoreRelease): void {
+  coreRelease = handler;
+}
+onQuestionAction('release_batch', (action, typed, actor) =>
+  action.core && coreRelease ? coreRelease(action, typed, actor) : release(action, typed, actor),
+);
 onQuestionAction('deploy_to', async (action, _typed, actor) => {
   const said: string[] = [];
   for (const id of action.target_ids) {

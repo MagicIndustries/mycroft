@@ -77,11 +77,21 @@ export function onCoreAskTyped(handler: CoreTyped): void {
   coreTyped = handler;
 }
 
-/** Whether a question is one Mycroft's core asked about a piece of its work. */
+/** Whether an option's action is one only Mycroft's core offers, in a thread it speaks for. */
+const isCoreAction = (action: QuestionAction | undefined): boolean =>
+  action?.do === 'continue_work' ||
+  (action?.do === 'settle_delivery' && action.core === true) ||
+  (action?.do === 'release_batch' && action.core !== undefined);
+
+/**
+ * Whether a question is one Mycroft's core asked in a thread it speaks for:
+ * about a piece of its work, about finished work it could not deliver, or the
+ * thread handed over to the operator ("ready for you").
+ */
 export const isCoreAsk = (row: { session_id: number | null; options: unknown }): boolean =>
   row.session_id === null &&
   Array.isArray(row.options) &&
-  (row.options as QuestionOption[]).some((o) => o.action?.do === 'continue_work');
+  (row.options as QuestionOption[]).some((o) => isCoreAction(o.action));
 
 let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
@@ -107,6 +117,7 @@ async function carryOut(
     // Only on Mycroft's own question: a session cannot offer to redirect the core's work.
     if (action.do === 'continue_work' && row.session_id !== null)
       return 'Only Mycroft can offer to carry a piece of its work on.';
+    if (isCoreAction(action) && row.session_id !== null) return 'Only Mycroft can offer that.';
     const carry = carriers.get(action.do);
     return carry ? carry(action, typed, actor) : 'Nothing is set up to carry this out.';
   }

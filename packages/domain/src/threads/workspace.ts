@@ -113,8 +113,10 @@ export async function baseOf(repo: string): Promise<string> {
   return 'HEAD';
 }
 
+// A trial instance names its branches so nobody takes one for real work
+// (MYCROFT_BRANCH_PREFIX; unset everywhere else, where a branch is mycroft/…).
 export const branchName = (threadId: number, slug: string) =>
-  `mycroft/t${threadId}${slug ? `-${slug}` : ''}`;
+  `${process.env['MYCROFT_BRANCH_PREFIX'] || 'mycroft/'}t${threadId}${slug ? `-${slug}` : ''}`;
 
 /**
  * Make ready the place a thread works, and say where it is. The session

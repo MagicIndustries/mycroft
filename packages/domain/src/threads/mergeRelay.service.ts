@@ -186,7 +186,10 @@ async function tookIn(clone: string, since: string, tip: string, theirs: string)
 /** Give a thread a piece of news: a line in its history, and its session told or left a note. */
 async function relay(thread: ThreadRow, row: WorktreeRow, text: string, actor: Actor) {
   void noteOwn({ kind: 'relay_merge', thread_id: thread.id, summary: text });
-  if (thread.closedAt === null) {
+  // A thread Mycroft's core speaks for has no session to tell or to keep news
+  // for: each piece of its work is a fresh worker, and a branch that will not
+  // merge is put right by a piece of work when it is released.
+  if (thread.closedAt === null && !thread.core) {
     const sessions = await agentSessionService.findForThreads([thread.id]);
     const awake = sessions.some((s) => s.state !== 'ended' && !s.asleep);
     if (awake)

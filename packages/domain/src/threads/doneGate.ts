@@ -2,6 +2,7 @@ import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
 import type {
   DeliveryCheckRun,
   DeliveryReview,
+  DeliveryReviewNotes,
   DeliveryStage,
 } from '@app/shared/delivery/delivery.constants.js';
 
@@ -22,6 +23,32 @@ export const CI_GRACE_MS = 3 * 60_000;
 // failed checks or review findings before the operator is asked. Replace
 // once deliveries show how many rounds a fixable failure really takes.
 export const MAX_ROUNDS = 3;
+
+// The reason on a delivery the operator said to leave as it is: it is settled
+// by them, and not asked about again until something about it changes.
+export const HELD = 'held by the operator';
+
+/**
+ * Why finished work goes back to be worked on, with what the one who fixes it
+ * needs. In a thread with a session the session is told; in a thread
+ * Mycroft's core speaks for it becomes a fresh piece of work (core/delivery.ts).
+ */
+export type SendBack =
+  /** Work was left in the worktree and not committed. */
+  | { why: 'uncommitted'; files: string[] }
+  /** CI failed: the checks that did, and the end of their logs when they could be read. */
+  | { why: 'checks'; failed: DeliveryCheckRun[]; log: string | null }
+  /** The independent review found things to fix. */
+  | { why: 'review'; notes: DeliveryReviewNotes | null }
+  /** The operator sent it back, with their notes and the review as it stood. */
+  | { why: 'operator'; note: string; notes: DeliveryReviewNotes | null }
+  /** Its pull request could not be merged: most often a conflict with work merged before it. */
+  | { why: 'merge'; detail: string };
+
+// PLACEHOLDER, not measured: how much of a failed check's log is handed to
+// the one who fixes it. Replace it from how long the telling part of real CI
+// failures is.
+export const LOG_EXCERPT_CHARS = 6000;
 
 /** What the gate knows of one branch when it looks. */
 export interface GateFacts {

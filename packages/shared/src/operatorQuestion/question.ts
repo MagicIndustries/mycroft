@@ -44,6 +44,16 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
     do: z.literal('release_batch'),
     how: z.enum(['merge_deploy', 'merge', 'look']),
     items: z.array(z.object({ n: z.number().int(), thread_id: z.number().int() })).min(1),
+    /**
+     * Set on the "ready for you" question of a thread Mycroft's core speaks
+     * for (domain core/deliver.service.ts), and says which of its three
+     * choices this is: merge what is delivered, change something (the
+     * operator's next line becomes work), or not now. The core carries it
+     * out and says what it did in the thread. `signature` is what the
+     * handover stood on, so the same one is not made twice.
+     */
+    core: z.enum(['merge', 'change', 'not_now']).optional(),
+    signature: z.string().max(2000).optional(),
   }),
   // Deploy a ref to these targets (the next environment up), for a thread.
   z.object({
@@ -68,6 +78,8 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
     do: z.literal('settle_delivery'),
     how: z.enum(['send_back', 'deliver', 'look']),
     items: z.array(z.object({ n: z.number().int(), thread_id: z.number().int() })).min(1),
+    /** True on a question Mycroft's core asked in a thread it speaks for: words typed in answer are the core's to read first. */
+    core: z.boolean().optional(),
   }),
 ]);
 export type QuestionAction = z.infer<typeof QuestionActionSchema>;

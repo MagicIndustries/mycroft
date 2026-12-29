@@ -18,6 +18,15 @@ export const deliveryRepository = {
       .where(eq(delivery.thread_id, threadId))
       .orderBy(asc(delivery.id));
   },
+  /** The deliveries of these threads, oldest first. */
+  findForThreads(threadIds: number[]): Promise<DeliveryRow[]> {
+    if (threadIds.length === 0) return Promise.resolve([]);
+    return db
+      .select()
+      .from(delivery)
+      .where(inArray(delivery.thread_id, threadIds))
+      .orderBy(asc(delivery.id));
+  },
   /** The delivery of one branch of one thread. */
   async findForBranch(threadId: number, branch: string): Promise<DeliveryRow | undefined> {
     const [row] = await db
