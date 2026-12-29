@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extraPluginArgs } from './claudeCode';
+import { extraPluginArgs } from './claudeCode.js';
 
 describe('extraPluginArgs', () => {
   it('gives nothing when unset or empty', () => {
