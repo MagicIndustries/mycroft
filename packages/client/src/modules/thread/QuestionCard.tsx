@@ -35,7 +35,20 @@ function willDo(option: QuestionOption): string | null {
   return `says it in thread ${action.thread}`;
 }
 
-export function QuestionCard({ item, time }: { item: TranscriptItem; time: string }) {
+export function QuestionCard({
+  item,
+  time,
+  core = false,
+}: {
+  item: TranscriptItem;
+  time: string;
+  /**
+   * In a thread Mycroft's core speaks for, a question is one of Mycroft's own
+   * lines where it was asked, and nothing more: the yellow box at the foot is
+   * the one place that says it waits on the operator.
+   */
+  core?: boolean;
+}) {
   const question = item.question;
   if (!question) return null;
   const open = question.status === 'open';
@@ -43,20 +56,30 @@ export function QuestionCard({ item, time }: { item: TranscriptItem; time: strin
     <li
       className={cn(
         'mt-3 border-l-2 py-1.5 pl-3 pr-2',
-        open ? 'border-warning bg-warning/5' : 'border-muted bg-card',
+        core
+          ? 'border-foreground bg-card'
+          : open
+            ? 'border-warning bg-warning/5'
+            : 'border-muted bg-card',
       )}
     >
-      <p className="text-[11px] text-muted-foreground">
-        {item.from ? <PurposeMark purpose={item.from.purpose} className="mr-1" /> : null}
-        <span className="font-semibold text-foreground">{item.from?.title ?? item.who}</span>
-        {' · '}
-        {open ? (question.blocking ? 'asks you, and waits for the answer' : 'asks you') : 'asked'} ·{' '}
-        {time}
-      </p>
+      {core ? (
+        <p className="text-[11px] text-muted-foreground">
+          <span className="font-semibold text-foreground">Mycroft</span> · {time}
+        </p>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">
+          {item.from ? <PurposeMark purpose={item.from.purpose} className="mr-1" /> : null}
+          <span className="font-semibold text-foreground">{item.from?.title ?? item.who}</span>
+          {' · '}
+          {open ? (question.blocking ? 'asks you, and waits for the answer' : 'asks you') : 'asked'}{' '}
+          · {time}
+        </p>
+      )}
       <Markdown text={question.question} mode="markdown" />
       {/* An open question is answered in one place, the yellow box at the foot
           of the thread (NeedsDock), so it never shows two sets of buttons. */}
-      {open ? (
+      {open && !core ? (
         <p className="mt-1.5 text-[11px] font-semibold text-warning">
           ↓ Waiting on you: answer it in the yellow box below, or type in the line.
         </p>
