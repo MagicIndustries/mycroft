@@ -39,6 +39,20 @@ export function readShortcut(line: string): ShortcutKind | null {
   return asksForStatus(line) === 'only' ? 'status' : null;
 }
 
+// A number alone, when a question with numbered choices is open: "2", "2.",
+// "option 2", "#2". Only these bare forms are taken here, with no model call;
+// anything with more words on it goes to the model to be read.
+const CHOICE = /^\s*(?:(?:option|choice|number|no\.?)\s*)?#?(\d)\s*[.)!]*\s*$/i;
+
+/**
+ * Which of an open question's choices a line picks by number alone; null when
+ * the line is anything more than a number, or there is no such choice.
+ */
+export function readChoice(line: string, choices: number): number | null {
+  const n = Number(CHOICE.exec(line)?.[1] ?? Number.NaN);
+  return Number.isInteger(n) && n >= 1 && n <= choices ? n : null;
+}
+
 /** What the core took a shortcut line to mean, as it is recorded with the turn. */
 export const SHORTCUT_UNDERSTOOD: Record<ShortcutKind, string> = {
   status: 'You asked where this thread stands.',

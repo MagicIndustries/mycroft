@@ -1,12 +1,14 @@
 import { createSystemActor, type Actor } from '@hodor/core';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { readOrder } from '../core/order.js';
 import { instructionPartService } from '../instructionPart/instructionPart.service.js';
 import { organisationService } from '../organisation/organisation.service.js';
 import { projectService } from '../project/project.service.js';
 import { probeFolder } from '../repoType/folderProbe.js';
 import { detectRepoTypes } from '../repoType/repoType.js';
 import { sessionInstructionService } from '../sessionInstruction/sessionInstruction.service.js';
+import { workItemService } from '../workItem/workItem.service.js';
 import { partsAtStart, partsOnRequest, startText, type SessionContext } from './assemble.js';
 
 // What a session is given to work under, and the record of it.
@@ -43,14 +45,35 @@ async function contextOf(session: Session, always = false): Promise<SessionConte
  * The parts a session can read by name. A project whose rules still live in
  * its repo (`assemblesInstructions` off) is not given Mycroft's copies of
  * them, so it is not told them twice; playbooks exist only here, so it can
- * always read those.
+ * always read those. The worker of a piece of the core's work can also read
+ * the skills its order names.
  */
 async function readable(session: Session) {
+  const live = await instructionPartService.findLive();
+  const named = await orderedSkills(session, live);
   const context = await contextOf(session, true);
-  if (!context) return [];
+  if (!context) return named;
   const project = await projectService.findById(context.project_id ?? 0);
-  const parts = partsOnRequest(await instructionPartService.findLive(), context);
-  return project?.assemblesInstructions ? parts : parts.filter((part) => part.kind === 'playbook');
+  const parts = partsOnRequest(live, context);
+  const own = project?.assemblesInstructions
+    ? parts
+    : parts.filter((part) => part.kind === 'playbook');
+  return [...own, ...named.filter((part) => !own.some((o) => o.id === part.id))];
+}
+
+/**
+ * The skills the work order of a piece of the core's work names for its
+ * worker (core/order.ts): the worker reads them by name whatever its project,
+ * because Mycroft itself said to.
+ */
+async function orderedSkills<P extends { name: string; kind: string }>(
+  session: Session,
+  live: readonly P[],
+): Promise<P[]> {
+  if (session.thread_id === null) return [];
+  const item = await workItemService.findForWorkThread(session.thread_id);
+  const names = item ? (readOrder(item.order).skills ?? []) : [];
+  return live.filter((part) => part.kind === 'skill' && names.includes(part.name));
 }
 
 export const instructionsService = {

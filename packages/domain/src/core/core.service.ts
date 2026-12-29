@@ -1,5 +1,6 @@
 import { createSystemActor, type Actor } from '@hodor/core';
 import type { CoreTurnTrigger } from '@app/shared/coreTurn/coreTurn.constants.js';
+import type { QuestionOption } from '@app/shared/operatorQuestion/question.js';
 import type { Thread as ThreadRow } from '@app/shared/thread/thread.schemas.js';
 import type { ThreadCoreView } from '@app/shared/thread/threadCore.js';
 import type { ThreadEntry as ThreadEntryRow } from '@app/shared/threadEntry/threadEntry.schemas.js';
@@ -9,22 +10,45 @@ import { authService } from '../auth/auth.service.js';
 import { bridgeService } from '../bridge/bridge.service.js';
 import { briefAmendmentService } from '../briefAmendment/briefAmendment.service.js';
 import { coreTurnService } from '../coreTurn/coreTurn.service.js';
+import { instructionPartService } from '../instructionPart/instructionPart.service.js';
 import { loadService } from '../node/load.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
 import { forThread } from '../ownCall/context.js';
+import { planService } from '../plan/plan.service.js';
+import { planStepService } from '../planStep/planStep.service.js';
+import {
+  isCoreAsk,
+  onCoreAskTyped,
+  onQuestionAction,
+  questionsService,
+} from '../questions/questions.service.js';
 import { resultPacketService } from '../resultPacket/resultPacket.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadBriefService } from '../threadBrief/threadBrief.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { onWorkPacket } from '../threads/packets.service.js';
-import { onCoreLine } from '../threads/threads.service.js';
+import { onCoreLine, threadsService } from '../threads/threads.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
-import { type CoreItem, type CoreRecord, RECENT_TURNS } from './context.js';
-import { claudeCoreModel, type CoreDecision, type CoreModel, type CoreStep } from './model.js';
+import {
+  type CoreItem,
+  type CoreRecord,
+  type CoreSkill,
+  RECENT_TURNS,
+  SKILL_TURNS,
+} from './context.js';
+import {
+  claudeCoreModel,
+  type CoreAsk,
+  type CoreDecision,
+  type CoreModel,
+  type CoreStep,
+  MAX_CHOICES,
+} from './model.js';
 import { readOrder } from './order.js';
 import {
   haltText,
+  readChoice,
   readShortcut,
   SHORTCUT_UNDERSTOOD,
   type ShortcutKind,
@@ -46,9 +70,21 @@ import { keptText, type WorkNews, workService } from './work.service.js';
 // starts pieces of work, adds to them, stops them and starts them again with a
 // change (work.service.ts), and workers do them (worker.ts).
 //
+// A piece of work that stops on something only the operator can settle is
+// put to them as a question of the core's own, in the thread, with at most
+// three choices said as outcomes (the yellow box shows it). A choice picked
+// by number, there or typed, is carried out in code; anything else typed is
+// read by the model first, which may take it as a choice, as something else
+// wanted, or as a question back, which leaves the question open.
+//
+// The core can take up a skill from the library (an instruction part of kind
+// `skill`): it sees only an index of them until it does, and then the skill's
+// text and the conversation held under it are carried from turn to turn
+// (core_turn.skill) until the skill is finished or the operator moves on.
+//
 // Lines that must be answered at once and the same way every time (where
-// things stand; stop, hold, go; undo) are answered in code with no model call
-// (shortcuts.ts). Every turn is recorded (core_turn), whichever answered it,
+// things stand; stop, hold, go; undo; a choice by number) are answered in
+// code with no model call (shortcuts.ts). Every turn is recorded (core_turn), whichever answered it,
 // and what it said is shown in the thread as Mycroft speaking: under the line
 // that set it off, or by itself for a turn nothing typed set off.
 
@@ -92,16 +128,83 @@ function askOf(item: WorkItemRow): string {
   return order.change ? `${order.ask} Changed to: ${order.change}` : order.ask;
 }
 
+type QuestionRow = Awaited<ReturnType<typeof operatorQuestionService.findOpenForThread>>[number];
+
+/** A question the core put to the operator about a piece of work, still open. */
+interface OpenAsk {
+  row: QuestionRow;
+  /** The work item it is about. */
+  item: number | null;
+  choices: QuestionOption[];
+}
+
+/** The oldest open question the core itself asked in a thread, if any. */
+function openAskOf(questions: QuestionRow[]): OpenAsk | null {
+  const row = questions.find((q) => isCoreAsk(q));
+  if (!row) return null;
+  const choices = row.options as QuestionOption[];
+  const about = choices.find((o) => o.action?.do === 'continue_work')?.action;
+  return { row, item: about?.do === 'continue_work' ? about.item : null, choices };
+}
+
+/** A skill in the library, as far as the core needs it. */
+interface LibrarySkill {
+  name: string;
+  summary: string;
+  body: string;
+}
+
+/** The skills the core may take up in a thread: everyone's, and the thread's project's own. */
+async function skillsFor(thread: ThreadRow): Promise<LibrarySkill[]> {
+  return (await instructionPartService.findLive())
+    .filter(
+      (p) =>
+        p.kind === 'skill' &&
+        (p.layer === 'instance' ||
+          (p.layer === 'project' && p.project_id !== null && p.project_id === thread.project_id)),
+    )
+    .map((p) => ({ name: p.name, summary: p.summary?.trim() || p.title, body: p.body }));
+}
+
+/**
+ * The skill a thread's latest turn left in use, with the conversation held
+ * under it: the lines typed and what was said back, over the unbroken run of
+ * turns that carried it. Null when none is in use, or it is no longer in the
+ * library.
+ */
+async function skillInUse(threadId: number, skills: LibrarySkill[]): Promise<CoreSkill | null> {
+  const turns = await coreTurnService.latestForThread(threadId, SKILL_TURNS);
+  const name = turns.at(-1)?.skill ?? null;
+  const skill = name === null ? undefined : skills.find((k) => k.name === name);
+  if (!skill) return null;
+  const run: typeof turns = [];
+  for (let i = turns.length - 1; i >= 0 && turns[i]?.skill === name; i--)
+    run.unshift(turns[i] as (typeof turns)[number]);
+  const dialogue: CoreSkill['dialogue'] = [];
+  for (const turn of run) {
+    if (turn.trigger !== 'line' || !turn.ok || turn.entry_id === null) continue;
+    const entry = await threadEntryService.findById(turn.entry_id);
+    if (entry) dialogue.push({ said: entry.body, replied: turn.reply });
+  }
+  return { name: skill.name, text: skill.body, dialogue };
+}
+
 /** The thread's record as the core reads it. */
-async function recordOf(
-  thread: ThreadRow,
-): Promise<{ record: CoreRecord; briefId: number | null; items: WorkItemRow[] }> {
+async function recordOf(thread: ThreadRow): Promise<{
+  record: CoreRecord;
+  briefId: number | null;
+  items: WorkItemRow[];
+  ask: OpenAsk | null;
+  skills: LibrarySkill[];
+}> {
   const brief = await threadBriefService.findForThread(thread.id);
-  const [amendments, items, questions, turns] = await Promise.all([
+  const [amendments, items, questions, turns, repos, skills] = await Promise.all([
     brief ? briefAmendmentService.findForBrief(brief.id) : [],
     workItemService.findForThread(thread.id),
     operatorQuestionService.findOpenForThread(thread.id),
     coreTurnService.latestForThread(thread.id, RECENT_TURNS),
+    workService.reposOf(thread),
+    skillsFor(thread),
   ]);
   const listed: CoreItem[] = [];
   for (const i of items) {
@@ -117,9 +220,12 @@ async function recordOf(
       replaces: i.replaces_id,
     });
   }
+  const ask = openAskOf(questions);
   return {
     briefId: brief?.id ?? null,
     items,
+    ask,
+    skills,
     record: {
       title: thread.title,
       brief: brief ? { summary: brief.summary, wants: brief.wants } : null,
@@ -128,6 +234,16 @@ async function recordOf(
       questions: questions.map((q) => q.question),
       // Turns that failed said nothing worth reading back.
       turns: turns.filter((t) => t.ok).map((t) => ({ understood: t.understood, reply: t.reply })),
+      repos,
+      ask: ask
+        ? {
+            work: ask.item,
+            question: ask.row.question,
+            choices: ask.choices.map((c) => c.label),
+          }
+        : null,
+      skills: skills.map(({ name, summary }) => ({ name, summary })),
+      skill: await skillInUse(thread.id, skills),
     },
   };
 }
@@ -200,14 +316,24 @@ interface Done {
  * allows, is not done, and the reply says so: what the operator reads must
  * match what happened.
  */
-async function carryOut(thread: ThreadRow, steps: CoreStep[], items: WorkItemRow[]): Promise<Done> {
+async function carryOut(
+  thread: ThreadRow,
+  steps: CoreStep[],
+  items: WorkItemRow[],
+  skills: LibrarySkill[],
+): Promise<Done> {
   const done: Done = { launch: [], notes: [] };
   const find = async (id: number) =>
     items.some((i) => i.id === id) ? await workItemService.findById(id) : undefined;
   for (const step of steps) {
     try {
       if (step.do === 'start_work') {
-        const order = await workService.orderFor(thread.id, step.title, step.ask);
+        // Only skills the library has are named to a worker.
+        const named = (step.skills ?? []).filter((name) => skills.some((k) => k.name === name));
+        const order = await workService.orderFor(thread.id, step.title, step.ask, {
+          ...(step.scratch ? { scratch: true } : {}),
+          ...(named.length > 0 ? { skills: named } : {}),
+        });
         done.launch.push((await workService.add(thread, order)).id);
       } else if (step.do === 'hold') {
         await workService.hold(thread);
@@ -285,27 +411,233 @@ async function shortcutReply(
   };
 }
 
+// Threads in which a turn of the core is itself answering a question right
+// now: what the question's action then does is part of that turn, not a turn
+// of its own, and words handed to questions.service are not sent back here.
+const answering = new Set<number>();
+// Pieces of work a question's answer started while such a turn ran, for the
+// turn to launch once it is on record.
+const started = new Map<number, number[]>();
+
+/**
+ * Carry a piece of work on after the operator settled what it stopped on:
+ * a fresh piece takes its place with `change` as what it is now to do, and
+ * picks up from what the old one left. With no change the piece is left set
+ * aside. Returns what was done, in the core's words, and the item to launch.
+ */
+async function continueWork(
+  itemId: number,
+  change: string | undefined,
+): Promise<{ text: string; launch: number[] }> {
+  const item = await workItemService.findById(itemId);
+  const thread = item ? await threadService.findById(item.thread_id) : undefined;
+  if (!item || !thread)
+    return { text: 'That piece of work is no longer there, so nothing was started.', launch: [] };
+  if (!change) {
+    const { kept } = await workService.setAside(item, 'Set aside: you chose to leave it.');
+    const where = keptText(kept);
+    return {
+      text: `I have left "${item.title}" as it is and set it aside${where ? `; what it had done is kept: ${where}` : ''}. Nothing more is started.`,
+      launch: [],
+    };
+  }
+  const { fresh } = await workService.restart(
+    thread,
+    item,
+    change,
+    undefined,
+    'Set aside: carried on in a fresh piece of work with your answer.',
+  );
+  return {
+    text: `I have carried "${item.title}" on with your answer, as a fresh piece of work that picks up from what was already done.`,
+    launch: [fresh.id],
+  };
+}
+
+/**
+ * Answer the open question from inside a turn: a choice by its number, or the
+ * operator's own words with what they mean for the piece (`change`). Goes
+ * through questions.service, so the answer is recorded and told as any other
+ * is. Returns what was done, and the items to launch.
+ */
+async function takeAnswer(
+  thread: ThreadRow,
+  ask: OpenAsk,
+  how: { option: number } | { text: string; change: string },
+  actor: Actor,
+): Promise<{ text: string; launch: number[] }> {
+  answering.add(thread.id);
+  started.delete(thread.id);
+  try {
+    if ('option' in how) {
+      const done = await questionsService.answer(ask.row.id, { option: how.option }, actor);
+      return {
+        text: done?.message || 'That question was already settled.',
+        launch: started.get(thread.id) ?? [],
+      };
+    }
+    const done = await questionsService.answer(ask.row.id, { text: how.text }, actor);
+    if (!done?.ok)
+      return { text: done?.message ?? 'That question was already settled.', launch: [] };
+    if (ask.item === null) return { text: 'Your answer is on record.', launch: [] };
+    const carried = await continueWork(
+      ask.item,
+      `The operator was asked: ${ask.row.question}\n\nThey answered in their own words: ${how.text}\n\nWhat to do now: ${how.change}`,
+    );
+    await operatorQuestionService.update(ask.row.id, { outcome: carried.text }, actor);
+    return carried;
+  } finally {
+    answering.delete(thread.id);
+    started.delete(thread.id);
+  }
+}
+
+/**
+ * Put a question to the operator about a piece of work that stopped on
+ * something only they can settle: a question of Mycroft's own, in the thread
+ * the piece belongs to, with at most three choices, each carrying what the
+ * piece is to do if it is chosen. The console shows it in the yellow box.
+ * With nothing usable from the model, the worker's own question is asked,
+ * with the one choice of leaving the piece as it is.
+ */
+async function raiseAsk(
+  thread: ThreadRow,
+  item: WorkItemRow,
+  ask: CoreAsk | null,
+  actor: Actor,
+): Promise<void> {
+  // One question for one piece: an earlier one about it is taken back.
+  for (const q of await operatorQuestionService.findOpenForThread(thread.id))
+    if (openAskOf([q])?.item === item.id)
+      await operatorQuestionService.update(
+        q.id,
+        { status: 'withdrawn', outcome: 'Asked again.' },
+        actor,
+      );
+  const question = ask?.question ?? item.note ?? `"${item.title}" needs you to decide something.`;
+  const options: QuestionOption[] = (ask?.choices ?? []).slice(0, MAX_CHOICES).map((c) => ({
+    label: c.label,
+    action: {
+      do: 'continue_work',
+      item: item.id,
+      ...(c.next
+        ? {
+            change: `The operator was asked: ${question}\n\nThey chose: ${c.label}\n\nWhat to do now: ${c.next}`,
+          }
+        : {}),
+    },
+  }));
+  if (options.length === 0)
+    options.push({
+      label: 'Leave it as it is',
+      detail:
+        'The piece is set aside and nothing more is started. Or say what you want in your own words.',
+      action: { do: 'continue_work', item: item.id },
+    });
+  await operatorQuestionService.create(
+    {
+      session_id: null,
+      thread_id: thread.id,
+      question,
+      options,
+      recommended:
+        ask?.recommended !== undefined && ask.recommended <= options.length
+          ? String(ask.recommended)
+          : null,
+      blocking: false,
+      status: 'open',
+      answer: null,
+      answeredAt: null,
+      outcome: null,
+    },
+    actor,
+  );
+}
+
+/** What a turn came to, as it is recorded. */
+interface Turn {
+  action: string;
+  understood: string;
+  reply: string;
+  model: string;
+  ok: boolean;
+}
+
+/**
+ * Put a turn on record and show it. To a line it is what became of the line;
+ * with nothing typed, the turn's own record is what the thread's history
+ * shows (threads.service's transcript reads core_turn).
+ */
+async function recordTurn(
+  threadId: number,
+  trigger: CoreTurnTrigger,
+  entry: ThreadEntryRow | null,
+  turn: Turn,
+  more: {
+    spoken: string;
+    calls: { job: string; model: string; ok: boolean; durationMs: number }[];
+    startedAt: number;
+    skill: string | null;
+  },
+  actor: Actor,
+): Promise<void> {
+  if (entry)
+    await threadEntryService.update(entry.id, { outcome: more.spoken, doneAt: new Date() }, actor);
+  await coreTurnService.create(
+    {
+      thread_id: threadId,
+      trigger,
+      entry_id: entry?.id ?? null,
+      ...turn,
+      calls: more.calls,
+      durationMs: Date.now() - more.startedAt,
+      skill: more.skill,
+    },
+    actor,
+  );
+  await threadService.update(threadId, { lastActivityAt: new Date() }, actor);
+  await threadService.announce(threadId);
+}
+
 async function runTurn(
   threadId: number,
   trigger: CoreTurnTrigger,
   entry: ThreadEntryRow | null,
   happened: string | undefined,
+  /** The work item that stopped on something only the operator can settle, when that is what happened. */
+  asksAbout?: number,
 ): Promise<void> {
-  const started = Date.now();
+  const startedAt = Date.now();
   const actor = await systemActor();
   const thread = await threadService.findById(threadId);
   if (!thread) return;
   const line = entry?.body ?? '';
-  const { record, briefId, items } = await recordOf(thread);
+  const { record, briefId, items, ask, skills } = await recordOf(thread);
+  const asking = asksAbout === undefined ? undefined : items.find((i) => i.id === asksAbout);
 
-  let turn: { action: string; understood: string; reply: string; model: string; ok: boolean };
+  let turn: Turn;
   let calls: { job: string; model: string; ok: boolean; durationMs: number }[] = [];
   /** What is shown to the operator: under their line, or by itself. */
   let spoken: string;
   let launch: number[] = [];
+  // The skill in use when the turn ends: as it was, unless the model takes one up or ends it.
+  let skill = record.skill?.name ?? null;
 
-  const shortcut = trigger === 'line' ? readShortcut(line) : null;
-  if (shortcut) {
+  const choice = trigger === 'line' && ask ? readChoice(line, ask.choices.length) : null;
+  const shortcut = trigger === 'line' && choice === null ? readShortcut(line) : null;
+  if (choice !== null && ask) {
+    // A choice by its number: carried out as the question's own data says.
+    const done = await takeAnswer(thread, ask, { option: choice }, actor);
+    launch = done.launch;
+    turn = {
+      action: 'take_answer',
+      understood: `You chose ${choice}: ${ask.choices[choice - 1]?.label ?? ''}`,
+      reply: done.text,
+      model: 'code',
+      ok: true,
+    };
+    spoken = `${turn.understood}\n\n${done.text}`;
+  } else if (shortcut) {
     const answered = await shortcutReply(shortcut, thread, record);
     launch = answered.launch;
     turn = {
@@ -318,15 +650,64 @@ async function runTurn(
     spoken = answered.reply;
   } else {
     const using = coreModel();
-    const asked = Date.now();
-    try {
-      const decision = await forThread(threadId, () =>
-        using.decide({ record, line, ...(happened === undefined ? {} : { happened }) }),
+    let asked = Date.now();
+    const decide = (rec: CoreRecord) =>
+      forThread(threadId, () =>
+        using.decide({ record: rec, line, ...(happened === undefined ? {} : { happened }) }),
       );
+    try {
+      let decision = await decide(record);
       calls = [{ job: 'core', model: using.name, ok: true, durationMs: Date.now() - asked }];
+      // A skill taken up: read again with its text in front of the model, so
+      // this same turn already follows it.
+      const wanted = skills.find((k) => k.name === decision.useSkill);
+      if (wanted && wanted.name !== skill) {
+        asked = Date.now();
+        decision = await decide({
+          ...record,
+          skill: { name: wanted.name, text: wanted.body, dialogue: [] },
+        });
+        calls.push({ job: 'core', model: using.name, ok: true, durationMs: Date.now() - asked });
+        skill = wanted.name;
+      }
+      if (decision.endSkill) skill = null;
       await keepBrief(thread, briefId, decision, entry, actor);
-      const done = await carryOut(thread, decision.steps ?? [], items);
+      const done = await carryOut(thread, decision.steps ?? [], items, skills);
       launch = done.launch;
+      if (ask && decision.answer) {
+        // The line answers the open question: a choice, or something else wanted.
+        const n = 'choice' in decision.answer ? decision.answer.choice : null;
+        const took =
+          n !== null && ask.choices[n - 1]
+            ? await takeAnswer(thread, ask, { option: n }, actor)
+            : await takeAnswer(
+                thread,
+                ask,
+                {
+                  text: line,
+                  change: 'change' in decision.answer ? decision.answer.change : line,
+                },
+                actor,
+              );
+        done.notes.push(took.text);
+        launch.push(...took.launch);
+      } else if (ask?.item != null) {
+        // The piece the question was about was restarted or stopped by this
+        // turn's own steps: the question is settled by the line.
+        const now = await workItemService.findById(ask.item);
+        if (now && now.state !== 'needs_operator')
+          await operatorQuestionService.update(
+            ask.row.id,
+            {
+              status: 'answered',
+              answer: line || null,
+              answeredAt: new Date(),
+              outcome: 'Settled in the thread.',
+            },
+            actor,
+          );
+      }
+      if (asking) await raiseAsk(thread, asking, decision.ask ?? null, actor);
       const reply = [decision.reply, ...done.notes].join('\n\n');
       turn = {
         action: decision.action,
@@ -340,33 +721,24 @@ async function runTurn(
       spoken = trigger === 'line' ? `${decision.understood}\n\n${reply}` : reply;
     } catch (error) {
       console.error('core could not take its turn', threadId, trigger, error);
-      calls = [{ job: 'core', model: using.name, ok: false, durationMs: Date.now() - asked }];
+      calls = [
+        ...calls,
+        { job: 'core', model: using.name, ok: false, durationMs: Date.now() - asked },
+      ];
       // What happened is still told, as it was handed over, when it could not
-      // be put in the core's own words: a result must not go unseen.
+      // be put in the core's own words: a result must not go unseen. A piece
+      // that needs the operator still asks them, in its worker's words.
+      if (asking)
+        await raiseAsk(thread, asking, null, actor).catch((e) =>
+          console.error('core could not raise a question', threadId, e),
+        );
       const reply = happened === undefined ? FAILED_REPLY : happened;
       turn = { action: 'failed', understood: '', reply, model: using.name, ok: false };
       spoken = reply;
     }
   }
 
-  // Said in the thread as Mycroft speaking. To a line it is what became of
-  // the line; with nothing typed, the turn's own record is what the thread's
-  // history shows (threads.service's transcript reads core_turn).
-  if (entry)
-    await threadEntryService.update(entry.id, { outcome: spoken, doneAt: new Date() }, actor);
-  await coreTurnService.create(
-    {
-      thread_id: threadId,
-      trigger,
-      entry_id: entry?.id ?? null,
-      ...turn,
-      calls,
-      durationMs: Date.now() - started,
-    },
-    actor,
-  );
-  await threadService.update(threadId, { lastActivityAt: new Date() }, actor);
-  await threadService.announce(threadId);
+  await recordTurn(threadId, trigger, entry, turn, { spoken, calls, startedAt, skill }, actor);
   // Workers are started once the answer is on record, so the operator never
   // waits on a start to read what was understood.
   for (const id of launch) void workService.launch(id);
@@ -375,7 +747,15 @@ async function runTurn(
 /** Tell the operator of something that happened to the thread's work, as a turn of its own. */
 function tell(trigger: CoreTurnTrigger, news: WorkNews): void {
   void coreService
-    .turn(news.item.thread_id, trigger, null, undefined, news.told)
+    .turn(
+      news.item.thread_id,
+      trigger,
+      null,
+      undefined,
+      news.told,
+      // It stopped on something only the operator can settle: the turn asks them.
+      news.item.state === 'needs_operator' ? news.item.id : undefined,
+    )
     .catch((error) => console.error('core turn failed', news.item.thread_id, error));
 }
 
@@ -383,11 +763,14 @@ export const coreService = {
   /** A thread's brief, what changed it, and its work items, for the console. */
   async view(threadId: number): Promise<ThreadCoreView> {
     const brief = await threadBriefService.findForThread(threadId);
-    const [amendments, items] = await Promise.all([
+    const [amendments, items, [plan]] = await Promise.all([
       brief ? briefAmendmentService.findForBrief(brief.id) : [],
       workItemService.findForThread(threadId),
+      planService.findLatestForThreads([threadId]),
     ]);
+    const steps = plan ? await planStepService.findForPlan(plan.id) : [];
     return {
+      steps: steps.map((s) => ({ plan_id: s.plan_id, key: s.key, ask: s.ask, result: s.result })),
       brief: brief ? { id: brief.id, summary: brief.summary, wants: brief.wants } : null,
       amendments: amendments.map((a) => ({ id: a.id, text: a.text })),
       items: items.map((i) => ({
@@ -396,6 +779,7 @@ export const coreService = {
         state: i.state,
         replaces_id: i.replaces_id,
         work_thread_id: i.workThread_id,
+        note: i.note,
       })),
     };
   },
@@ -414,8 +798,10 @@ export const coreService = {
     entry: ThreadEntryRow | null,
     _by?: Actor,
     happened?: string,
+    /** The work item that stopped on something only the operator can settle. */
+    asksAbout?: number,
   ): Promise<void> {
-    return inTurn(threadId, () => runTurn(threadId, trigger, entry, happened));
+    return inTurn(threadId, () => runTurn(threadId, trigger, entry, happened, asksAbout));
   },
 
   /**
@@ -469,6 +855,61 @@ bridgeService.onWorkGone(async (session) => {
   const item = await workItemService.findForWorkThread(session.thread_id);
   if (!item) return;
   await coreService.lost(item.id, session.id);
+});
+
+// A choice picked in the yellow box, on a question the core asked about a
+// piece of work: the piece is carried on as the choice says. Inside a turn
+// that is itself answering (a number typed in the thread) it is part of that
+// turn. Picked in the box, it is a turn of its own, in its place among the
+// thread's turns, so the operator is told in the thread what was done.
+onQuestionAction('continue_work', async (action, typed, actor) => {
+  const item = await workItemService.findById(action.item);
+  if (!item) return 'That piece of work is no longer there, so nothing was started.';
+  const change =
+    action.change === undefined
+      ? undefined
+      : typed
+        ? `${action.change}\n\nThe operator added: ${typed}`
+        : action.change;
+  const threadId = item.thread_id;
+  if (answering.has(threadId)) {
+    const done = await continueWork(item.id, change);
+    started.set(threadId, [...(started.get(threadId) ?? []), ...done.launch]);
+    return done.text;
+  }
+  let said = '';
+  await inTurn(threadId, async () => {
+    const startedAt = Date.now();
+    const done = await continueWork(item.id, change);
+    said = done.text;
+    const [last] = await coreTurnService.latestForThread(threadId, 1);
+    await recordTurn(
+      threadId,
+      'answer',
+      null,
+      {
+        action: 'take_answer',
+        understood: 'You answered my question by picking one of its choices.',
+        reply: said,
+        model: 'code',
+        ok: true,
+      },
+      { spoken: said, calls: [], startedAt, skill: last?.skill ?? null },
+      actor,
+    );
+    for (const id of done.launch) void workService.launch(id);
+  });
+  return said;
+});
+
+// Words typed into the yellow box in answer to such a question: read by the
+// core as a line of the thread, which decides whether they pick a choice, ask
+// for something else, or ask something back (the question then stays open).
+// Never taken blindly as the answer.
+onCoreAskTyped(async (row, text, actor) => {
+  if (row.thread_id === null || answering.has(row.thread_id)) return null;
+  const said = await threadsService.say({ text, thread_id: row.thread_id }, actor);
+  return { ok: said.did !== 'error', message: said.message };
 });
 
 // A piece of work that could not be started.

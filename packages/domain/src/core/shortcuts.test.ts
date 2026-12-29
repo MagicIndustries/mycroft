@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CoreRecord } from './context.js';
-import { haltText, readShortcut, statusText, undoText } from './shortcuts.js';
+import { haltText, readChoice, readShortcut, statusText, undoText } from './shortcuts.js';
 
 const record: CoreRecord = {
   title: 'Klik pictures',
@@ -113,5 +113,20 @@ describe("the core's shortcuts", () => {
     expect(said).toContain('brought back "Count up"');
     expect(said).toContain('stopped "Count down"');
     expect(said).toContain('kept at /tmp/t9');
+  });
+});
+
+describe('a choice picked by its number', () => {
+  it('takes a number alone, in the forms it is typed', () => {
+    for (const line of ['2', ' 2 ', '2.', '2)', '#2', 'option 2', 'Choice 2', 'number 2'])
+      expect(readChoice(line, 3)).toBe(2);
+  });
+
+  it('leaves anything with more words to be read, and a number with no such choice', () => {
+    for (const line of ['2 but only to 30', 'the second one', 'yes', 'what does 2 mean?', '12'])
+      expect(readChoice(line, 3)).toBeNull();
+    expect(readChoice('4', 3)).toBeNull();
+    expect(readChoice('0', 3)).toBeNull();
+    expect(readChoice('1', 0)).toBeNull();
   });
 });

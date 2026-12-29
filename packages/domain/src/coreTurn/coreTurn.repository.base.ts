@@ -34,7 +34,7 @@ export const coreTurnRepositoryBase = {
     const order = query.sortDir === 'asc' ? asc(coreTurn[query.sortBy]) : desc(coreTurn[query.sortBy]);
     const match = query.q ? `%${query.q.toLowerCase()}%` : null;
     const search = match
-      ? or(sql`lower(${coreTurn.trigger}) like ${match}`, sql`lower(${coreTurn.action}) like ${match}`, sql`lower(${coreTurn.understood}) like ${match}`, sql`lower(${coreTurn.reply}) like ${match}`, sql`lower(${coreTurn.model}) like ${match}`)
+      ? or(sql`lower(${coreTurn.trigger}) like ${match}`, sql`lower(${coreTurn.action}) like ${match}`, sql`lower(${coreTurn.understood}) like ${match}`, sql`lower(${coreTurn.reply}) like ${match}`, sql`lower(${coreTurn.model}) like ${match}`, sql`lower(${coreTurn.skill}) like ${match}`)
       : undefined;
     const listWhere = and(undefined, search);
     const items = await db.select().from(coreTurn).where(listWhere)

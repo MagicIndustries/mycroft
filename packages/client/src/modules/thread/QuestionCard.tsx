@@ -30,6 +30,8 @@ function willDo(option: QuestionOption): string | null {
       : action.how === 'deliver'
         ? 'takes it as delivered'
         : 'sends nothing';
+  if (action.do === 'continue_work')
+    return action.change ? 'carries the piece of work on that way' : 'leaves the piece as it is';
   return `says it in thread ${action.thread}`;
 }
 

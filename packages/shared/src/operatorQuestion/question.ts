@@ -55,6 +55,15 @@ export const QuestionActionSchema = z.discriminatedUnion('do', [
   // Delete a thread, everything under it and their history (the operator's
   // /delete, asked first). Carried out only on a question Mycroft asked.
   z.object({ do: z.literal('delete_thread'), thread_id: z.number().int() }),
+  // A piece of work of a thread Mycroft's core speaks for stopped on this
+  // question (domain core/core.service.ts): carry the piece on, in a fresh
+  // piece of work, with `change` as what it is now to do. Without `change`
+  // the piece is left set aside. Carried out only on a question Mycroft asked.
+  z.object({
+    do: z.literal('continue_work'),
+    item: z.number().int(),
+    change: z.string().trim().min(1).optional(),
+  }),
   z.object({
     do: z.literal('settle_delivery'),
     how: z.enum(['send_back', 'deliver', 'look']),

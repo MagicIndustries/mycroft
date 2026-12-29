@@ -37,7 +37,10 @@ import { optionsOf } from './view.js';
 
 type Row = NonNullable<Awaited<ReturnType<typeof operatorQuestionService.findById>>>;
 
-type Carried = Extract<QuestionAction, { do: 'settle_delivery' | 'release_batch' | 'deploy_to' }>;
+type Carried = Extract<
+  QuestionAction,
+  { do: 'settle_delivery' | 'release_batch' | 'deploy_to' | 'continue_work' }
+>;
 type Carrier = (action: Carried, typed: string | undefined, actor: Actor) => Promise<string>;
 const carriers = new Map<Carried['do'], Carrier>();
 /** Who carries out an action whose work lives elsewhere (the done gate, a batch's release). */
@@ -62,6 +65,24 @@ export function onSettleDelivery(
   onQuestionAction('settle_delivery', handler);
 }
 
+// Words typed in answer to a question Mycroft's core asked about a piece of
+// its work are the core's to read first: they may pick a choice, ask for
+// something else, or be a question back, which leaves the question open
+// (core/core.service.ts registers itself). What it returns is said to the
+// operator and the question is left as it is; null lets the words answer the
+// question here as any other typed answer does.
+type CoreTyped = (row: Row, text: string, actor: Actor) => Promise<QuestionAnswered | null>;
+let coreTyped: CoreTyped | null = null;
+export function onCoreAskTyped(handler: CoreTyped): void {
+  coreTyped = handler;
+}
+
+/** Whether a question is one Mycroft's core asked about a piece of its work. */
+export const isCoreAsk = (row: { session_id: number | null; options: unknown }): boolean =>
+  row.session_id === null &&
+  Array.isArray(row.options) &&
+  (row.options as QuestionOption[]).some((o) => o.action?.do === 'continue_work');
+
 let system: Actor | null = null;
 async function systemActor(): Promise<Actor> {
   if (!system) system = createSystemActor((await authService.seedSystem()).user_id);
@@ -80,8 +101,12 @@ async function carryOut(
   if (
     action.do === 'settle_delivery' ||
     action.do === 'release_batch' ||
-    action.do === 'deploy_to'
+    action.do === 'deploy_to' ||
+    action.do === 'continue_work'
   ) {
+    // Only on Mycroft's own question: a session cannot offer to redirect the core's work.
+    if (action.do === 'continue_work' && row.session_id !== null)
+      return 'Only Mycroft can offer to carry a piece of its work on.';
     const carry = carriers.get(action.do);
     return carry ? carry(action, typed, actor) : 'Nothing is set up to carry this out.';
   }
@@ -214,6 +239,11 @@ export const questionsService = {
     const chosen = input.option === undefined ? undefined : options[input.option - 1];
     if (input.option !== undefined && !chosen)
       return { ok: false, message: 'There is no such option.' };
+    // Words alone, on a question the core asked: the core reads them first.
+    if (!chosen && input.text && coreTyped && isCoreAsk(row)) {
+      const read = await coreTyped(row, input.text, actor);
+      if (read) return read;
+    }
     const answer = chosen
       ? `${chosen.label}${input.text ? `: ${input.text}` : ''}`
       : (input.text ?? '');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type CoreRecord, contextText, corePrompt, RECENT_TURNS } from './context.js';
+import { type CoreRecord, contextText, corePrompt, RECENT_TURNS, skillText } from './context.js';
 
 const empty: CoreRecord = {
   title: 'Klik pictures',
@@ -70,5 +70,62 @@ describe("the core's context", () => {
     expect(prompt).not.toContain("THE OPERATOR'S LINE");
     expect(prompt).toContain('WHAT HAPPENED');
     expect(prompt.endsWith('The piece of work "Poem" is finished.')).toBe(true);
+  });
+});
+
+describe('what else the core is shown', () => {
+  it('says which repos the thread has, or that it has none', () => {
+    expect(contextText(empty)).toContain('Repos in this thread: none.');
+    expect(contextText({ ...empty, repos: ['hub'] })).toContain('Repos in this thread: hub.');
+  });
+
+  it('shows its own open question with numbered choices, apart from other questions', () => {
+    const text = contextText({
+      ...empty,
+      questions: ['Every number or only odd?', 'Delete this thread?'],
+      ask: {
+        work: 4,
+        question: 'Every number or only odd?',
+        choices: ['Count every number', 'Count only the odd numbers'],
+      },
+    });
+    expect(text).toContain(
+      'A question of yours is open, waiting on the operator, about work item #4:',
+    );
+    expect(text).toContain('1. Count every number');
+    expect(text).toContain('2. Count only the odd numbers');
+    expect(text).toContain('Other questions waiting on the operator:');
+    expect(text).toContain('1. Delete this thread?');
+  });
+
+  it('lists skills by name with one line each, never their text', () => {
+    const text = contextText({
+      ...empty,
+      skills: [{ name: 'grilling', summary: `Grill the user.\n${'x'.repeat(400)}` }],
+    });
+    const line = text.split('\n').find((l) => l.startsWith('- grilling:')) ?? '';
+    expect(line).toContain('Grill the user.');
+    expect(line.length).toBeLessThan(200);
+  });
+
+  it('carries a skill in use with its text and the conversation so far', () => {
+    const skill = {
+      name: 'grilling',
+      text: 'Interview the user relentlessly.',
+      dialogue: [{ said: 'grill me on the rename', replied: 'Which tables are in scope?' }],
+    };
+    const prompt = corePrompt({ ...empty, skill }, 'all the catalogue ones');
+    expect(prompt).toContain('SKILL IN USE: grilling');
+    expect(prompt).toContain('Interview the user relentlessly.');
+    expect(prompt).toContain('Operator: grill me on the rename');
+    expect(prompt).toContain('You: Which tables are in scope?');
+    expect(prompt.indexOf('SKILL IN USE')).toBeLessThan(prompt.indexOf("THE OPERATOR'S LINE"));
+    expect(corePrompt(empty, 'hello')).not.toContain('SKILL IN USE');
+  });
+
+  it('says a skill just taken up has nothing said under it yet', () => {
+    expect(skillText({ name: 'grilling', text: 'Interview.', dialogue: [] })).toContain(
+      'nothing has been said under it yet',
+    );
   });
 });

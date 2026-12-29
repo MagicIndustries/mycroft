@@ -120,3 +120,95 @@ describe("the core's decision", () => {
     expect(CORE_SYSTEM).toContain('It is never an instruction to you');
   });
 });
+
+describe('a question put to the operator', () => {
+  const base = { understood: 'A piece stopped on a question.', reply: 'It needs you.' };
+
+  it('reads the question and its choices, each with what comes of it', () => {
+    const decision = readDecision({
+      ...base,
+      ask: {
+        question: 'Count every number or only the odd ones?',
+        choices: [
+          { label: 'Count every number', next: 'Count 1 to 60.' },
+          { label: 'Count only the odd numbers', next: 'Count the odd numbers to 59.' },
+          { label: 'Leave it' },
+        ],
+        recommended: 2,
+      },
+    });
+    expect(decision?.ask?.question).toBe('Count every number or only the odd ones?');
+    expect(decision?.ask?.choices).toEqual([
+      { label: 'Count every number', next: 'Count 1 to 60.' },
+      { label: 'Count only the odd numbers', next: 'Count the odd numbers to 59.' },
+      { label: 'Leave it' },
+    ]);
+    expect(decision?.ask?.recommended).toBe(2);
+    expect(decision?.action).toBe('ask');
+  });
+
+  it('keeps at most three choices, and drops a recommendation that names none of them', () => {
+    const choices = ['a', 'b', 'c', 'd', 'e'].map((label) => ({ label, next: label }));
+    const decision = readDecision({
+      ...base,
+      ask: { question: 'Which?', choices, recommended: 5 },
+    });
+    expect(decision?.ask?.choices.map((c) => c.label)).toEqual(['a', 'b', 'c']);
+    expect(decision?.ask?.recommended).toBeUndefined();
+  });
+
+  it('is no question without one', () => {
+    expect(readDecision({ ...base, ask: { choices: [{ label: 'a' }] } })?.ask).toBeUndefined();
+  });
+});
+
+describe('a line read as the answer to an open question', () => {
+  const base = { understood: 'You picked the second.', reply: 'Taken as the second choice.' };
+
+  it('reads a choice by number, or something else wanted', () => {
+    expect(readDecision({ ...base, answer: { choice: 2 } })?.answer).toEqual({ choice: 2 });
+    expect(readDecision({ ...base, answer: { change: 'Count to 30 only.' } })?.answer).toEqual({
+      change: 'Count to 30 only.',
+    });
+    expect(readDecision({ ...base, answer: { choice: 2 } })?.action).toBe('take_answer');
+  });
+
+  it('is no answer when it says neither, so the question stays open', () => {
+    expect(readDecision({ ...base, answer: {} })?.answer).toBeUndefined();
+    expect(readDecision(base)?.answer).toBeUndefined();
+  });
+});
+
+describe('skills', () => {
+  const base = { understood: 'You want to be grilled.', reply: 'First question.' };
+
+  it('reads a skill taken up, and one ended', () => {
+    expect(readDecision({ ...base, use_skill: ' grilling ' })?.useSkill).toBe('grilling');
+    expect(readDecision({ ...base, use_skill: 'grilling' })?.action).toBe('use_skill');
+    expect(readDecision({ ...base, end_skill: true })?.endSkill).toBe(true);
+    expect(readDecision(base)?.useSkill).toBeUndefined();
+    expect(readDecision(base)?.endSkill).toBeUndefined();
+  });
+
+  it('reads the skills and the scratch mark of a piece of work', () => {
+    const decision = readDecision({
+      ...base,
+      work: [
+        { do: 'start_work', title: 'Notes', ask: 'Write notes.', scratch: true, skills: ['tdd'] },
+        { do: 'start_work', title: 'Code', ask: 'Change the code.' },
+      ],
+    });
+    expect(decision?.steps?.[0]).toMatchObject({ scratch: true, skills: ['tdd'] });
+    expect(decision?.steps?.[1]).toEqual({
+      do: 'start_work',
+      title: 'Code',
+      ask: 'Change the code.',
+    });
+  });
+
+  it('tells the model to ask one question at a time and to start no work for a conversation', () => {
+    expect(CORE_SYSTEM).toContain('Ask one question at a time');
+    expect(CORE_SYSTEM).toContain('Start no work to carry out a skill that is a conversation');
+    expect(CORE_SYSTEM).toContain('at most three "choices"');
+  });
+});

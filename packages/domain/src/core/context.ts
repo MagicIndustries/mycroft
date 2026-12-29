@@ -15,6 +15,21 @@ export interface CoreRecord {
   questions: string[];
   /** The core's own latest turns, oldest first: what it took a line to mean, and what it said. */
   turns: { understood: string; reply: string }[];
+  /** The repos the thread works in, by name; absent or empty when it has none. */
+  repos?: string[];
+  /** The question the core itself put to the operator that is still open, with its choices. */
+  ask?: { work: number | null; question: string; choices: string[] } | null;
+  /** The skills in the library, each with a line on what it is for. */
+  skills?: { name: string; summary: string }[];
+  /** The skill in use, with its text and the conversation held under it so far, oldest first. */
+  skill?: CoreSkill | null;
+}
+
+/** A skill from the library, in use in a thread over a run of turns. */
+export interface CoreSkill {
+  name: string;
+  text: string;
+  dialogue: { said: string; replied: string }[];
 }
 
 /** One piece of the thread's work, as the core reads it. */
@@ -42,6 +57,15 @@ const ITEM_CHARS = 400;
 // shown. Replace it from how often it loses the thread of a conversation, and
 // from what the extra text costs in time for each call.
 export const RECENT_TURNS = 6;
+
+// PLACEHOLDERS, not measured. SKILL_TURNS is how far back the turns of a
+// skill's run are read for its conversation; SKILL_SUMMARY_CHARS how much of
+// a skill's summary the index gives; SKILL_SAID_CHARS how much of each thing
+// said under a skill is carried. Replace them from how long real runs (a
+// grilling, a wayfinder map) are, and what the text costs for each call.
+export const SKILL_TURNS = 40;
+const SKILL_SUMMARY_CHARS = 160;
+const SKILL_SAID_CHARS = 3000;
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -78,12 +102,42 @@ export function contextText(record: CoreRecord): string {
   if (record.items.length > 0) out.push('Work items, oldest first:', ...record.items.map(itemLine));
   else out.push('Work items: none. No work has been started in this thread.');
   out.push('');
-  if (record.questions.length > 0)
+  const repos = record.repos ?? [];
+  out.push(
+    '',
+    repos.length > 0
+      ? `Repos in this thread: ${repos.join(', ')}. Pieces that work in a repo run one after the other; scratch pieces run alongside.`
+      : 'Repos in this thread: none. Every piece works in the plain folder, and they can run together.',
+    '',
+  );
+  const others = record.ask
+    ? record.questions.filter((q) => q !== record.ask?.question)
+    : record.questions;
+  if (record.ask) {
     out.push(
-      'Questions waiting on the operator:',
-      ...record.questions.map((q, i) => `${i + 1}. ${oneLine(q)}`),
+      `A question of yours is open, waiting on the operator${record.ask.work === null ? '' : `, about work item #${record.ask.work}`}:`,
+      oneLine(record.ask.question),
+      ...(record.ask.choices.length > 0
+        ? ['Its choices:', ...record.ask.choices.map((c, i) => `${i + 1}. ${oneLine(c)}`)]
+        : ['It has no choices: it is answered in their own words.']),
     );
-  else out.push('Questions waiting on the operator: none.');
+  }
+  if (others.length > 0)
+    out.push(
+      `${record.ask ? 'Other questions' : 'Questions'} waiting on the operator:`,
+      ...others.map((q, i) => `${i + 1}. ${oneLine(q)}`),
+    );
+  else if (!record.ask) out.push('Questions waiting on the operator: none.');
+  const skills = record.skills ?? [];
+  if (skills.length > 0)
+    out.push(
+      '',
+      'Skills in the library (name: what it is for):',
+      ...skills.map((k) => {
+        const what = oneLine(k.summary);
+        return `- ${k.name}: ${what.length > SKILL_SUMMARY_CHARS ? `${what.slice(0, SKILL_SUMMARY_CHARS - 1)}…` : what}`;
+      }),
+    );
   const turns = record.turns.slice(-RECENT_TURNS);
   if (turns.length > 0) {
     out.push('', 'Your latest turns in this thread, oldest first:');
@@ -94,6 +148,35 @@ export function contextText(record: CoreRecord): string {
       );
   }
   return out.join('\n');
+}
+
+const said = (text: string) =>
+  text.length > SKILL_SAID_CHARS ? `${text.slice(0, SKILL_SAID_CHARS - 1)}…` : text;
+
+/** The skill in use, as the core reads it: its text, then the conversation held under it. */
+export function skillText(skill: CoreSkill): string {
+  return [
+    `SKILL IN USE: ${skill.name}`,
+    '',
+    skill.text.trim(),
+    '',
+    ...(skill.dialogue.length > 0
+      ? [
+          `THE CONVERSATION UNDER "${skill.name}" SO FAR, oldest first. Carry on from where it stands:`,
+          '',
+          ...skill.dialogue.flatMap((d) => [
+            `Operator: ${said(d.said.trim())}`,
+            `You: ${said(d.replied.trim())}`,
+            '',
+          ]),
+        ]
+      : [
+          `You have just taken up "${skill.name}" for the line below: nothing has been said under it yet. Begin it now.`,
+          '',
+        ]),
+  ]
+    .join('\n')
+    .trimEnd();
 }
 
 /**
@@ -108,6 +191,7 @@ export function corePrompt(record: CoreRecord, line: string, happened?: string):
     '',
     contextText(record),
     '',
+    ...(record.skill ? [skillText(record.skill), ''] : []),
     ...(happened === undefined
       ? ["THE OPERATOR'S LINE", '', line.trim()]
       : [

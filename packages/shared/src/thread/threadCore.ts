@@ -21,6 +21,20 @@ export const ThreadCoreViewSchema = z.object({
       replaces_id: z.number().int().nullable(),
       /** The thread its worker works in. */
       work_thread_id: z.number().int().nullable(),
+      /** Why it stands as it does, in words: what it waits for, or what went wrong. */
+      note: z.string().nullable(),
+    }),
+  ),
+  /**
+   * What each step of the thread's newest plan was asked to do and, once it
+   * has one, what came of it; empty when the thread has no plan.
+   */
+  steps: z.array(
+    z.object({
+      plan_id: z.number().int(),
+      key: z.string(),
+      ask: z.string(),
+      result: z.string().nullable(),
     }),
   ),
 });

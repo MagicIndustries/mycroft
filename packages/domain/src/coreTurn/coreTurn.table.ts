@@ -19,6 +19,10 @@ export const coreTurn = pgTable('core_turn', {
   model: text('model').notNull(),
   ok: boolean('ok').notNull().default(false),
   durationMs: integer('duration_ms').notNull(),
+  // The skill from the library the core was following when this turn ended
+  // (core/core.service.ts): a run of turns under one skill carries its text
+  // and the conversation so far. Null when none was in use.
+  skill: text('skill'),
   // -- domain columns here --
   ...auditColumns({ user: () => user.id }),
 });

@@ -15,6 +15,7 @@ export const CoreTurnSchemaBase = z.object({
   model: z.string(),
   ok: z.boolean().default(false),
   durationMs: z.number().int(),
+  skill: z.string().nullable(),
   // -- generated fields (regen re-derives from the table) --
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
