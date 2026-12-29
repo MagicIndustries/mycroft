@@ -21,10 +21,13 @@ import {
   analyzeRisk,
   describeAction,
   reviewAction,
+  reviewStanding,
   suggestRule,
   type Surroundings,
 } from './riskAnalyzer.js';
 import { forThread } from '../ownCall/context.js';
+import { settingService } from '../setting/setting.service.js';
+import { readStanding } from './standing.js';
 
 // The gate in front of risky actions.
 //
@@ -328,6 +331,43 @@ async function check(
       }
     }
     why = 'The rule asks for a test command and names none.';
+  }
+
+  // Standing permission: while the operator has one in force, what would be
+  // held for them is read against their terms first. Only what the terms keep
+  // for them, or what cannot be placed, still waits.
+  const standing = readStanding(await settingService.forUser(), new Date());
+  if (standing) {
+    const thread =
+      session.thread_id === null ? null : await threadService.findById(session.thread_id);
+    const entries =
+      session.thread_id === null
+        ? []
+        : await threadEntryService.findForThreads([session.thread_id]);
+    const review = await forThread(session.thread_id, async () =>
+      reviewStanding({
+        terms: standing.terms,
+        until: standing.until,
+        rule: { name: rule.name, reason: rule.reason },
+        tool: action.tool,
+        action: action.text,
+        thread: thread?.title ?? null,
+        prompts: entries.filter((e) => e.kind === 'prompt').map((e) => e.body),
+        around: await surroundingsOf(session),
+      }),
+    );
+    if (review.verdict === 'allow') {
+      await settle('allowed', 'agent', `Under your standing permission: ${review.reason}`);
+      return { decision: 'pass' };
+    }
+    if (review.verdict === 'deny') {
+      await settle('denied', 'agent', `Under your standing permission: ${review.reason}`);
+      return {
+        decision: 'deny',
+        reason: `The operator's standing permission rules this out (rule "${rule.name}"): ${review.reason} Do not try another way to do the same thing; carry on with the rest of the work and say in your reply that this was left undone.`,
+      };
+    }
+    why = `Your standing permission leaves this to you: ${review.reason}`;
   }
 
   // The operator decides. The request is held open the way a permission
