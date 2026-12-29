@@ -32,7 +32,7 @@ import {
   type WantStep,
   wholeWant,
 } from './delivery.js';
-import { HELD, MERGED_INTO, NOWHERE, TAKEN_AS_IS } from '../threads/doneGate.js';
+import { CONFLICT_FIX, HELD, MERGED_INTO, NOWHERE, TAKEN_AS_IS } from '../threads/doneGate.js';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 29, 10, minute));
 const piece = (state: string, over: Partial<RestItem> = {}): RestItem => ({
@@ -612,5 +612,41 @@ describe('the handover question', () => {
     expect(d.merge).not.toHaveBeenCalled();
     expect(d.startWork).not.toHaveBeenCalled();
     expect(said).toContain('Nothing was merged');
+  });
+});
+
+describe('a pull request found to conflict with its base', () => {
+  const back = {
+    why: 'merge',
+    detail: 'GitHub reports it as conflicting.',
+    conflict: true,
+  } as const;
+
+  it('becomes the same piece of work a failed merge does, saying nobody tried to merge', () => {
+    const order = fixOrder(delivery(), back);
+    expect(order.title).toBe('Fix: bring emagineer-core up to date with main');
+    expect(order.ask).toContain('conflicts with main');
+    expect(order.ask).not.toContain('could not be merged');
+    expect(order.ask).toContain('merge origin/main into it');
+    expect(fixOrder(delivery(), { why: 'merge', detail: 'x' }).ask).toContain(
+      'could not be merged into main',
+    );
+  });
+
+  it('is told to the operator in one line', () => {
+    const said = sentBackText(delivery(), back, 'Fix: bring emagineer-core up to date with main');
+    expect(said).toContain('now conflicts with main');
+    expect(said).toContain('"Fix: bring emagineer-core up to date with main"');
+    expect(said.split('\n')).toHaveLength(1);
+  });
+
+  it('reads as what it is while it is being brought up to date', () => {
+    const fixing = delivery({ stage: 'built', reason: CONFLICT_FIX });
+    expect(deliveryWords(fixing)).toBe(
+      'pull request #12 conflicts with main, being brought up to date',
+    );
+    // Not offered for merging, and not handed over, while that is under way.
+    expect(canMerge([fixing])).toBe(false);
+    expect(inMotion(fixing)).toBe(true);
   });
 });

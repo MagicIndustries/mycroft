@@ -8,6 +8,7 @@ export const mergeConflictService = {
   ...base,
   // -- custom domain methods below --
   findOpenInFolder: (folderId: number) => repo.findOpenInFolder(folderId),
+  findOpenAgainstMain: () => repo.findOpenAgainstMain(),
   findForThread: (threadId: number) => repo.findForThread(threadId),
   findForThreads: (threadIds: number[]) => repo.findForThreads(threadIds),
   findAll: () => repo.findAll(),

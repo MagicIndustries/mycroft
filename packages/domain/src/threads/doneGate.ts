@@ -42,8 +42,20 @@ export type SendBack =
   | { why: 'review'; notes: DeliveryReviewNotes | null }
   /** The operator sent it back, with their notes and the review as it stood. */
   | { why: 'operator'; note: string; notes: DeliveryReviewNotes | null }
-  /** Its pull request could not be merged: most often a conflict with work merged before it. */
-  | { why: 'merge'; detail: string };
+  /**
+   * Its pull request could not be merged: most often a conflict with work
+   * merged before it. `conflict`: nobody tried to merge it; GitHub says the
+   * open pull request conflicts with its base branch, and Mycroft has it put
+   * right before anyone is asked to merge.
+   */
+  | { why: 'merge'; detail: string; conflict?: true };
+
+// The reason on a delivery whose open pull request was found to conflict with
+// its base branch, while a piece of work brings the branch up to date. It is
+// what remembers, with the head it was found at, that the fix was started:
+// the same head is never sent to be fixed twice.
+export const CONFLICT_FIX =
+  'its pull request conflicts with its base branch; being brought up to date';
 
 // PLACEHOLDER, not measured: how much of a failed check's log is handed to
 // the one who fixes it. Replace it from how long the telling part of real CI
@@ -113,6 +125,15 @@ export interface GateFacts {
   pr: { number: number; url: string; state: 'OPEN' | 'CLOSED' | 'MERGED' } | null;
   /** Check runs on HEAD; null when they were not read. */
   checks: DeliveryCheckRun[] | null;
+  /**
+   * Whether GitHub says the open pull request can be merged into its base:
+   * `unknown` while GitHub is still working it out. Read only for a thread
+   * Mycroft's core speaks for, where a conflict is put right by a piece of
+   * work; absent everywhere else, and then it decides nothing.
+   */
+  mergeable?: 'clean' | 'conflict' | 'unknown';
+  /** The thread is held by the operator: nothing new is started for it. */
+  held?: boolean;
   /** The gate's record so far, null the first time. */
   delivery: {
     stage: DeliveryStage;
@@ -121,6 +142,8 @@ export interface GateFacts {
     reviewSha: string | null;
     review: DeliveryReview | null;
     rounds: number;
+    /** Why it stands as it does, when the record says (CONFLICT_FIX is read here). */
+    reason?: string | null;
   } | null;
   now: Date;
 }
@@ -134,6 +157,8 @@ export type GateStep =
   | { do: 'fix_checks'; failed: DeliveryCheckRun[] }
   | { do: 'review'; checks: 'passed' | 'none' }
   | { do: 'fix_review' }
+  /** The open pull request conflicts with its base branch: the branch is brought up to date. */
+  | { do: 'fix_conflict' }
   | { do: 'ask_operator'; why: string }
   | { do: 'delivered'; how: 'checked' | 'merged' };
 
@@ -174,6 +199,30 @@ export function nextStep(f: GateFacts): GateStep {
   if (f.pr.state === 'CLOSED')
     return { do: 'ask_operator', why: `pull request #${f.pr.number} was closed without merging` };
   const sameHead = d?.headSha === f.head;
+  // A pull request that conflicts with its base runs no checks and cannot be
+  // merged: waiting on its checks would wait for good. The branch is brought
+  // up to date by a piece of work, once for each head it is found at.
+  const fixing = d?.reason === CONFLICT_FIX && sameHead;
+  if (f.mergeable === 'conflict') {
+    if (f.held) return { do: 'nothing', why: 'the thread is held' };
+    // A fix was started for this very head and came back with nothing changed.
+    if (fixing)
+      return {
+        do: 'ask_operator',
+        why: `pull request #${f.pr.number} still conflicts with its base branch: the work to bring it up to date changed nothing`,
+      };
+    // A delivery that was over starts its rounds afresh.
+    const spent = d?.stage === 'delivered' ? 0 : rounds;
+    if (spent >= MAX_ROUNDS)
+      return {
+        do: 'ask_operator',
+        why: `pull request #${f.pr.number} still conflicts with its base branch after ${spent} rounds`,
+      };
+    return { do: 'fix_conflict' };
+  }
+  // GitHub has not said yet whether the head a fix came back at still
+  // conflicts: looked at again later, and never taken for clean meanwhile.
+  if (f.mergeable === 'unknown' && fixing) return { do: 'wait_checks' };
   const checks = checksState(f.checks, sameHead ? (d?.pushedAt ?? null) : null, f.now);
   if (checks === 'pending') return { do: 'wait_checks' };
   if (checks === 'failed') {
@@ -214,6 +263,7 @@ export function gateApplies(f: { hasDependents: boolean; parentCarries: boolean 
 export function stageAfter(step: GateStep): DeliveryStage | null {
   switch (step.do) {
     case 'commit_first':
+    case 'fix_conflict':
       return 'built';
     case 'push':
     case 'open_pr':

@@ -1,6 +1,6 @@
 import type { DeliveryReviewNotes } from '@app/shared/delivery/delivery.constants.js';
 import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
-import { HELD, isMerged, type SendBack, standingLine } from '../threads/doneGate.js';
+import { CONFLICT_FIX, HELD, isMerged, type SendBack, standingLine } from '../threads/doneGate.js';
 
 // Delivery for a thread Mycroft's core speaks for, as rules over facts. The
 // gate itself is the one every thread's work goes through (threads/doneGate.ts
@@ -138,6 +138,8 @@ export function deliveryWords(d: DeliveryFacts): string {
   const says = (): string => {
     switch (d.stage) {
       case 'built':
+        if (d.reason === CONFLICT_FIX)
+          return `${prOf(d)} conflicts with ${d.base}, being brought up to date`;
         return d.prNumber
           ? `${prOf(d)}, new work being pushed`
           : 'finished work, being pushed and its pull request opened';
@@ -146,6 +148,8 @@ export function deliveryWords(d: DeliveryFacts): string {
           ? `${prOf(d)}, waiting for its checks`
           : 'pushed, pull request being opened';
       case 'checks_running':
+        if (d.reason === CONFLICT_FIX)
+          return `${prOf(d)}, waiting for GitHub to say whether it still conflicts with ${d.base}`;
         return `${prOf(d)}, checks running`;
       case 'checks_failed':
         return `${prOf(d)}, checks failed${failed.length > 0 ? ` (${failed.join(', ')})` : ''}, fixing`;
@@ -345,7 +349,9 @@ export function fixOrder(
       return {
         title: `Fix: bring ${d.repo} up to date with ${d.base}`,
         ask: [
-          `The pull request for the finished work in ${d.repo} could not be merged into ${d.base}.`,
+          back.conflict
+            ? `The pull request for the finished work in ${d.repo} conflicts with ${d.base}: GitHub cannot merge it as it stands, and its checks do not run until it can.`
+            : `The pull request for the finished work in ${d.repo} could not be merged into ${d.base}.`,
           where,
           ...(back.detail ? ['What GitHub said:', back.detail] : []),
           '',
@@ -386,7 +392,9 @@ export function sentBackText(d: DeliveryFacts, back: SendBack, title: string): s
     case 'operator':
       return `I have sent the work in ${d.repo} back${back.note ? ' with your notes' : ''}. ${started}`;
     case 'merge':
-      return `${link(d)} for ${d.repo} could not be merged into ${d.base}. ${started}`;
+      return back.conflict
+        ? `${link(d)} for ${d.repo} now conflicts with ${d.base}, so it cannot be merged or checked as it stands. I am bringing its branch up to date with a piece of work: "${title}".`
+        : `${link(d)} for ${d.repo} could not be merged into ${d.base}. ${started}`;
   }
 }
 

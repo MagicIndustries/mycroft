@@ -17,6 +17,14 @@ export const mergeConflictRepository = {
       .where(and(eq(mergeConflict.folder_id, folderId), eq(mergeConflict.state, 'open')))
       .orderBy(mergeConflict.id);
   },
+  /** Every conflict of a thread's branch with its repo's default branch that is still open, oldest first. */
+  findOpenAgainstMain(): Promise<MergeConflictRow[]> {
+    return db
+      .select()
+      .from(mergeConflict)
+      .where(and(eq(mergeConflict.against, 'main'), eq(mergeConflict.state, 'open')))
+      .orderBy(mergeConflict.id);
+  },
   /** Every conflict a thread is on either side of, newest first. */
   findForThread(threadId: number): Promise<MergeConflictRow[]> {
     return db

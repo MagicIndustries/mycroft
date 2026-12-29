@@ -17,6 +17,7 @@ import { authService } from '../auth/auth.service.js';
 import { decisionsService } from '../decisions/decisions.service.js';
 import { deliveryService } from '../delivery/delivery.service.js';
 import { operatorQuestionService } from '../operatorQuestion/operatorQuestion.service.js';
+import { mergeConflictService } from '../mergeConflict/mergeConflict.service.js';
 import { onQuestionAction, onSettleDelivery } from '../questions/questions.service.js';
 import { deploymentsService, onDeploymentFinished } from '../deploy/deployments.service.js';
 import { noteOwn } from '../orchestrator/own.js';
@@ -31,11 +32,13 @@ import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
 import {
   checkRunState,
+  CONFLICT_FIX,
   deliveredLine,
   gateApplies,
   type GateFacts,
   type GateStep,
   HELD,
+  isMerged,
   MAX_ROUNDS,
   MERGED_INTO,
   NOWHERE,
@@ -114,6 +117,8 @@ export interface CoreGate {
     thread: ThreadRow,
     repo?: string,
   ): Promise<{ asks: string[]; report: string | null; whole?: string | null }>;
+  /** Whether the operator holds the thread where it is: nothing new is then started for it. */
+  held(thread: ThreadRow): Promise<boolean>;
   /** Finished work goes back to be fixed: a fresh piece of work is started for it. */
   sendBack(thread: ThreadRow, d: DeliveryRow, back: SendBack): Promise<void>;
   /** The work cannot move by itself: the core asks the operator, once, in the thread. */
@@ -179,7 +184,7 @@ async function prFor(
   tree: string,
   slug: string,
   branch: string,
-): Promise<GateFacts['pr'] | undefined> {
+): Promise<(NonNullable<GateFacts['pr']> & { mergeable: string }) | null | undefined> {
   const out = await gh(tree, [
     'pr',
     'list',
@@ -192,13 +197,24 @@ async function prFor(
     '--limit',
     '5',
     '--json',
-    'number,url,state',
+    'number,url,state,mergeable',
   ]);
   if (out === null) return undefined;
-  const list = JSON.parse(out) as { number: number; url: string; state: string }[];
+  const list = JSON.parse(out) as {
+    number: number;
+    url: string;
+    state: string;
+    mergeable?: string;
+  }[];
   const pick = list.find((p) => p.state === 'OPEN') ?? list[0];
   return pick
-    ? { number: pick.number, url: pick.url, state: pick.state as 'OPEN' | 'CLOSED' | 'MERGED' }
+    ? {
+        number: pick.number,
+        url: pick.url,
+        state: pick.state as 'OPEN' | 'CLOSED' | 'MERGED',
+        // GitHub's own word on whether it can merge: MERGEABLE, CONFLICTING or UNKNOWN.
+        mergeable: pick.mergeable ?? 'UNKNOWN',
+      }
     : null;
 }
 
@@ -268,6 +284,11 @@ async function factsOf(
   branch: string,
   baseSha: string,
   delivery: DeliveryRow | null,
+  /**
+   * A thread the core speaks for: whether the open pull request can be merged
+   * is read too, since a conflict there is put right by a piece of work.
+   */
+  core?: { held: boolean },
 ): Promise<GateFacts | null> {
   const head = await git(tree, 'rev-parse', 'HEAD');
   if (!head) return null;
@@ -289,8 +310,22 @@ async function factsOf(
     ahead,
     head,
     remoteHead,
-    pr,
+    pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,
     checks,
+    // GitHub's own word is used, not the merge relay's record: it is what
+    // stops the checks and the merge, it is read in the call already made for
+    // the pull request, and it speaks of the branch as pushed.
+    ...(core && pr?.state === 'OPEN'
+      ? {
+          mergeable:
+            pr.mergeable === 'CONFLICTING'
+              ? ('conflict' as const)
+              : pr.mergeable === 'MERGEABLE'
+                ? ('clean' as const)
+                : ('unknown' as const),
+          held: core.held,
+        }
+      : {}),
     delivery: delivery
       ? {
           stage: delivery.stage,
@@ -299,6 +334,7 @@ async function factsOf(
           reviewSha: delivery.reviewSha,
           review: delivery.review,
           rounds: delivery.rounds,
+          reason: delivery.reason,
         }
       : null,
     now: new Date(),
@@ -787,6 +823,8 @@ async function take(
       patch.pushedAt = new Date();
       patch.checks = 'pending';
       patch.checkRuns = null;
+      // What was pushed is what the fix came to: whether it still conflicts is read afresh.
+      if (d.reason === CONFLICT_FIX) patch.reason = null;
       await say(`Pushed ${d.branch} of ${d.repo} (${facts.head.slice(0, 7)})`);
       break;
     }
@@ -919,6 +957,24 @@ async function take(
         );
       patch.rounds = d.rounds + 1;
       await say(`Sent "${thread.title}" back with the review's findings`);
+      break;
+    }
+    case 'fix_conflict': {
+      // Only a thread the core speaks for comes here (factsOf reads whether a
+      // pull request can merge for no other): a fresh piece of work brings
+      // the branch up to date, and the operator is told in one line.
+      await coreGate?.sendBack(thread, d, {
+        why: 'merge',
+        conflict: true,
+        detail: `GitHub reports pull request #${d.prNumber ?? facts.pr?.number} as conflicting with ${d.base}.`,
+      });
+      patch.headSha = facts.head;
+      patch.rounds = (d.stage === 'delivered' ? 0 : d.rounds) + 1;
+      patch.reason = CONFLICT_FIX;
+      patch.deliveredAt = null;
+      await say(
+        `Pull request #${d.prNumber ?? facts.pr?.number} conflicts with ${d.base}; a piece of work brings ${d.branch} up to date`,
+      );
       break;
     }
     case 'ask_operator': {
@@ -1103,6 +1159,34 @@ async function localOnly(
   return 'delivered';
 }
 
+/**
+ * A delivery that is over, with its pull request open, whose branch the merge
+ * relay finds in conflict with its base. Nothing else looks at such a branch
+ * again, so the conflict used to be found only when the operator chose to
+ * merge and the merge failed. GitHub is asked; when it too calls the pull
+ * request conflicting, the branch is sent to be brought up to date (or, with
+ * the rounds spent, the operator is asked). Anything else leaves it delivered.
+ */
+async function conflictOfDelivered(
+  thread: ThreadRow,
+  w: WorktreeRow,
+  d: DeliveryRow,
+  actor: Actor,
+): Promise<GateOutcome> {
+  const slug = await slugOf(w.tree);
+  if (!slug || !coreGate) return 'delivered';
+  const facts = await factsOf(w.tree, slug, w.branch, w.baseSha, d, {
+    held: await coreGate.held(thread),
+  });
+  // Only the pull request as it stands on GitHub: work changed here since goes through a look of its own.
+  if (facts?.mergeable !== 'conflict') return 'delivered';
+  if (facts.uncommitted > 0 || facts.remoteHead !== facts.head) return 'delivered';
+  const step = nextStep(facts);
+  if (step.do !== 'fix_conflict' && step.do !== 'ask_operator') return 'delivered';
+  await take(step, facts, thread, d, actor);
+  return 'moving';
+}
+
 /** Move one branch as far as it will go now. */
 async function moveBranch(
   thread: ThreadRow,
@@ -1123,8 +1207,22 @@ async function moveBranch(
     );
     if (where === 'none') return localOnly(thread, w, d, actor);
     // Delivered, then worked on again: the new commits go through the gate afresh.
-    if (d?.stage === 'delivered' && deliveredAt(d, await git(w.tree, 'rev-parse', 'HEAD')))
+    if (d?.stage === 'delivered' && deliveredAt(d, await git(w.tree, 'rev-parse', 'HEAD'))) {
+      // Delivered with its pull request still open, and the merge relay now
+      // finds the branch in conflict with its base: GitHub is asked, and a
+      // pull request it calls conflicting is put right without the operator.
+      // Work they took as it stood is left as they took it.
+      if (
+        how === 'watch' &&
+        where === 'github' &&
+        w.conflicts !== null &&
+        d.prNumber !== null &&
+        !isMerged(d) &&
+        d.reason !== TAKEN_AS_IS
+      )
+        return conflictOfDelivered(thread, w, d, actor);
       return 'delivered';
+    }
     if (where === 'elsewhere' && remote) return pushOnly(thread, w, d, remote, actor);
   }
   const slug = await slugOf(w.tree);
@@ -1144,7 +1242,14 @@ async function moveBranch(
       actor,
     )) as DeliveryRow;
   for (let i = 0; i < MOST_STEPS; i++) {
-    const facts = await factsOf(w.tree, slug, w.branch, w.baseSha, d);
+    const facts = await factsOf(
+      w.tree,
+      slug,
+      w.branch,
+      w.baseSha,
+      d,
+      thread.core && coreGate ? { held: await coreGate.held(thread) } : undefined,
+    );
     if (!facts) return 'moving';
     const step = nextStep(facts);
     if (step.do === 'nothing') return 'none';
@@ -1154,7 +1259,14 @@ async function moveBranch(
     if (d.stage === 'delivered') return 'delivered';
     // Waiting on someone else: CI, the session, or the operator.
     if (
-      ['wait_checks', 'commit_first', 'fix_checks', 'fix_review', 'ask_operator'].includes(step.do)
+      [
+        'wait_checks',
+        'commit_first',
+        'fix_checks',
+        'fix_review',
+        'fix_conflict',
+        'ask_operator',
+      ].includes(step.do)
     )
       return 'moving';
     if (d.stage === 'stuck') return 'moving';
@@ -1423,6 +1535,22 @@ export const deliveryGateService = {
   async watch(): Promise<{ looked: number }> {
     const rows = await deliveryService.findAtStages(['checks_running', 'pushed']);
     const threads = new Set(rows.map((r) => r.thread_id));
+    // A thread the core speaks for whose delivered pull request is still open
+    // and whose branch the merge relay finds in conflict with its base is
+    // looked at too (moveBranch asks GitHub, and has the conflict put right).
+    for (const record of await mergeConflictService.findOpenAgainstMain()) {
+      if (threads.has(record.thread_id)) continue;
+      const thread = await threadService.findById(record.thread_id);
+      if (!thread?.core || thread.closedAt) continue;
+      const waits = ((await deliveryService.findForThread(thread.id)) as DeliveryRow[]).some(
+        (d) =>
+          d.branch === record.branch &&
+          d.stage === 'delivered' &&
+          d.prNumber !== null &&
+          !isMerged(d),
+      );
+      if (waits) threads.add(thread.id);
+    }
     for (const id of threads) {
       const thread = await threadService.findById(id);
       if (thread && !thread.closedAt) await lookAt(thread, 'watch').catch(() => undefined);

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { allFiles, conflictLine, ending, readFiles, unruled } from './conflicts.js';
+import {
+  allFiles,
+  conflictLine,
+  ending,
+  readFiles,
+  unruled,
+  wakesForConflict,
+  WOKE_FOR,
+} from './conflicts.js';
 
 describe('how a conflict that git no longer reports has ended', () => {
   const none = { landed: false, closed: false, merged: false };
@@ -64,5 +72,27 @@ describe('a conflict in a line', () => {
         files: ['a.ts', 'b.ts'],
       }),
     ).toBe('conflict #4 in core with the thread "Room settings": a.ts, b.ts');
+  });
+});
+
+describe('waking a session for a conflict with the default branch', () => {
+  const open = { core: false, closed: false, note: null, pullRequest: true };
+  it('wakes when the work has a pull request that is open and not merged', () => {
+    expect(wakesForConflict(open)).toBe(true);
+    expect(wakesForConflict({ ...open, note: 'Follows the landing of "Room settings".' })).toBe(
+      true,
+    );
+  });
+  it('wakes once for each conflict', () => {
+    expect(wakesForConflict({ ...open, note: `${WOKE_FOR} its session was woken for it.` })).toBe(
+      false,
+    );
+  });
+  it('leaves the news for the next turn when no pull request is open', () => {
+    expect(wakesForConflict({ ...open, pullRequest: false })).toBe(false);
+  });
+  it("never wakes for a closed thread, or one Mycroft's core speaks for", () => {
+    expect(wakesForConflict({ ...open, closed: true })).toBe(false);
+    expect(wakesForConflict({ ...open, core: true })).toBe(false);
   });
 });

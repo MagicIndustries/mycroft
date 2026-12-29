@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CI_GRACE_MS,
   checkRunState,
+  CONFLICT_FIX,
   checksState,
   deliveredLine,
   isMerged,
@@ -250,5 +251,77 @@ describe('logExcerpt', () => {
     expect(excerpt).toContain('Found 1 error.');
     expect(excerpt).toContain('…');
     expect(excerpt).not.toContain('2026-12-29T');
+  });
+});
+
+// The fault this guards against: a pull request that GitHub marked as
+// conflicting ran no checks, and the gate waited on them for good; on the
+// core's path nobody noticed until the operator chose to merge (2026-12-29).
+describe('an open pull request that conflicts with its base', () => {
+  const conflict = (over: Partial<GateFacts> = {}) => facts({ mergeable: 'conflict', ...over });
+
+  it('is sent to be brought up to date, whatever its checks say', () => {
+    expect(nextStep(conflict()).do).toBe('fix_conflict');
+    expect(nextStep(conflict({ checks: [] })).do).toBe('fix_conflict');
+    expect(stageAfter({ do: 'fix_conflict' })).toBe('built');
+  });
+
+  it('is found on a delivery that was over, and starts its rounds afresh', () => {
+    const over = d({ stage: 'delivered', reviewSha: 'h2', review: 'passed', rounds: MAX_ROUNDS });
+    expect(nextStep(conflict({ delivery: over })).do).toBe('fix_conflict');
+  });
+
+  it('is not sent twice for the same head: the operator is asked once instead', () => {
+    const fixing = d({ stage: 'built', headSha: 'h2', rounds: 1, reason: CONFLICT_FIX });
+    const step = nextStep(conflict({ delivery: fixing }));
+    expect(step.do).toBe('ask_operator');
+    expect(step.do === 'ask_operator' && step.why).toContain('changed nothing');
+  });
+
+  it('is sent again when the fix moved the head and it still conflicts, within the rounds', () => {
+    // The push of the fix clears the marker and records the new head.
+    const pushed = d({ stage: 'pushed', headSha: 'h2', rounds: 1, reason: null });
+    expect(nextStep(conflict({ delivery: pushed })).do).toBe('fix_conflict');
+    const spent = d({ stage: 'pushed', headSha: 'h2', rounds: MAX_ROUNDS, reason: null });
+    const step = nextStep(conflict({ delivery: spent }));
+    expect(step.do).toBe('ask_operator');
+    expect(step.do === 'ask_operator' && step.why).toContain(`after ${MAX_ROUNDS} rounds`);
+  });
+
+  it('pushes a fix that moved the head before anything is asked of GitHub', () => {
+    const fixing = d({ stage: 'built', headSha: 'h1', rounds: 1, reason: CONFLICT_FIX });
+    expect(nextStep(conflict({ head: 'h2', remoteHead: 'h1', delivery: fixing })).do).toBe('push');
+  });
+
+  it('starts nothing while the thread is held', () => {
+    expect(nextStep(conflict({ held: true })).do).toBe('nothing');
+  });
+
+  it('does not take "GitHub has not said yet" for a conflict', () => {
+    expect(nextStep(facts({ mergeable: 'unknown', checks: [] })).do).toBe('wait_checks');
+    expect(nextStep(facts({ mergeable: 'unknown' })).do).toBe('review');
+  });
+
+  it('waits, and delivers nothing, while GitHub has not said whether a fixed head still conflicts', () => {
+    const fixing = d({
+      stage: 'built',
+      headSha: 'h2',
+      rounds: 1,
+      reason: CONFLICT_FIX,
+      reviewSha: 'h2',
+      review: 'passed',
+    });
+    expect(nextStep(facts({ mergeable: 'unknown', delivery: fixing })).do).toBe('wait_checks');
+    // GitHub calls it clean after all: it goes on as it was.
+    expect(nextStep(facts({ mergeable: 'clean', delivery: fixing })).do).toBe('delivered');
+  });
+
+  it('decides nothing where whether it can merge was not read (a thread with a session)', () => {
+    expect(nextStep(facts()).do).toBe('review');
+  });
+
+  it('leaves a merged or closed pull request to the rules for those', () => {
+    expect(nextStep(conflict({ pr: { ...pr, state: 'MERGED' } })).do).toBe('delivered');
+    expect(nextStep(conflict({ pr: { ...pr, state: 'CLOSED' } })).do).toBe('ask_operator');
   });
 });

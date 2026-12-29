@@ -485,9 +485,27 @@ onCoreGate({
     };
   },
 
+  // Held by the operator: a piece of the thread's work is held where it is
+  // (the same reading as the plan's, plan.service.ts).
+  held: async (thread) =>
+    (await workItemService.findForThread(thread.id)).some((i) => i.state === 'held'),
+
   // A send-back is a fresh piece of work, with the failure in its order.
   async sendBack(thread, d, back) {
     const { title, ask } = fixOrder(d, back);
+    // A handover that offers to merge this pull request no longer says what
+    // is true: it is taken back, and the thread is handed over again once the
+    // branch is up to date and delivered.
+    if (back.why === 'merge' && back.conflict) {
+      const actor = await systemActor();
+      for (const q of await operatorQuestionService.findOpenForThread(thread.id))
+        if (isHandoverAsk(q))
+          await withdraw(
+            q,
+            `The pull request for ${d.repo} came to conflict with ${d.base}. It is being brought up to date, and this is handed over again when that is delivered.`,
+            actor,
+          );
+    }
     // The fix is work in that one repo: it waits on, and holds up, nothing else.
     const item = await workService.add(
       thread,

@@ -8,13 +8,24 @@ import type { ThreadWorktree as WorktreeRow } from '@app/shared/threadWorktree/t
 import type { MergeConflict as ConflictRow } from '@app/shared/mergeConflict/mergeConflict.schemas.js';
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
+import { deliveryService } from '../delivery/delivery.service.js';
 import { mergeConflictService } from '../mergeConflict/mergeConflict.service.js';
 import { noteOwn } from '../orchestrator/own.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { threadService } from '../thread/thread.service.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
-import { allFiles, conflictLine, ending, POLICY, readFiles, type Ending } from './conflicts.js';
+import {
+  allFiles,
+  conflictLine,
+  ending,
+  POLICY,
+  readFiles,
+  type Ending,
+  wakesForConflict,
+  WOKE_FOR,
+} from './conflicts.js';
+import { isMerged } from './doneGate.js';
 import {
   clashText,
   hasLanded,
@@ -184,9 +195,34 @@ async function tookIn(clone: string, since: string, tip: string, theirs: string)
   return tip;
 }
 
-/** Give a thread a piece of news: a line in its history, and its session told or left a note. */
-async function relay(thread: ThreadRow, row: WorktreeRow, text: string, actor: Actor) {
+// What a session woken for a conflict is told besides the conflict itself.
+const DO_NOW =
+  ' Your pull request is open and cannot be merged or checked until this is done, so do it now: commit, and report_result again. Do not push: Mycroft pushes and checks again.';
+
+/**
+ * Give a thread a piece of news: a line in its history, and its session told
+ * or left a note. With `wake`, an idle or sleeping session is woken for it
+ * (the news is that its open pull request conflicts with the default branch,
+ * which nothing else will put right); true when it was.
+ */
+async function relay(
+  thread: ThreadRow,
+  row: WorktreeRow,
+  text: string,
+  actor: Actor,
+  wake = false,
+): Promise<boolean> {
   void noteOwn({ kind: 'relay_merge', thread_id: thread.id, summary: text });
+  if (wake && thread.closedAt === null && !thread.core) {
+    const woken = await tellThread(thread.id, `Mycroft: ${text}`, actor, {
+      kind: 'result',
+      asked: true,
+    }).catch(() => false);
+    if (woken) {
+      await threadService.announce(thread.id);
+      return true;
+    }
+  }
   // A thread Mycroft's core speaks for has no session to tell or to keep news
   // for: each piece of its work is a fresh worker, and a branch that will not
   // merge is put right by a piece of work when it is released.
@@ -208,6 +244,26 @@ async function relay(thread: ThreadRow, row: WorktreeRow, text: string, actor: A
     }
   }
   await threadService.announce(thread.id);
+  return false;
+}
+
+/**
+ * Whether a thread's session is to be woken for a conflict with the default
+ * branch: the thread has a session of its own (not the core's), its work in
+ * this repo has a pull request that is open and not merged, and it has not
+ * been woken for this conflict before. A pull request that conflicts runs no
+ * checks and cannot be merged, so the news cannot wait for "its next turn":
+ * with the work handed in there is no next turn (2026-12-29).
+ */
+async function wakesFor(thread: ThreadRow, row: WorktreeRow, record: ConflictRow | undefined) {
+  if (!record) return false;
+  const d = await deliveryService.findForBranch(thread.id, row.branch, row.tree);
+  return wakesForConflict({
+    core: thread.core,
+    closed: thread.closedAt !== null,
+    note: record.note,
+    pullRequest: d !== undefined && d.prNumber !== null && !isMerged(d),
+  });
 }
 
 interface Seen {
@@ -589,8 +645,11 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       );
     }
     const numbered = record && files.length > 0 ? ` (conflict #${record.id})` : '';
+    // Its pull request is open and now conflicts: its session is woken, once.
+    const wake = files.length > 0 && (await wakesFor(s.thread, s.row, record));
+    let conflictNews: string | null = null;
 
-    if (landed.length > 0 && behind > 0)
+    if (landed.length > 0 && behind > 0) {
       news.push(
         `The work of ${landedTitles} landed on ${main} in ${name}. Your branch ${s.row.branch} is ${behind} commit${behind === 1 ? '' : 's'} behind ${main} and ${
           files.length === 0
@@ -598,10 +657,20 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
             : `would conflict with it in: ${listed(files)}${numbered}. Merge ${mainRef} into your branch and resolve those before you report your result. ${POLICY}`
         }`,
       );
-    else if (conflicts !== null && (conflicts !== s.row.conflicts || fresh))
+      if (files.length > 0) conflictNews = news.at(-1) ?? null;
+    } else if (conflicts !== null && (conflicts !== s.row.conflicts || fresh)) {
       news.push(
         `${main} in ${name} has moved, and your branch ${s.row.branch} would now conflict with it in: ${listed(files)}${numbered}. Merge ${mainRef} into your branch and resolve those before you report your result. ${POLICY}`,
       );
+      conflictNews = news.at(-1) ?? null;
+    } else if (wake) {
+      // The conflict was told of before its pull request was opened: with the
+      // pull request open it is said again, to a session that is woken for it.
+      news.push(
+        `Your branch ${s.row.branch} in ${name} conflicts with ${main} in: ${listed(files)}${numbered}. Merge ${mainRef} into your branch and resolve those. ${POLICY}`,
+      );
+      conflictNews = news.at(-1) ?? null;
+    }
     const mine = clashes.get(s.row.id) ?? new Map();
     for (const [other, clashing] of newClashes(readClashes(s.row.clashes), mine)) {
       const pair = pairs.get(`${Math.min(s.thread.id, other)}:${Math.max(s.thread.id, other)}`);
@@ -615,7 +684,25 @@ async function checkFolder(folderId: number, rows: WorktreeRow[], actor: Actor) 
       actor,
     );
     for (const text of news) {
-      await relay(s.thread, s.row, text, actor);
+      // Only the conflict with the default branch wakes; "both threads change
+      // the same files" is left for the session's next turn as before.
+      const waking = wake && text === conflictNews;
+      const woken = await relay(s.thread, s.row, waking ? `${text}${DO_NOW}` : text, actor, waking);
+      // Put on the conflict's record whether or not a session was there to
+      // wake, so the same conflict is never the reason for a second try.
+      if (waking && record)
+        await mergeConflictService.update(
+          record.id,
+          {
+            note: [
+              record.note,
+              `${WOKE_FOR} ${woken ? 'its session was woken for it.' : 'it had no session to wake.'}`,
+            ]
+              .filter(Boolean)
+              .join(' '),
+          },
+          actor,
+        );
       result.told += 1;
     }
   }

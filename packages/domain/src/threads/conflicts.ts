@@ -87,3 +87,28 @@ export function conflictLine(facts: ConflictFacts): string {
   const against = facts.against === 'main' ? facts.other : `the thread "${facts.other}"`;
   return `conflict #${facts.id} in ${facts.repo} with ${against}: ${facts.files.join(', ')}`;
 }
+
+// The start of what is written on a conflict's record once its thread's
+// session has been woken for it (or was not there to wake), so the same
+// conflict wakes a session once and no more.
+export const WOKE_FOR = 'Its pull request is open and cannot merge:';
+
+/**
+ * Whether a thread's session is woken for its branch's conflict with the
+ * default branch, in place of being left the news for its next turn. Only a
+ * thread with a session of its own (the core's has none to wake, and puts a
+ * conflict right with a piece of work), still open, whose work in that repo
+ * has a pull request that is open and not merged, and only once for each
+ * conflict's record.
+ */
+export function wakesForConflict(f: {
+  core: boolean;
+  closed: boolean;
+  /** The note on the conflict's record so far. */
+  note: string | null;
+  /** The thread's work in the repo has a pull request that is open and not merged. */
+  pullRequest: boolean;
+}): boolean {
+  if (f.core || f.closed || !f.pullRequest) return false;
+  return !(f.note ?? '').includes(WOKE_FOR);
+}
