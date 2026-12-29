@@ -216,7 +216,7 @@ export async function addRepo(
   const tree = join(cwd, name);
   const branch = branchName(threadId, slug);
   let from: string | null = null;
-  const made = !existsSync(tree);
+  let made = !existsSync(tree);
   if (made) {
     const theirs = waitedOnBy === null ? null : join(workspaceRoot(), `t${waitedOnBy}`, name);
     const parentBranch =
@@ -227,6 +227,14 @@ export async function addRepo(
     // ("could not lock config file", seen 2026-12-19 when six threads on one
     // repo were started together and one was left without a worktree).
     const failed = await inTurn(folder, async () => {
+      // Another start for the same thread may have made it while this one
+      // waited its turn: two pieces of one thread's work started together
+      // share the one worktree (seen 2026-12-29: the second failed with "a
+      // branch named ... already exists").
+      if (existsSync(tree)) {
+        made = false;
+        return null;
+      }
       const own = await ownClone(folder);
       if ('error' in own) return own;
       const base = from ?? (await baseOf(own.path));
