@@ -453,7 +453,15 @@ export const workService = {
       const parent = await threads.findById(item.thread_id);
       if (!parent) return;
       const repos = await reposOf(parent);
-      const all = (await workItemService.findForThread(item.thread_id)).map((i) => ({
+      // A piece that waits for a merge is not in the queue for its repo: the
+      // piece that fixes what stands in the merge's way would wait behind it
+      // for good (thread 300, 2026-12-30, CI failed on #653).
+      const queued = (await workItemService.findForThread(item.thread_id)).filter(
+        (i) =>
+          i.id === item.id ||
+          !(i.state === 'waiting' && readOrder(i.order).afterMerge && !starting.has(i.id)),
+      );
+      const all = queued.map((i) => ({
         id: i.id,
         title: i.title,
         state: i.state,
