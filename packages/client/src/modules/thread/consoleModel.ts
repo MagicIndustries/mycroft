@@ -5,10 +5,10 @@ import { THREAD_STATE, type ThreadCard } from '@app/shared/thread/threadConsole.
 // the order threads are listed in, how the keyboard moves through them, and
 // how a typed @name is completed.
 
-// A display choice, not a measured figure: closed threads are history, so only
-// the latest few are listed. The rest stay in the Threads record list.
-export const DONE_SHOWN = 5;
-
+// Closed threads are not listed (the operator, 2026-12-30: "closed threads
+// should not appear in the left hand side"). The latest five used to be kept,
+// with every finished helper folded under its parent. They stay in the
+// Threads record list, and `@id` still opens one.
 // The most threads shown side by side. A display choice: beyond this a pane is
 // too narrow to read on a laptop screen.
 export const MAX_PANES = 3;
@@ -38,31 +38,22 @@ export function orderThreads(threads: ThreadCard[]): ThreadCard[] {
   const byState = THREAD_STATE.map((state) =>
     threads.filter((t) => t.state === state).sort((a, b) => at(b) - at(a)),
   );
-  // A pinned thread is listed whatever its state, so it never counts as history.
-  // Nor does a finished helper: it is part of its parent's record, listed
-  // (folded away, see foldFinished) for as long as its parent is, and it does
-  // not take one of the few places kept for closed threads.
-  const kept = (group: ThreadCard[]) => {
-    let left = DONE_SHOWN;
-    return group.filter((t) => t.pinOrder != null || t.kind === 'helper' || left-- > 0);
-  };
-  const all = byState.flatMap((group, i) => (THREAD_STATE[i] === 'done' ? kept(group) : group));
-  const ids = new Set(all.map((t) => t.id));
-  const orphan = (t: ThreadCard) =>
-    t.kind === 'helper' &&
-    t.state === 'done' &&
-    t.pinOrder == null &&
-    (t.parent_id == null || !ids.has(t.parent_id));
-  // Dropping one helper can leave a helper of its own without a parent.
-  for (let found = true; found; ) {
-    found = false;
-    for (const t of all)
-      if (ids.has(t.id) && orphan(t)) {
-        ids.delete(t.id);
-        found = true;
-      }
+  const all = byState.flat();
+  const byId = new Map(all.map((t) => [t.id, t]));
+  // A closed thread keeps its place only while something under it is still
+  // open (the open thread would otherwise lose where it sits in the tree), or
+  // while the operator has it pinned, which they did themselves.
+  const holdsOpen = new Set<number>();
+  for (const t of all) {
+    if (t.state === 'done') continue;
+    for (
+      let up = t.parent_id == null ? undefined : byId.get(t.parent_id);
+      up && !holdsOpen.has(up.id);
+      up = up.parent_id == null ? undefined : byId.get(up.parent_id)
+    )
+      holdsOpen.add(up.id);
   }
-  return all.filter((t) => ids.has(t.id));
+  return all.filter((t) => t.state !== 'done' || t.pinOrder != null || holdsOpen.has(t.id));
 }
 
 export interface Waiting {

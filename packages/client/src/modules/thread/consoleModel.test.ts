@@ -327,26 +327,25 @@ describe('finished helpers', () => {
       item.kind === 'row' ? item.row.thread.id : `${item.count} of ${item.parent}`,
     );
 
-  it('folds them into one row under their thread, and leaves one still at work', () => {
-    expect(shape(foldFinished(listThreads(list), new Set()))).toEqual([1, 2, '2 of 1']);
+  it('does not list a helper that is closed, folded or otherwise', () => {
+    expect(shape(foldFinished(listThreads(list), new Set()))).toEqual([1, 2]);
+    expect(shape(foldFinished(listThreads(list), new Set([1]), [4]))).toEqual([1, 2]);
   });
-  it('lists them again when the fold is opened, each with what it set off', () => {
-    const items = shape(foldFinished(listThreads(list), new Set([1])));
-    expect(items.slice(0, 3)).toEqual([1, 2, '2 of 1']);
-    expect(items.slice(3).sort()).toEqual([3, 4, 5]);
-    // The helper of a helper comes straight after the helper that set it off.
-    expect(items.indexOf(5)).toBe(items.indexOf(3) + 1);
-  });
-  it('keeps the selected one listed while the rest stay folded', () => {
-    expect(shape(foldFinished(listThreads(list), new Set(), [4]))).toEqual([1, 2, '2 of 1', 4]);
-  });
-  it('does not let finished helpers take the places kept for closed threads', () => {
+  it('lists no closed thread', () => {
     const closed = [1, 2, 3, 4, 5].map((n) => card(10 + n, `closed ${n}`, 'done', `2026-12-0${n}`));
-    const many = [...list, ...closed, helper(30, 'done', 99)];
-    const ids = orderThreads(many).map((t) => t.id);
-    for (const n of [11, 12, 13, 14, 15, 3, 4, 5]) expect(ids).toContain(n);
-    // Its thread is not listed, so nor is it.
-    expect(ids).not.toContain(30);
+    const ids = orderThreads([...list, ...closed, helper(30, 'done', 99)]).map((t) => t.id);
+    expect(ids).toEqual([1, 2]);
+  });
+  it('keeps a closed thread the operator pinned', () => {
+    const pinned = { ...card(20, 'kept', 'done', '2026-12-01'), pinOrder: 1 } as ThreadCard;
+    expect(orderThreads([...list, pinned]).map((t) => t.id)).toContain(20);
+  });
+  it('keeps a closed thread while something under it is still open', () => {
+    const parent = card(40, 'closed parent', 'done', '2026-12-01');
+    const open = { ...card(41, 'open child', 'idle', '2026-12-02'), parent_id: 40 } as ThreadCard;
+    const shut = { ...card(42, 'closed child', 'done', '2026-12-02'), parent_id: 40 } as ThreadCard;
+    const ids = orderThreads([parent, open, shut]).map((t) => t.id);
+    expect(ids.sort()).toEqual([40, 41]);
   });
 });
 
@@ -355,10 +354,10 @@ describe('the list as steps', () => {
     ({ ...card(id, `thread ${id}`, state, activeAt), parent_id: parent }) as ThreadCard;
   const list = [
     card(1, 'Brick room', 'idle', '2026-12-14'),
-    child(2, 'done', 1, '2026-12-10'),
+    child(2, 'idle', 1, '2026-12-10'),
     child(3, 'idle', 1, '2026-12-13'),
-    child(4, 'done', 1, '2026-12-11'),
-    child(5, 'done', 3, '2026-12-12'),
+    child(4, 'idle', 1, '2026-12-11'),
+    child(5, 'idle', 3, '2026-12-12'),
     card(6, 'On its own', 'idle', '2026-12-09'),
   ];
   const shape = (items: ReturnType<typeof stepRail>) =>
