@@ -78,7 +78,8 @@ import {
 } from './deliveryReport.js';
 import { onLanded } from './mergeRelay.service.js';
 import { cards, closeThreadBy, holdCloseWhile, onThreadClosed } from './threads.service.js';
-import { baseOf, git, remoteSlug } from './workspace.js';
+import { attempt, prBody } from './commandFailure.js';
+import { FETCH_TIMEOUT_MS, baseOf, git, remoteSlug } from './workspace.js';
 
 // The done gate's effects (the rules are doneGate.ts). For each branch a
 // thread worked on, when its session has finished: push it, open its pull
@@ -801,23 +802,21 @@ async function take(
       break;
     }
     case 'push': {
-      const pushed = await git(
-        d.tree,
-        'push',
-        '--quiet',
-        '-u',
-        'origin',
-        `HEAD:refs/heads/${d.branch}`,
+      const pushed = await attempt(
+        'git',
+        ['-C', d.tree, 'push', '--quiet', '-u', 'origin', `HEAD:refs/heads/${d.branch}`],
+        { timeout: FETCH_TIMEOUT_MS },
       );
-      if (pushed === null) {
+      if ('failed' in pushed) {
+        // The command and what it said are kept with the failure, and asked with it.
         patch.stage = 'stuck';
-        patch.reason = 'git push failed';
-        await say(`Could not push ${d.branch} of ${d.repo}`, true);
+        patch.reason = `git push failed: ${pushed.failed}`;
+        await say(`Could not push ${d.branch} of ${d.repo}: ${pushed.failed}`, true);
         const after = await deliveryService.update(d.id, patch, actor);
         await askOperator(
           thread,
           after as DeliveryRow,
-          `Mycroft could not push ${d.branch}`,
+          `Mycroft could not push ${d.branch}: ${pushed.failed}`,
           actor,
         );
         return after as DeliveryRow;
@@ -837,38 +836,51 @@ async function take(
         thread.core && coreGate
           ? (await coreGate.asked(thread)).report
           : await agentReport(thread.id);
-      const body = [
-        report ?? `Work of the Mycroft thread "${thread.title}".`,
-        '',
-        `Opened by Mycroft for thread ${thread.id} ("${thread.title}") once its work was finished. It is delivered when CI passes and an independent review has checked it.`,
-      ].join('\n');
-      const out = slug
-        ? await gh(d.tree, [
-            'pr',
-            'create',
-            '-R',
-            slug,
-            '--head',
-            d.branch,
-            '--base',
-            d.base,
-            '--title',
-            prTitle(thread.title),
-            '--body',
-            body,
-          ])
-        : null;
-      const url = out?.split('\n').find((l) => l.startsWith('https://')) ?? null;
+      // A thread of many pieces has a report longer than GitHub takes as a
+      // description (thread 300, 2026-12-30): it is cut, and says where the rest is.
+      const body = prBody(
+        [
+          report ?? `Work of the Mycroft thread "${thread.title}".`,
+          '',
+          `Opened by Mycroft for thread ${thread.id} ("${thread.title}") once its work was finished. It is delivered when CI passes and an independent review has checked it.`,
+        ].join('\n'),
+        `The reports in full are in Mycroft thread ${thread.id} ("${thread.title}").`,
+      );
+      const made = slug
+        ? await attempt(
+            'gh',
+            [
+              'pr',
+              'create',
+              '-R',
+              slug,
+              '--head',
+              d.branch,
+              '--base',
+              d.base,
+              '--title',
+              prTitle(thread.title),
+              '--body',
+              body,
+            ],
+            { cwd: d.tree, timeout: GH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+          )
+        : { failed: `the origin remote of ${d.tree} is not a GitHub repository Mycroft can name` };
+      const url =
+        'out' in made ? (made.out.split('\n').find((l) => l.startsWith('https://')) ?? null) : null;
       const number = url ? Number(url.split('/').pop()) : null;
       if (!url || !number) {
+        // The command and what it said are kept with the failure, and asked with it.
+        const failed =
+          'failed' in made ? made.failed : `gh answered without a pull request link: ${made.out}`;
         patch.stage = 'stuck';
-        patch.reason = 'gh pr create failed';
-        await say(`Could not open a pull request for ${d.branch}`, true);
+        patch.reason = `gh pr create failed: ${failed}`;
+        await say(`Could not open a pull request for ${d.branch}: ${failed}`, true);
         const after = await deliveryService.update(d.id, patch, actor);
         await askOperator(
           thread,
           after as DeliveryRow,
-          `Mycroft could not open a pull request for ${d.branch}`,
+          `Mycroft could not open a pull request for ${d.branch}: ${failed}`,
           actor,
         );
         return after as DeliveryRow;
