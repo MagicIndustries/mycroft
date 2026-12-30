@@ -60,6 +60,7 @@ import {
   claudeCoreModel,
   type CoreAsk,
   type CoreDecision,
+  type CoreMerge,
   type CoreModel,
   type CoreStep,
   MAX_CHOICES,
@@ -70,6 +71,7 @@ import { corePlanService, type StepTrouble } from './plan.service.js';
 import {
   haltText,
   lastWasRestart,
+  mergeNumber,
   readChoice,
   readShortcut,
   SHORTCUT_UNDERSTOOD,
@@ -515,8 +517,17 @@ async function shortcutReply(
   kind: ShortcutKind,
   thread: ThreadRow,
   record: CoreRecord,
+  line: string,
+  actor: Actor,
 ): Promise<{ reply: string; launch: number[] }> {
   if (kind === 'status') return { reply: statusText(record), launch: [] };
+  if (kind === 'merge')
+    return {
+      reply: mergeGo
+        ? await mergeGo(thread, { how: 'now', pr: mergeNumber(line) }, actor)
+        : 'Merging is not set up here, so nothing was merged.',
+      launch: [],
+    };
   if (kind === 'undo') {
     // Only straight after a restart: anything said since stands in the way.
     // A turn with nothing said (a worker's message put on record) does not.
@@ -864,7 +875,10 @@ async function runTurn(
   let toldOf: number | null = null;
 
   const choice = trigger === 'line' && ask ? readChoice(line, ask.choices.length) : null;
-  const shortcut = trigger === 'line' && choice === null ? readShortcut(line) : null;
+  const read = trigger === 'line' && choice === null ? readShortcut(line) : null;
+  // The thread handed over, its question open: "merge it" is that question's
+  // first choice, and is read as its answer.
+  const shortcut = read === 'merge' && ask?.about === 'handover' ? null : read;
   if (choice !== null && ask) {
     // A choice by its number: carried out as the question's own data says.
     const done = await takeAnswer(thread, ask, { option: choice }, actor);
@@ -878,7 +892,7 @@ async function runTurn(
     };
     spoken = `${turn.understood}\n\n${done.text}`;
   } else if (shortcut) {
-    const answered = await shortcutReply(shortcut, thread, record);
+    const answered = await shortcutReply(shortcut, thread, record, line, actor);
     launch = answered.launch;
     turn = {
       action: shortcut,
@@ -965,6 +979,17 @@ async function runTurn(
         done.notes.push(...planned.said);
         launch.push(...planned.launch);
       }
+      // The operator's word on merging: only ever from their own line, and
+      // not when the line answers the handover's question (its first choice merges).
+      if (
+        decision.merge &&
+        trigger === 'line' &&
+        mergeGo &&
+        !(ask?.about === 'handover' && decision.answer)
+      )
+        done.notes.push(
+          await mergeGo(thread, { how: decision.merge, pr: decision.mergePr ?? null }, actor),
+        );
       const n0 = ask && decision.answer && 'choice' in decision.answer ? decision.answer.choice : 0;
       if (ask?.about === 'plan' && decision.answer && !ask.choices[n0 - 1]) {
         // The plan's question takes one of its three choices and no words of
@@ -1115,6 +1140,13 @@ const itemsInHand = new Set<number>();
 // registers itself): the handover then says what was made, and the last
 // piece's own "that is done" is not written beside it.
 let handsOver: ((thread: ThreadRow) => Promise<boolean>) | null = null;
+/** The operator's word on merging, carried out; what was done, in words (deliver.service.ts). */
+type MergeGo = (
+  thread: ThreadRow,
+  go: { how: CoreMerge; pr: number | null },
+  actor: Actor,
+) => Promise<string>;
+let mergeGo: MergeGo | null = null;
 
 const UNDER_WAY = new Set(['waiting', 'working', 'held', 'needs_operator']);
 
@@ -1506,6 +1538,11 @@ export const coreService = {
       await workService.dealtWith(item.id);
     });
     return came;
+  },
+
+  /** How the operator's word on merging is carried out (deliver.service.ts). */
+  onMerge(carry: MergeGo): void {
+    mergeGo = carry;
   },
 
   /** Be told whether a thread is handed over as it now stands (deliver.service.ts). */

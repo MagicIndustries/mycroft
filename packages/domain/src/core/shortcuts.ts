@@ -6,7 +6,7 @@ import type { CoreRecord } from './context.js';
 // that must be answered at once and the same way every time. Pure: the record
 // and the facts are handed in.
 
-export type ShortcutKind = 'status' | 'stop' | 'hold' | 'go' | 'undo';
+export type ShortcutKind = 'status' | 'stop' | 'hold' | 'go' | 'undo' | 'merge';
 
 // The whole line, and nothing else on it: "stop using a grid" is an
 // instruction about the work and goes to the model, and so does "wait, what
@@ -30,12 +30,27 @@ const GO = new RegExp(
 
 const UNDO = new RegExp(`^\\s*(please\\s+)?undo(\\s+(that|it|this))?(\\s+please)?${END}`, 'i');
 
+// "merge it", "merge 649", "please merge the pull request now": the whole
+// line, and nothing else on it. "merge it and deploy to test" asks for more
+// and goes to the model.
+const MERGE = new RegExp(
+  `^\\s*(please\\s+)?merge(\\s+(it|that|this|them|everything|the\\s+(pr|pull request|work|branch)|(pr|pull request)?\\s*#?(\\d+)))?(\\s+(now|in|please))*${END}`,
+  'i',
+);
+
+/** The pull request a bare "merge" line names by number; null when it names none. */
+export function mergeNumber(line: string): number | null {
+  const n = MERGE.exec(line)?.[6];
+  return n === undefined ? null : Number(n);
+}
+
 /** Which shortcut a line is, if any. A status question that also asks for more is not one. */
 export function readShortcut(line: string): ShortcutKind | null {
   if (STOP.test(line)) return 'stop';
   if (UNDO.test(line)) return 'undo';
   if (HOLD.test(line)) return 'hold';
   if (GO.test(line)) return 'go';
+  if (MERGE.test(line)) return 'merge';
   return asksForStatus(line) === 'only' ? 'status' : null;
 }
 
@@ -60,6 +75,7 @@ export const SHORTCUT_UNDERSTOOD: Record<ShortcutKind, string> = {
   hold: 'You want this thread held where it is.',
   go: 'You want this thread to carry on.',
   undo: 'You want the last restart undone.',
+  merge: "You want this thread's finished work merged.",
 };
 
 // How a work item's state reads in the account of where things stand

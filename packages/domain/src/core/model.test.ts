@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { actionOf, CORE_SYSTEM, readDecision } from './model.js';
 
 describe("the core's decision", () => {
+  it("reads the operator's word on merging, and a pull request only with a merge now", () => {
+    const now = readDecision({ understood: 'a', reply: 'b', merge: 'now', merge_pr: 649 });
+    expect(now?.merge).toBe('now');
+    expect(now?.mergePr).toBe(649);
+    expect(now?.action).toBe('merge');
+    const always = readDecision({ understood: 'a', reply: 'b', merge: 'always', merge_pr: 649 });
+    expect(always?.merge).toBe('always');
+    expect(always?.mergePr).toBeUndefined();
+    expect(readDecision({ understood: 'a', reply: 'b', merge: 'yes' })?.merge).toBeUndefined();
+  });
+
   it('reads an answer', () => {
     expect(readDecision({ understood: ' You ask why. ', reply: 'Because.' })).toEqual({
       understood: 'You ask why.',

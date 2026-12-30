@@ -4,6 +4,7 @@ import {
   haltText,
   lastWasRestart,
   readChoice,
+  mergeNumber,
   readShortcut,
   statusText,
   undoText,
@@ -23,6 +24,28 @@ describe("the core's shortcuts", () => {
     expect(readShortcut('where are we')).toBe('status');
     expect(readShortcut('status?')).toBe('status');
     expect(readShortcut('where are we, and should we use a grid?')).toBeNull();
+  });
+
+  it('takes a bare "merge it" as a merge, and leaves a line that asks for more to the model', () => {
+    for (const line of [
+      'merge',
+      'merge it',
+      'Merge it now.',
+      'please merge the pull request',
+      'merge 649',
+      'merge PR #649 please',
+    ])
+      expect(readShortcut(line)).toBe('merge');
+    expect(mergeNumber('merge 649')).toBe(649);
+    expect(mergeNumber('merge pull request #12 now')).toBe(12);
+    expect(mergeNumber('merge it')).toBeNull();
+    for (const line of [
+      'merge 649 and continue',
+      'merge it and deploy to test',
+      'do not merge it',
+      'merge the two lists',
+    ])
+      expect(readShortcut(line)).not.toBe('merge');
   });
 
   it('knows stop, hold and go only as the whole line', () => {

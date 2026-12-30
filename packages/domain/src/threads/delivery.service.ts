@@ -782,6 +782,12 @@ async function take(
     });
   const stage = stageAfter(step);
   const patch: Parameters<typeof deliveryService.update>[1] = stage ? { stage } : {};
+  // A pull request already there for the branch and not on record (the
+  // operator opened it by hand; thread 300, #649): it is this delivery's.
+  if (facts.pr && d.prNumber === null) {
+    patch.prNumber = facts.pr.number;
+    patch.prUrl = facts.pr.url;
+  }
   switch (step.do) {
     case 'commit_first': {
       if (thread.core && coreGate)
@@ -1544,8 +1550,12 @@ export const deliveryGateService = {
     actor: Actor,
   ): Promise<string> => settle({ how, items: [{ n: 1, thread_id: threadId }] }, typed, actor),
   /** Merge a thread's delivered pull requests, deploying nothing. Returns what was done, in words. */
-  merge: (threadId: number, actor: Actor): Promise<string> =>
-    release({ how: 'merge', items: [{ n: 1, thread_id: threadId }] }, undefined, actor),
+  merge: (threadId: number, actor: Actor, only?: number[]): Promise<string> =>
+    release(
+      { how: 'merge', items: [{ n: 1, thread_id: threadId }], ...(only ? { only } : {}) },
+      undefined,
+      actor,
+    ),
   /** Move on every branch waiting for CI. Run by the watch job. */
   async watch(): Promise<{ looked: number }> {
     const rows = await deliveryService.findAtStages(['checks_running', 'pushed']);
@@ -1731,7 +1741,12 @@ async function askRelease(
 
 /** Merge the batch's delivered pull requests, and deploy what was merged to test. */
 async function release(
-  action: { how: 'merge_deploy' | 'merge' | 'look'; items: { n: number; thread_id: number }[] },
+  action: {
+    how: 'merge_deploy' | 'merge' | 'look';
+    items: { n: number; thread_id: number }[];
+    /** Only these deliveries, by id; absent for every delivery of the threads. */
+    only?: number[];
+  },
   typed: string | undefined,
   actor: Actor,
 ): Promise<string> {
@@ -1753,6 +1768,7 @@ async function release(
       continue;
     }
     for (const d of (await deliveryService.findForThread(thread_id)) as DeliveryRow[]) {
+      if (action.only && !action.only.includes(d.id)) continue;
       // A repo with no pull request has nothing to merge, and is said so: a
       // "merge it" that passed over it in silence read as if it were merged.
       if (thread.core && d.stage === 'delivered' && !d.prNumber)

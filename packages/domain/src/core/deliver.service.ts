@@ -41,9 +41,17 @@ import {
   handoverQuestion,
   handoverSignature,
   handoverText,
+  inMotion,
+  isMergeGo,
   isSettled,
   localText,
+  MERGE_GO_ALWAYS,
+  mergeGoOf,
+  mergeWaitingText,
+  onceGo,
   openedText,
+  readyToMerge,
+  spentGo,
   type RestItem,
   sentBackText,
   STUCK_CHOICES,
@@ -380,6 +388,9 @@ async function settleUp(thread: ThreadRow): Promise<void> {
   const actor = await systemActor();
   const now = await threadService.findById(thread.id);
   if (!now || now.closedAt) return;
+  await mergeUnderGo(now, actor).catch((error) =>
+    console.error('core could not merge on the go it holds', now.id, error),
+  );
   const { facts, deliveries } = await handoverFacts(now);
   if (!deliveries.some((d) => d.stage === 'stuck' && !isSettled(d)))
     for (const q of await operatorQuestionService.findOpenForThread(now.id))
@@ -396,10 +407,141 @@ async function settleUp(thread: ThreadRow): Promise<void> {
   for (const d of said)
     void coreService.say(now.id, 'delivery', {
       action: 'deliver',
-      understood: `The finished work in ${d.repo} has gone as far as I take it by myself.`,
+      understood: `The delivery of the finished work in ${d.repo} has finished.`,
       reply: deliveredText(d),
     });
   await threadService.announce(now.id);
+}
+
+// ---- Merging on the operator's word (delivery.ts) -------------------------------
+
+/** The go to merge kept with the thread's brief, and the lines it is kept as. */
+async function goKept(threadId: number) {
+  const brief = await threadBriefService.findForThread(threadId);
+  const rows = (brief ? await briefAmendmentService.findForBrief(brief.id) : []).filter((a) =>
+    isMergeGo(a.text),
+  );
+  return { brief: brief ?? null, rows, go: mergeGoOf(rows.map((r) => r.text)) };
+}
+
+/** Whether work of the thread a go covers is still on its way to being merged. */
+async function onItsWay(thread: ThreadRow, pr: number | null): Promise<boolean> {
+  const { facts, deliveries } = await handoverFacts(thread);
+  if (pr !== null) {
+    const named = deliveries.find((d) => d.prNumber === pr);
+    return named !== undefined && (inMotion(named) || readyToMerge(named));
+  }
+  return (
+    facts.undelivered > 0 ||
+    deliveries.some((d) => inMotion(d) || readyToMerge(d)) ||
+    facts.items.some((i) => i.state === 'working' || i.state === 'waiting' || i.state === 'held')
+  );
+}
+
+/** Merge what a go covers and is ready now. What was done, in words; null when nothing was ready. */
+async function mergeReady(
+  thread: ThreadRow,
+  pr: number | null,
+  actor: Actor,
+): Promise<string | null> {
+  const ready = ((await deliveryService.findForThread(thread.id)) as DeliveryRow[]).filter(
+    (d) => readyToMerge(d) && (pr === null || d.prNumber === pr),
+  );
+  if (ready.length === 0) return null;
+  return deliveryGateService.merge(
+    thread.id,
+    actor,
+    ready.map((d) => d.id),
+  );
+}
+
+/** A go that is over: its lines among the brief's changes are rewritten to say so. */
+async function endGo(threadId: number, which: 'always' | 'once', actor: Actor): Promise<number> {
+  const { rows } = await goKept(threadId);
+  let ended = 0;
+  for (const row of rows) {
+    if (row.text.startsWith(MERGE_GO_ALWAYS) !== (which === 'always')) continue;
+    await briefAmendmentService.update(row.id, { text: spentGo(row.text) }, actor);
+    ended++;
+  }
+  return ended;
+}
+
+/** The operator's word on merging, from their line: carried out, and said. */
+coreService.onMerge(async (thread, { how, pr }, actor) => {
+  if (how === 'ask') {
+    const ended = await endGo(thread.id, 'always', actor);
+    return ended > 0
+      ? 'I will ask before merging anything in this thread from now on.'
+      : 'I had no standing go to merge here, so nothing changes: I merge only when you say so.';
+  }
+  const { brief, go } = await goKept(thread.id);
+  const said: string[] = [];
+  if (how === 'always' && go?.kind !== 'always') {
+    if (brief)
+      await briefAmendmentService.create(
+        { brief_id: brief.id, text: MERGE_GO_ALWAYS, entry_id: null },
+        actor,
+      );
+    else
+      said.push(
+        'This thread has no brief to keep a standing go with, so I have merged only what is ready now.',
+      );
+  }
+  const scope = how === 'now' ? pr : null;
+  const deliveries = (await deliveryService.findForThread(thread.id)) as DeliveryRow[];
+  if (scope !== null && !deliveries.some((d) => d.prNumber === scope))
+    return `Pull request #${scope} is not one this thread's work is delivered in, so I have not merged it.${
+      deliveries.some((d) => d.prNumber)
+        ? ` This thread has ${deliveries
+            .filter((d) => d.prNumber)
+            .map((d) => `#${d.prNumber} (${d.repo})`)
+            .join(', ')}.`
+        : ''
+    }`;
+  const merged = await mergeReady(thread, scope, actor);
+  if (merged) said.unshift(merged);
+  const after = ((await deliveryService.findForThread(thread.id)) as DeliveryRow[]).filter(
+    (d) => scope === null || d.prNumber === scope,
+  );
+  said.push(...mergeWaitingText(after));
+  const waiting = await onItsWay(thread, scope);
+  // Something is still on its way: the go is kept, so it is merged when it gets there.
+  if (how === 'now' && waiting && go === null && brief)
+    await briefAmendmentService.create(
+      { brief_id: brief.id, text: onceGo(scope), entry_id: null },
+      actor,
+    );
+  if (!merged && !waiting && said.length === 0)
+    said.push('There is nothing to merge: no pull request of this thread is open.');
+  else if (!merged && waiting && !said.some((s) => s.includes('as soon as')))
+    said.push(
+      'Nothing is ready to merge yet. I will merge the finished work as soon as it has passed its checks and review, without asking again.',
+    );
+  if (how === 'always')
+    said.push(
+      "From now on I merge this thread's finished work myself once its checks and review have passed.",
+    );
+  await threadService.announce(thread.id);
+  return said.join(' ');
+});
+
+/**
+ * The gate looked at a thread that has a go to merge: what is ready is
+ * merged, and said; a go for the work then on its way is spent once nothing
+ * of it is left.
+ */
+async function mergeUnderGo(thread: ThreadRow, actor: Actor): Promise<void> {
+  const { go } = await goKept(thread.id);
+  if (!go) return;
+  const merged = await mergeReady(thread, go.pr, actor);
+  if (merged)
+    void coreService.say(thread.id, 'delivery', {
+      action: 'merge',
+      understood: 'Finished work passed its checks and review, and was merged on your word.',
+      reply: merged,
+    });
+  if (go.kind === 'once' && !(await onItsWay(thread, go.pr))) await endGo(thread.id, 'once', actor);
 }
 
 const UNDERSTOOD: Record<SendBack['why'], string> = {
