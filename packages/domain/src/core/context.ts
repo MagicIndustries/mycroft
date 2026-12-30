@@ -66,6 +66,8 @@ export interface CoreItem {
   note?: string | null;
   /** The number of the earlier item it took the place of. */
   replaces?: number | null;
+  /** For a piece under way: what its worker did last, and when (activity.ts). */
+  activity?: string | null;
 }
 
 // PLACEHOLDER, not measured: how much of an item's ask, result and note the
@@ -100,6 +102,8 @@ function itemLine(i: CoreItem): string {
   if (i.ask) parts.push(`Asked: ${clip(i.ask)}`);
   if (i.result) parts.push(`Result: ${clip(i.result)}`);
   if (i.note) parts.push(`Note: ${clip(i.note)}`);
+  // Not clipped with the rest: it is short by its making, and its end is the oldest step.
+  if (i.activity) parts.push(`Where it is up to: ${oneLine(i.activity)}`);
   return parts.join(' ');
 }
 

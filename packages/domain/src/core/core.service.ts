@@ -47,6 +47,8 @@ import {
   RECENT_TURNS,
   SKILL_TURNS,
 } from './context.js';
+import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
+import { activityText } from './activity.js';
 import { deliveryLine, deliveryWords, inMotion } from './delivery.js';
 import {
   FROM_MESSAGE,
@@ -246,6 +248,10 @@ async function skillInUse(threadId: number, skills: LibrarySkill[]): Promise<Cor
 }
 
 /** The thread's record as the core reads it. */
+// DISPLAY LIMIT, not measured: how many of a worker's latest events are read
+// for its latest steps (many events are not steps).
+const EVENTS_READ = 40;
+
 async function recordOf(thread: ThreadRow): Promise<{
   record: CoreRecord;
   briefId: number | null;
@@ -279,6 +285,17 @@ async function recordOf(thread: ThreadRow): Promise<{
       result: packet?.summary ?? null,
       note: i.note,
       replaces: i.replaces_id,
+      // Under way: what its worker's session has recorded of late, so the
+      // core can say where the piece is up to and not only that it is going.
+      ...(i.state === 'working' && i.session_id !== null
+        ? {
+            activity:
+              activityText(
+                await sessionEventService.findLatestForSession(i.session_id, EVENTS_READ),
+                new Date(),
+              ) ?? 'its worker has started and has recorded no step yet',
+          }
+        : {}),
     });
   }
   const ask = openAskOf(questions);
