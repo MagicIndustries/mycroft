@@ -17,6 +17,7 @@ import {
   nextStep,
   stageAfter,
   logExcerpt,
+  holdsHead,
 } from './doneGate.js';
 
 const now = new Date('2026-12-27T12:00:00Z');
@@ -323,5 +324,21 @@ describe('an open pull request that conflicts with its base', () => {
   it('leaves a merged or closed pull request to the rules for those', () => {
     expect(nextStep(conflict({ pr: { ...pr, state: 'MERGED' } })).do).toBe('delivered');
     expect(nextStep(conflict({ pr: { ...pr, state: 'CLOSED' } })).do).toBe('ask_operator');
+  });
+});
+
+describe('holdsHead', () => {
+  const head = 'a'.repeat(40);
+  it("takes an open or closed pull request as the branch's", () => {
+    expect(holdsHead({ state: 'OPEN', head: 'other' }, head, true)).toBe(true);
+    expect(holdsHead({ state: 'CLOSED', head: 'other' }, head, true)).toBe(true);
+  });
+  it('takes a merged one only for the head it was merged at', () => {
+    expect(holdsHead({ state: 'MERGED', head }, head, true)).toBe(true);
+    // Thread 300: #649 was merged, then a fix was committed on the same branch.
+    expect(holdsHead({ state: 'MERGED', head: 'b'.repeat(40) }, head, true)).toBe(false);
+  });
+  it('takes a merged one when the branch holds nothing its base does not', () => {
+    expect(holdsHead({ state: 'MERGED', head: 'b'.repeat(40) }, head, false)).toBe(true);
   });
 });

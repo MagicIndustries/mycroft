@@ -66,6 +66,7 @@ import {
 import { planService } from '../plan/plan.service.js';
 import { planStepService } from '../planStep/planStep.service.js';
 import { corePlanService } from './plan.service.js';
+import { readOrder } from './order.js';
 import { undeliveredRepos } from './stalled.js';
 import { restedUnspoken } from './telling.js';
 import { workService } from './work.service.js';
@@ -125,6 +126,7 @@ async function restItems(thread: ThreadRow): Promise<RestItem[]> {
       repos: touches,
       starting: workService.isStarting(i.id),
       finishedAt: i.finishedAt,
+      ...(readOrder(i.order).afterMerge ? { afterMerge: true } : {}),
     };
     // A piece that failed or was stopped: which of its repos it left as it found them.
     // One that was started again is not read: its start time is its last start,
@@ -431,12 +433,49 @@ async function onItsWay(thread: ThreadRow, pr: number | null): Promise<boolean> 
     const named = deliveries.find((d) => d.prNumber === pr);
     return named !== undefined && (inMotion(named) || readyToMerge(named));
   }
+  // A piece that waits for this very merge is not work on its way to it.
+  const after = new Set(
+    (await workItemService.findForThread(thread.id))
+      .filter((i) => i.state === 'waiting' && readOrder(i.order).afterMerge)
+      .map((i) => i.id),
+  );
   return (
     facts.undelivered > 0 ||
     deliveries.some((d) => inMotion(d) || readyToMerge(d)) ||
-    facts.items.some((i) => i.state === 'working' || i.state === 'waiting' || i.state === 'held')
+    facts.items.some(
+      (i) =>
+        !after.has(i.id) && (i.state === 'working' || i.state === 'waiting' || i.state === 'held'),
+    )
   );
 }
+
+/**
+ * Why a piece asked for together with a merge still waits: the thread holds
+ * a go to merge, and work it covers is not merged yet. Null once it is, or
+ * once nothing is coming (the go was taken back, or the delivery stopped on
+ * a question for the operator, whose answer then decides).
+ */
+workService.onMergeWait(async (threadId) => {
+  const thread = await threadService.findById(threadId);
+  if (!thread || thread.closedAt) return null;
+  const { go } = await goKept(threadId);
+  if (!go) return null;
+  const deliveries = (await deliveryService.findForThread(threadId)) as DeliveryRow[];
+  const coming = deliveries.filter(
+    (d) => (inMotion(d) || readyToMerge(d)) && (go.pr === null || d.prNumber === go.pr),
+  );
+  // Work the gate has not taken up yet (committed since its last look) is coming too.
+  const untaken =
+    go.pr === null &&
+    (await deliveryGateService.standing(thread)).some(
+      (s) => s.undelivered && s.delivery?.stage !== 'stuck',
+    );
+  if (coming.length === 0 && !untaken) return null;
+  const what = coming
+    .map((d) => (d.prNumber ? `${d.repo} pull request #${d.prNumber}` : d.repo))
+    .join(', ');
+  return `It starts once the merge you asked for is made${what ? ` (${what})` : ''}: that work is still going through its checks and review.`;
+});
 
 /** Merge what a go covers and is ready now. What was done, in words; null when nothing was ready. */
 async function mergeReady(
@@ -542,6 +581,8 @@ async function mergeUnderGo(thread: ThreadRow, actor: Actor): Promise<void> {
       reply: merged,
     });
   if (go.kind === 'once' && !(await onItsWay(thread, go.pr))) await endGo(thread.id, 'once', actor);
+  // Pieces that waited for the merge start now that it is made.
+  if (merged) void workService.startWaiting().catch(() => undefined);
 }
 
 const UNDERSTOOD: Record<SendBack['why'], string> = {

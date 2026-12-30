@@ -43,6 +43,8 @@ import {
   isMerged,
   MAX_ROUNDS,
   MERGED_INTO,
+  MORE_SINCE,
+  holdsHead,
   NOWHERE,
   remoteKind,
   standingLine,
@@ -188,6 +190,8 @@ async function prFor(
   tree: string,
   slug: string,
   branch: string,
+  head: string,
+  base: string,
 ): Promise<(NonNullable<GateFacts['pr']> & { mergeable: string }) | null | undefined> {
   const out = await gh(tree, [
     'pr',
@@ -201,7 +205,7 @@ async function prFor(
     '--limit',
     '5',
     '--json',
-    'number,url,state,mergeable',
+    'number,url,state,mergeable,headRefOid',
   ]);
   if (out === null) return undefined;
   const list = JSON.parse(out) as {
@@ -209,8 +213,18 @@ async function prFor(
     url: string;
     state: string;
     mergeable?: string;
+    headRefOid?: string;
   }[];
-  const pick = list.find((p) => p.state === 'OPEN') ?? list[0];
+  const found = list.find((p) => p.state === 'OPEN') ?? list[0];
+  // A merged pull request is the branch's only while the branch holds nothing
+  // more: commits made since are in no pull request, and get one of their own.
+  let pick = found;
+  if (found?.state === 'MERGED' && found.headRefOid !== head) {
+    await git(tree, 'fetch', '--quiet', 'origin', base);
+    const changed = await git(tree, 'diff', '--name-only', `origin/${base}...HEAD`);
+    if (!holdsHead({ state: 'MERGED', head: found.headRefOid ?? null }, head, Boolean(changed)))
+      pick = undefined;
+  }
   return pick
     ? {
         number: pick.number,
@@ -306,7 +320,8 @@ async function factsOf(
   );
   const ahead = Number(await git(tree, 'rev-list', '--count', `${baseSha}..HEAD`)) || 0;
   const status = await git(tree, 'status', '--porcelain');
-  const pr = await prFor(tree, slug, branch);
+  const base = delivery?.base ?? (await baseOf(tree)).replace(/^origin\//, '');
+  const pr = await prFor(tree, slug, branch, head, base);
   if (pr === undefined) return null;
   const checks = remoteHead === head && pr ? await checksOn(tree, slug, head) : null;
   return {
@@ -784,9 +799,26 @@ async function take(
   const patch: Parameters<typeof deliveryService.update>[1] = stage ? { stage } : {};
   // A pull request already there for the branch and not on record (the
   // operator opened it by hand; thread 300, #649): it is this delivery's.
-  if (facts.pr && d.prNumber === null) {
+  // So is an open one that is not the one on record: the one on record was
+  // merged, and what was committed since is in this one.
+  if (
+    facts.pr &&
+    (d.prNumber === null || (facts.pr.state === 'OPEN' && d.prNumber !== facts.pr.number))
+  ) {
     patch.prNumber = facts.pr.number;
     patch.prUrl = facts.pr.url;
+  }
+  // Merged, then worked on again: the record stops saying "merged" the moment
+  // the new commits start through the gate, so nothing takes them for merged.
+  if (d.reason?.startsWith(MERGED_INTO) && step.do !== 'delivered' && step.do !== 'nothing') {
+    patch.reason = `${MORE_SINCE}${d.prNumber ? `pull request #${d.prNumber}` : 'it'} was merged into ${d.base}`;
+    patch.deliveredAt = null;
+    patch.review = null;
+    patch.reviewSha = null;
+    patch.reviewNotes = null;
+    await say(
+      `${d.repo}: ${d.branch} holds work committed after ${d.prNumber ? `pull request #${d.prNumber}` : 'it'} was merged; it goes through the gate in a pull request of its own`,
+    );
   }
   switch (step.do) {
     case 'commit_first': {

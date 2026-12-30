@@ -256,6 +256,15 @@ describe('atRest', () => {
     expect(atRest([piece('done'), piece('done', { starting: true })], 'core')).toBe(false);
   });
 
+  it('is at rest while a piece only waits for the merge of what the repo holds', () => {
+    expect(atRest([piece('done'), piece('waiting', { afterMerge: true })], 'core')).toBe(true);
+    // Once it is being started, or is under way, it is at the repo like any other.
+    expect(
+      atRest([piece('done'), piece('waiting', { afterMerge: true, starting: true })], 'core'),
+    ).toBe(false);
+    expect(atRest([piece('done'), piece('working', { afterMerge: true })], 'core')).toBe(false);
+  });
+
   it('takes no notice of pieces that touch no repo', () => {
     expect(atRest([piece('done'), piece('working', { repos: [] })], 'core')).toBe(true);
     expect(atRest([piece('done', { repos: [] })], 'core')).toBe(false);
