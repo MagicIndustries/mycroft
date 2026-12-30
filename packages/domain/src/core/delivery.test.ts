@@ -7,6 +7,13 @@ import {
   type DeliveryFacts,
   deliveryLine,
   deliveredText,
+  MERGE_GO_ALWAYS,
+  MERGE_GO_ONCE,
+  mergeGoOf,
+  mergeWaitingText,
+  onceGo,
+  readyToMerge,
+  spentGo,
   deliveryWords,
   fixOrder,
   HANDOVER_CHOICES,
@@ -186,6 +193,55 @@ describe('the whole want, for the independent review', () => {
       'everything asked of the repo core above should be in this change',
     );
     expect(wholeWant({ brief: null, amendments: [], steps: [], repo: 'core' })).toBeNull();
+  });
+});
+
+describe("merging on the operator's word", () => {
+  const passed = delivery({ stage: 'delivered', checks: 'passed', review: 'passed' });
+
+  it('says a finished delivery is finished, and offers the merge only while its pull request is open', () => {
+    expect(deliveredText(passed)).toMatch(/^Delivery of the work in emagineer-core has finished: /);
+    expect(deliveredText(passed)).toContain('Say "merge it" and I will merge it.');
+    const merged = delivery({ ...passed, reason: `${MERGED_INTO}main` });
+    expect(deliveredText(merged)).toBe(
+      'Delivery of the work in emagineer-core has finished: pull request #12 (https://github.com/o/emagineer-core/pull/12) is merged into main.',
+    );
+    expect(deliveredText(merged)).not.toMatch(/as far as/);
+  });
+
+  it('merges only a delivery that is over with its pull request open', () => {
+    expect(readyToMerge(passed)).toBe(true);
+    expect(readyToMerge(delivery({ ...passed, reason: `${MERGED_INTO}main` }))).toBe(false);
+    expect(readyToMerge(delivery({ ...passed, prNumber: null }))).toBe(false);
+    expect(readyToMerge(delivery({ stage: 'checks_running' }))).toBe(false);
+    expect(readyToMerge(delivery({ stage: 'stuck', reason: 'git push failed' }))).toBe(false);
+  });
+
+  it("reads the go kept among a brief's changes: a standing one first, then one for now", () => {
+    expect(mergeGoOf(['Changed the title.'])).toBeNull();
+    expect(mergeGoOf([MERGE_GO_ONCE])).toEqual({ kind: 'once', pr: null });
+    expect(mergeGoOf([onceGo(649)])).toEqual({ kind: 'once', pr: 649 });
+    expect(mergeGoOf([onceGo(649), onceGo(null)])).toEqual({ kind: 'once', pr: null });
+    expect(mergeGoOf([onceGo(649), MERGE_GO_ALWAYS])).toEqual({ kind: 'always', pr: null });
+  });
+
+  it('no longer reads a go that is spent or was taken back', () => {
+    expect(mergeGoOf([spentGo(onceGo(649))])).toBeNull();
+    expect(mergeGoOf([spentGo(MERGE_GO_ALWAYS)])).toBeNull();
+    expect(spentGo(MERGE_GO_ALWAYS)).toContain('took back');
+  });
+
+  it('says what is waited for, and what waits on the operator', () => {
+    expect(mergeWaitingText([passed])).toEqual([]);
+    expect(mergeWaitingText([delivery({ stage: 'checks_running' })])[0]).toContain(
+      'I will merge it as soon as it has passed, without asking again',
+    );
+    expect(
+      mergeWaitingText([delivery({ stage: 'stuck', reason: 'git push failed' })])[0],
+    ).toContain('waits for your choice');
+    expect(mergeWaitingText([delivery({ stage: 'stuck', reason: HELD })])[0]).toContain(
+      'left as it is at your word',
+    );
   });
 });
 

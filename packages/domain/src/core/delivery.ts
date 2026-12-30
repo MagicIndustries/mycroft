@@ -411,11 +411,86 @@ export function sentBackText(d: DeliveryFacts, back: SendBack, title: string): s
 }
 
 /**
- * Said when one repo has gone as far as it goes and the thread is not ready
- * to hand over yet: where that repo stands, exactly.
+ * Said when one repo's delivery is over and the thread is not ready to hand
+ * over yet: where that repo stands, exactly. It says the delivery steps are
+ * finished, not that Mycroft can do no more (the operator, 2026-12-30: "has
+ * gone as far as I take it by myself" read as Mycroft giving up).
  */
-export const deliveredText = (d: DeliveryFacts): string =>
-  `${d.repo} has gone as far as I take it by myself: ${standingLine(d)}.`;
+export const deliveredText = (d: DeliveryFacts): string => {
+  const open = d.prNumber !== null && !isMerged(d);
+  return `Delivery of the work in ${d.repo} has finished: ${standingLine(d)}.${open ? ' Say "merge it" and I will merge it.' : ''}`;
+};
+
+// ---- Merging on the operator's word ---------------------------------------------
+//
+// The operator, 2026-12-30: "mycroft should be able to handle these merges on
+// its own when given permission in a brief and if i tell it to merge it
+// should just get it done". The go is kept with the brief, as a line among
+// its changes that code reads back: a standing one until it is taken back, or
+// one for the work now on its way, spent when that work has been merged.
+
+export const MERGE_GO_ALWAYS =
+  "Standing go to merge: the operator said to merge this thread's finished work, without asking, once its checks and review have passed.";
+export const MERGE_GO_ONCE =
+  'Go to merge, once: the operator said to merge the work now finished or on its way, once its checks and review have passed.';
+const ONCE_SPENT = 'The operator said to merge the finished work, and that has been done.';
+const ALWAYS_BACK =
+  'The operator took back the standing go to merge: merging is asked about again.';
+
+/** What a go that is over is rewritten as, so the brief still reads true. */
+export const spentGo = (text: string): string =>
+  text.startsWith(MERGE_GO_ALWAYS) ? ALWAYS_BACK : ONCE_SPENT;
+
+/** The line a go for one pull request is kept as. */
+export const onceGo = (pr: number | null): string =>
+  pr === null ? MERGE_GO_ONCE : `${MERGE_GO_ONCE} Only pull request #${pr}.`;
+
+export interface MergeGoKept {
+  kind: 'always' | 'once';
+  /** The one pull request a go named; null for everything of the thread. */
+  pr: number | null;
+}
+
+/** The go to merge that stands among a brief's changes; a standing one before one for now. */
+export function mergeGoOf(amendments: readonly string[]): MergeGoKept | null {
+  if (amendments.some((a) => a.startsWith(MERGE_GO_ALWAYS))) return { kind: 'always', pr: null };
+  const once = amendments.filter((a) => a.startsWith(MERGE_GO_ONCE));
+  if (once.length === 0) return null;
+  const named = once.map((a) => /Only pull request #(\d+)\.$/.exec(a)?.[1]);
+  // One that names no pull request covers everything.
+  const all = named.some((n) => n === undefined);
+  return { kind: 'once', pr: all ? null : Number(named[0]) };
+}
+
+/** Whether a line among a brief's changes is a go that still stands. */
+export const isMergeGo = (text: string): boolean =>
+  text.startsWith(MERGE_GO_ALWAYS) || text.startsWith(MERGE_GO_ONCE);
+
+/** A delivery that can be merged now: over, with a pull request that is open. */
+export const readyToMerge = (
+  d: Pick<DeliveryFacts, 'stage' | 'prNumber' | 'reason' | 'review'>,
+): boolean => d.stage === 'delivered' && d.prNumber !== null && !isMerged(d);
+
+/**
+ * What is said of the deliveries a go covers that were not merged just now:
+ * each one still on its way, or waiting on the operator.
+ */
+export function mergeWaitingText(
+  deliveries: readonly Pick<DeliveryFacts, 'repo' | 'stage' | 'prNumber' | 'reason' | 'review'>[],
+): string[] {
+  return deliveries.flatMap((d) => {
+    if (readyToMerge(d) || d.stage === 'delivered') return [];
+    if (d.stage === 'stuck')
+      return [
+        isSettled(d)
+          ? `${d.repo} was left as it is at your word, so nothing of it is merged.`
+          : `${d.repo} cannot be merged yet: its delivery could not go on and waits for your choice.`,
+      ];
+    return [
+      `${d.repo} is not ready to merge yet: it is still being pushed, checked or reviewed. I will merge it as soon as it has passed, without asking again.`,
+    ];
+  });
+}
 
 // ---- The question when a delivery cannot move by itself -------------------------
 
