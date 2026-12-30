@@ -780,6 +780,9 @@ function carryHandoverChoice(
           thread,
           await workService.orderFor(thread.id, title, ask),
         );
+        // Asked for with a merge that is still on its way (the go is kept
+        // before the answer is carried out): it starts once the merge is made.
+        await workService.afterMerge(thread.id, [item.id]);
         void workService.launch(item.id);
         return item.title;
       },
