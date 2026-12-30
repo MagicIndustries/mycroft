@@ -54,6 +54,8 @@ describe('a line typed at the prompt', () => {
   it('closes a thread, regardless when told so', () => {
     expect(parseLine('/done')).toEqual({ do: 'done', to: null, anyway: false });
     expect(parseLine('/done anyway')).toEqual({ do: 'done', to: null, anyway: true });
+    expect(parseLine('/close')).toEqual({ do: 'close', to: null });
+    expect(parseLine('@344 /close')).toEqual({ do: 'close', to: '344' });
   });
   it('names a thread again from its latest prompts when /title has no text', () => {
     expect(parseLine('/title')).toEqual({ do: 'retitle', to: null });

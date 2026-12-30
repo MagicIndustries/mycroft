@@ -37,6 +37,7 @@ describe('a line typed to Mycroft with no thread in focus', () => {
   it('knows which commands close a thread, and a bare yes', () => {
     expect(closes('@4 /done')).toBe(true);
     expect(closes('@4 /done anyway')).toBe(true);
+    expect(closes('@4 /close')).toBe(true);
     expect(closes('@4 /pin')).toBe(false);
     expect(isYes(' Yes. ')).toBe(true);
     expect(isYes('yes and also rename it')).toBe(false);

@@ -341,6 +341,7 @@ const HELP: [string, string][] = [
   ['/aside text', 'a new thread this one does not wait on'],
   ['Tab', 'take a suggested split or rename (Esc leaves it)'],
   ['/done  /reopen', 'close the thread, or open it again'],
+  ['/close', 'close the thread and all under it; history is kept'],
   ['Alt ↑ ↓', 'move through the threads'],
   ['Alt N', 'everything that needs you, in one list: ↑ ↓ choose, Alt 1-9 answer, type to reply'],
   ['Alt Shift ↑ ↓', 'open another thread beside this one'],
