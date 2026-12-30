@@ -316,6 +316,31 @@ export const NOWHERE = 'committed locally: the repo has nowhere to be pushed';
 /** The start of the reason on a delivery whose branch is in its base branch. */
 export const MERGED_INTO = 'merged into ';
 
+/**
+ * The start of the reason on a delivery whose pull request was merged and
+ * whose branch was then worked on again: the new commits are not in that
+ * pull request, and go through the gate in one of their own.
+ */
+export const MORE_SINCE = 'more work since ';
+
+/**
+ * Whether a pull request is the one for what the branch holds now. A merged
+ * one is, only when it was merged at this head, or the branch holds nothing
+ * its base does not. Work committed on the branch after the merge is in no
+ * pull request: taking the merged one for it called a fix "merged into main"
+ * that was only on the branch, so nothing opened a pull request for it and
+ * "merge it" found nothing to merge (thread 300, 2026-12-30, #649 and
+ * `dfdd062b`).
+ */
+export function holdsHead(
+  pr: { state: 'OPEN' | 'CLOSED' | 'MERGED'; head: string | null },
+  head: string,
+  beyondBase: boolean,
+): boolean {
+  if (pr.state !== 'MERGED') return true;
+  return pr.head === head || !beyondBase;
+}
+
 /** Where a repo's remote is, as far as delivering to it goes. */
 export type RemoteKind = 'github' | 'elsewhere' | 'none';
 

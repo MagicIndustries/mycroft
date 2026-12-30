@@ -56,6 +56,15 @@ export interface WorkOrder {
    * result is told at once, whatever else is under way (telling.ts).
    */
   tell?: boolean;
+  /**
+   * True when the operator's line asked for a merge and for this piece
+   * together ("merge it and run the import on Test"), and the merge could not
+   * be made at once: the piece is started once the merge is made, never
+   * before it. Started at once it found the code it needs not yet in main,
+   * and stopped, three times over (thread 300, 2026-12-30). While it waits
+   * it does not keep its repo from the gate (delivery.ts, atRest).
+   */
+  afterMerge?: boolean;
   /** The line the operator typed that the piece was started from (a thread entry): pieces of one line are told of together. */
   line?: number;
   /** True for a fix Mycroft started on the way to delivering finished work: the delivery speaks for it. */
@@ -138,6 +147,7 @@ export function readOrder(value: unknown): WorkOrder {
     ...(o['tell'] === true ? { tell: true } : {}),
     ...(typeof o['line'] === 'number' && Number.isInteger(o['line']) ? { line: o['line'] } : {}),
     ...(o['fix'] === true ? { fix: true } : {}),
+    ...(o['afterMerge'] === true ? { afterMerge: true } : {}),
   };
 }
 

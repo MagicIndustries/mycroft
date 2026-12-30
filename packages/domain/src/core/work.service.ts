@@ -234,7 +234,32 @@ const STATE_OF_PACKET: Record<string, WorkItemRow['state']> = {
   error: 'problem',
 };
 
+/** Why a piece that waits for a merge still waits; null once the merge is made or no longer coming. */
+type MergeWait = (threadId: number) => Promise<string | null>;
+let mergeWait: MergeWait | null = null;
+
 export const workService = {
+  /** Be asked whether a merge the operator asked for is still on its way (deliver.service.ts). */
+  onMergeWait(asked: MergeWait): void {
+    mergeWait = asked;
+  },
+
+  /**
+   * Pieces started by a line that also asked for a merge: each is marked to
+   * start after it. Returns why they wait now; null when nothing is on its
+   * way to being merged, and they start as usual.
+   */
+  async afterMerge(threadId: number, itemIds: readonly number[]): Promise<string | null> {
+    const why = mergeWait ? await mergeWait(threadId) : null;
+    if (why === null) return null;
+    for (const id of itemIds) {
+      const item = await workItemService.findById(id);
+      if (item?.state !== 'waiting') continue;
+      await setState(item, { order: { ...readOrder(item.order), afterMerge: true }, note: why });
+    }
+    return why;
+  },
+
   /** Be told when something goes wrong with a piece of work outside a turn of the core. */
   onTrouble(told: (threadId: number, news: WorkNews) => void): void {
     trouble = told;
@@ -402,6 +427,14 @@ export const workService = {
       threadId = item.thread_id;
       const place = await threads.findById(item.workThread_id);
       if (!place) return;
+      // Asked for together with a merge that is still on its way: it starts after it.
+      if (readOrder(item.order).afterMerge && mergeWait) {
+        const why = await mergeWait(item.thread_id);
+        if (why !== null) {
+          if (item.note !== why) await setState(item, { note: why });
+          return;
+        }
+      }
       // More work at once starts only within the limits the operator keeps.
       const held = await limitsService.forStart(place);
       if (held) {

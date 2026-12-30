@@ -980,13 +980,19 @@ async function runTurn(
         launch.push(...planned.launch);
       }
       // The operator's word on merging: only ever from their own line, and
-      // not when the line answers the handover's question (its first choice merges).
-      if (
-        decision.merge &&
-        trigger === 'line' &&
-        mergeGo &&
-        !(ask?.about === 'handover' && decision.answer)
-      )
+      // not when the line picks the handover's first choice, which merges.
+      // A line that asks for a merge and for more work answers the handover
+      // with "change something": the merge is still carried out (thread 300,
+      // 2026-12-30: "merge it and run the import on Test" merged nothing).
+      const picksMerge =
+        ask?.about === 'handover' &&
+        decision.answer !== undefined &&
+        'choice' in decision.answer &&
+        decision.answer.choice === 1;
+      const merging = Boolean(
+        decision.merge && decision.merge !== 'ask' && trigger === 'line' && mergeGo,
+      );
+      if (decision.merge && trigger === 'line' && mergeGo && !picksMerge)
         done.notes.push(
           await mergeGo(thread, { how: decision.merge, pr: decision.mergePr ?? null }, actor),
         );
@@ -1010,7 +1016,11 @@ async function runTurn(
                 },
                 actor,
               );
-        done.notes.push(took.text);
+        // The handover's "change something" says nothing was merged: untrue
+        // of a line whose merge was carried out just above.
+        done.notes.push(
+          merging && !picksMerge ? took.text.replace(/^Nothing was merged\. /, '') : took.text,
+        );
         launch.push(...took.launch);
       } else if (ask?.about === 'handover' && launch.length > 0) {
         // The thread was handed over and the line started more work instead
@@ -1040,6 +1050,12 @@ async function runTurn(
             },
             actor,
           );
+      }
+      // Work asked for in the same line as a merge starts once the merge is
+      // made: started before it, it finds the code it needs not yet merged.
+      if (merging && launch.length > 0) {
+        const waits = await workService.afterMerge(thread.id, launch);
+        if (waits) done.notes.push(`The work I have lined up waits for that merge. ${waits}`);
       }
       // Asked once the turn's words are on record (below): message, then question.
       if (asking) {

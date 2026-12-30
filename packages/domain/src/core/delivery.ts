@@ -52,6 +52,12 @@ export interface RestItem {
    * (deliver.service.ts reads the folders). Absent when that was not read.
    */
   untouched?: readonly string[];
+  /**
+   * It waits to start until a merge the operator asked for is made
+   * (order.ts, afterMerge): it has not been at the repo, and what the repo
+   * holds is what that merge is waiting on.
+   */
+  afterMerge?: boolean;
 }
 
 /**
@@ -73,8 +79,11 @@ export interface RestItem {
  * pushed, checked or reviewed).
  */
 export function atRest(items: readonly RestItem[], repo: string): boolean {
-  const named = items.filter((i) => i.repos.includes(repo));
-  const inRepo = named.length > 0 ? named : items.filter((i) => i.repos.length > 0);
+  // A piece that waits for the merge is not at the repo yet: counted, it
+  // would keep the gate from the very work whose merge it waits for.
+  const here = items.filter((i) => !(i.afterMerge && i.state === 'waiting' && !i.starting));
+  const named = here.filter((i) => i.repos.includes(repo));
+  const inRepo = named.length > 0 ? named : here.filter((i) => i.repos.length > 0);
   if (
     inRepo.some(
       (i) =>
