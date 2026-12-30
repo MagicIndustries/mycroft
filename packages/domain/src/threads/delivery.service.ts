@@ -39,7 +39,9 @@ import {
   gateApplies,
   type GateFacts,
   type GateStep,
+  GONE,
   HELD,
+  isLeft,
   isMerged,
   MAX_ROUNDS,
   MERGED_INTO,
@@ -670,17 +672,22 @@ async function askStuckNow(parent: ThreadRow, actor: Actor): Promise<void> {
     (c) => c.kind === 'work' && c.closedAt === null,
   );
   const stuck = numbered(await itemsOf(children, actor)).filter((r) =>
-    r.item.deliveries.some((d) => d.stage === 'stuck' && d.reason !== HELD),
+    r.item.deliveries.some((d) => d.stage === 'stuck' && !isLeft(d.reason)),
   );
   if (stuck.length > 0) await askSettle(parent, stuck, actor);
 }
 
 /** Carry out the operator's answer on built work: per piece, send it back, deliver it, or hold it. */
 async function settle(
-  action: { how: 'send_back' | 'deliver' | 'look'; items: { n: number; thread_id: number }[] },
+  action: {
+    how: 'send_back' | 'deliver' | 'look' | 'hold';
+    items: { n: number; thread_id: number }[];
+  },
   typed: string | undefined,
   actor: Actor,
 ): Promise<string> {
+  // "I will look myself" leaves the question's work waiting; "hold" (the
+  // core's "Leave it") settles it, with or without words typed.
   if (action.how === 'look' && !typed) return 'Left for you to look at; nothing was sent.';
   const { all, each } = splitAnswer(
     typed ?? '',
@@ -691,7 +698,14 @@ async function settle(
     const thread = await threadService.findById(thread_id);
     if (!thread) continue;
     const note = each.get(n) ?? all;
-    const how = each.has(n) ? noteMeans(note) : action.how === 'look' ? 'hold' : action.how;
+    const how =
+      action.how === 'hold'
+        ? 'hold'
+        : each.has(n)
+          ? noteMeans(note)
+          : action.how === 'look'
+            ? 'hold'
+            : action.how;
     const rows = ((await deliveryService.findForThread(thread_id)) as DeliveryRow[]).filter(
       (d) => d.stage === 'stuck' || d.stage === 'review_failed',
     );
@@ -1240,6 +1254,30 @@ async function conflictOfDelivered(
   return 'moving';
 }
 
+/** Whether a branch holds no work at all: no commit beyond its base, and nothing uncommitted. */
+async function holdsNothing(w: WorktreeRow): Promise<boolean> {
+  const count = await git(w.tree, 'rev-list', '--count', `${w.baseSha}..HEAD`);
+  const status = await git(w.tree, 'status', '--porcelain');
+  return count !== null && Number(count) === 0 && status === '';
+}
+
+/**
+ * The work a delivery was for is no longer in its branch (thread 420,
+ * 2026-12-30: the operator had the work deleted, and was asked about its
+ * closed pull request again every minute): the record is closed, and the
+ * question about it is taken back.
+ */
+async function gone(thread: ThreadRow, d: DeliveryRow, actor: Actor): Promise<void> {
+  if (isLeft(d.reason)) return;
+  await deliveryService.update(d.id, { stage: 'stuck', reason: GONE }, actor);
+  await noteOwn({
+    kind: 'delivery',
+    thread_id: thread.id,
+    summary: `${d.repo}: ${d.branch} holds no work any more, so its delivery is closed`,
+    detail: { branch: d.branch },
+  });
+}
+
 /** Move one branch as far as it will go now. */
 async function moveBranch(
   thread: ThreadRow,
@@ -1285,7 +1323,14 @@ async function moveBranch(
     return 'delivered';
   // In a thread the core speaks for the gate looks again and again (the
   // stalled check): work that waits on the operator's answer is left waiting.
-  if (thread.core && how === 'watch' && d?.stage === 'stuck') return 'moving';
+  if (thread.core && how === 'watch' && d?.stage === 'stuck') {
+    // Unless the work it asks about is gone from the branch: then it is over.
+    if (!isLeft(d.reason) && (await holdsNothing(w))) {
+      await gone(thread, d, actor);
+      return 'none';
+    }
+    return 'moving';
+  }
   // The session finished again after the operator was asked: their answer
   // reached it, so its rounds start over.
   if (d && how === 'finished' && (d.stage === 'stuck' || d.stage === 'delivered'))
@@ -1305,7 +1350,12 @@ async function moveBranch(
     );
     if (!facts) return 'moving';
     const step = nextStep(facts);
-    if (step.do === 'nothing') return 'none';
+    if (step.do === 'nothing') {
+      // A record still open for a branch that holds no work any more is over.
+      if (d && d.stage !== 'delivered' && facts.ahead === 0 && facts.uncommitted === 0)
+        await gone(thread, d, actor);
+      return 'none';
+    }
     if (!d) d = await recordFor(thread, w, actor);
     if (!d) return 'none';
     d = await take(step, facts, thread, d, actor);
@@ -1476,7 +1526,7 @@ async function reportFor(parentId: number): Promise<void> {
   const stuck = numbered(items).filter(
     (r) =>
       r.cls === 'needs_you' &&
-      r.item.deliveries.some((d) => d.stage === 'stuck' && d.reason !== HELD),
+      r.item.deliveries.some((d) => d.stage === 'stuck' && !isLeft(d.reason)),
   );
   if (stuck.length > 0) await askSettle(parent, stuck, actor);
   // What is delivered is asked about once too: merge it and deploy it to test.
@@ -1570,6 +1620,24 @@ export const deliveryGateService = {
   look: (thread: ThreadRow) => lookAt(thread, 'finished'),
   /** Look at a thread's branches again, changing nothing that waits on the operator. */
   lookAgain: (thread: ThreadRow) => lookAt(thread, 'watch'),
+  /**
+   * Close the deliveries that wait on the operator for a branch that holds no
+   * work any more. Reads only the folders, so it can run at every check.
+   * Returns how many were closed.
+   */
+  async closeEmpty(thread: ThreadRow): Promise<number> {
+    let closed = 0;
+    for (const w of await threadWorktreeService.findForThread(thread.id)) {
+      if (!existsSync(w.tree)) continue;
+      const d = (await deliveryService.findForBranch(thread.id, w.branch, w.tree)) as
+        | DeliveryRow
+        | undefined;
+      if (d?.stage !== 'stuck' || isLeft(d.reason) || !(await holdsNothing(w))) continue;
+      await gone(thread, d, await systemActor());
+      closed += 1;
+    }
+    return closed;
+  },
   /** Whether a look at the thread is under way right now. */
   isLooking: (threadId: number): boolean => looking.has(threadId),
   /** Where each repo a thread changed stands at the gate. */
@@ -1577,7 +1645,7 @@ export const deliveryGateService = {
   /** Carry out the operator's answer on a thread's built work: send it back, take it as delivered, or leave it. */
   settle: (
     threadId: number,
-    how: 'send_back' | 'deliver' | 'look',
+    how: 'send_back' | 'deliver' | 'look' | 'hold',
     typed: string | undefined,
     actor: Actor,
   ): Promise<string> => settle({ how, items: [{ n: 1, thread_id: threadId }] }, typed, actor),

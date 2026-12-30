@@ -28,6 +28,14 @@ export const MAX_ROUNDS = 3;
 // by them, and not asked about again until something about it changes.
 export const HELD = 'held by the operator';
 
+// The reason on a delivery whose branch holds no work any more (the work was
+// taken back out, or the branch was put back to its base): nothing is left to
+// deliver, so it is over, and nobody is asked about it.
+export const GONE = 'the work was taken back out, so nothing is left to deliver';
+
+/** A delivery nobody is asked about any more: left by the operator, or with nothing left in it. */
+export const isLeft = (reason: string | null): boolean => reason === HELD || reason === GONE;
+
 /**
  * Why finished work goes back to be worked on, with what the one who fixes it
  * needs. In a thread with a session the session is told; in a thread
