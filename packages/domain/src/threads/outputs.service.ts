@@ -98,6 +98,25 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   }
 }
 
+/**
+ * The commit a branch's own changes are counted from. Where the branch
+ * started is right until its base branch is merged into it: from then on
+ * everything the base brought in, the work of other threads, showed as this
+ * thread's output (thread 342, 2026-12-30: 552 files listed, 467 of them
+ * from main, with thread 335's Lemoji pictures first). The point where the
+ * branch last met its base branch leaves those out. A branch wholly in its
+ * base (merged, nothing since) has no such point short of its own head, and
+ * keeps where it started, so what it made is still listed.
+ */
+async function ownSince(tree: string, baseSha: string): Promise<string> {
+  const base =
+    (await git(tree, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')).trim() ||
+    'origin/main';
+  const met = (await git(tree, 'merge-base', 'HEAD', base)).trim();
+  const head = (await git(tree, 'rev-parse', 'HEAD')).trim();
+  return met && met !== head ? met : baseSha;
+}
+
 // DISPLAY LIMIT, not a measured figure: how many of each session's latest
 // messages are read for the addresses of pages it published.
 const MESSAGES_READ = 200;
@@ -232,7 +251,16 @@ export const outputsService = {
     const items: ThreadOutputs['items'] = [];
     for (const { thread_id, tree, baseSha } of await treesOf(threadId)) {
       if (!existsSync(tree)) continue;
-      const committed = (await git(tree, 'diff', '--name-only', '--diff-filter=d', baseSha, 'HEAD'))
+      const committed = (
+        await git(
+          tree,
+          'diff',
+          '--name-only',
+          '--diff-filter=d',
+          await ownSince(tree, baseSha),
+          'HEAD',
+        )
+      )
         .split('\n')
         .filter(Boolean);
       // Changed or new and not yet committed: "XY name", or "XY old -> new".
