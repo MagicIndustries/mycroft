@@ -802,7 +802,7 @@ onCoreRelease(async (action, typed, actor) => {
 // A choice on one of the core's own questions: the thread handed over, or
 // finished work that could not be delivered. What was done is said by the
 // core, in the thread.
-const SETTLE_AS = { deliver: 'deliver', send_back: 'send_back', leave: 'look' } as const;
+const SETTLE_AS = { deliver: 'deliver', send_back: 'send_back', leave: 'hold' } as const;
 onQuestionAction('core_choice', async (action, typed, actor) => {
   const { choice } = action;
   if (choice === 'merge' || choice === 'change' || choice === 'not_now')
@@ -880,10 +880,12 @@ export const coreDeliverService = {
       return stalled;
     }
     if (deliveryGateService.isLooking(thread.id)) return [];
+    // Work that was taken back out of its branch leaves nothing to ask about.
+    const emptied = await deliveryGateService.closeEmpty(thread);
     // Stuck, waiting on the operator, and nothing asks them: asked again.
     const open = await operatorQuestionService.findOpenForThread(thread.id);
     if (!open.some(isStuckAsk) && !asking.has(thread.id))
-      for (const s of standing) {
+      for (const s of emptied > 0 ? await deliveryGateService.standing(thread) : standing) {
         const d = s.delivery;
         if (d?.stage !== 'stuck' || isSettled(d)) continue;
         askStuck(thread, d, d.reason ?? 'it cannot move by itself');

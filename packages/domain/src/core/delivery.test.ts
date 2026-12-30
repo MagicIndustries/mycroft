@@ -39,7 +39,14 @@ import {
   type WantStep,
   wholeWant,
 } from './delivery.js';
-import { CONFLICT_FIX, HELD, MERGED_INTO, NOWHERE, TAKEN_AS_IS } from '../threads/doneGate.js';
+import {
+  CONFLICT_FIX,
+  GONE,
+  HELD,
+  MERGED_INTO,
+  NOWHERE,
+  TAKEN_AS_IS,
+} from '../threads/doneGate.js';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 29, 10, minute));
 const piece = (state: string, over: Partial<RestItem> = {}): RestItem => ({
@@ -398,6 +405,9 @@ describe('deliveryLine', () => {
     expect(inMotion({ stage: 'delivered' })).toBe(false);
     expect(inMotion({ stage: 'stuck' })).toBe(false);
     expect(isSettled({ stage: 'stuck', reason: 'CI fails' })).toBe(false);
+    // The work was taken back out of the branch: nothing is left to ask about.
+    expect(isSettled({ stage: 'stuck', reason: GONE })).toBe(true);
+    expect(deliveryLine(delivery({ stage: 'stuck', reason: GONE }))).toContain('nothing is left');
     expect(isSettled({ stage: 'stuck', reason: HELD })).toBe(true);
   });
 });

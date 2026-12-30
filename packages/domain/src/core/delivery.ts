@@ -1,6 +1,14 @@
 import type { DeliveryReviewNotes } from '@app/shared/delivery/delivery.constants.js';
 import type { Delivery } from '@app/shared/delivery/delivery.schemas.js';
-import { CONFLICT_FIX, HELD, isMerged, type SendBack, standingLine } from '../threads/doneGate.js';
+import {
+  CONFLICT_FIX,
+  GONE,
+  HELD,
+  isLeft,
+  isMerged,
+  type SendBack,
+  standingLine,
+} from '../threads/doneGate.js';
 
 // Delivery for a thread Mycroft's core speaks for, as rules over facts. The
 // gate itself is the one every thread's work goes through (threads/doneGate.ts
@@ -35,7 +43,7 @@ export const inMotion = (d: { stage: string }): boolean =>
 
 /** A delivery that is over: delivered, or left as it is by the operator. */
 export const isSettled = (d: { stage: string; reason: string | null }): boolean =>
-  d.stage === 'delivered' || (d.stage === 'stuck' && d.reason === HELD);
+  d.stage === 'delivered' || (d.stage === 'stuck' && isLeft(d.reason));
 
 /** One piece of a thread's work, as far as the gate asks. */
 export interface RestItem {
@@ -181,6 +189,7 @@ export function deliveryWords(d: DeliveryFacts): string {
         return `${prOf(d)}, review found ${n > 0 ? count(n, 'thing', 'things') : 'problems'}, fixing`;
       }
       case 'stuck':
+        if (d.reason === GONE) return 'the work was taken back out; nothing is left to deliver';
         return d.reason === HELD
           ? `${prOf(d)}, left as it is by you, not delivered`
           : `${prOf(d)}, not delivered: ${d.reason ?? 'it cannot move by itself'}. Waiting on you`;
@@ -491,9 +500,11 @@ export function mergeWaitingText(
     if (readyToMerge(d) || d.stage === 'delivered') return [];
     if (d.stage === 'stuck')
       return [
-        isSettled(d)
-          ? `${d.repo} was left as it is at your word, so nothing of it is merged.`
-          : `${d.repo} cannot be merged yet: its delivery could not go on and waits for your choice.`,
+        d.reason === GONE
+          ? `${d.repo} holds no work any more, so there is nothing of it to merge.`
+          : isSettled(d)
+            ? `${d.repo} was left as it is at your word, so nothing of it is merged.`
+            : `${d.repo} cannot be merged yet: its delivery could not go on and waits for your choice.`,
       ];
     return [
       `${d.repo} is not ready to merge yet: it is still being pushed, checked or reviewed. I will merge it as soon as it has passed, without asking again.`,
