@@ -101,7 +101,6 @@ import {
   targetOf,
   worthChecking,
   type ListedThread,
-  SYSTEM,
   latestPictures,
   pictureKey,
   mailInLine,
@@ -381,13 +380,6 @@ function briefly(since: Date | string, now: Date): string {
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
-/** A colour for a heading's letter badge: the same heading always gets the same one. */
-function badgeColour(label: string): string {
-  let sum = 0;
-  for (const char of label) sum = (sum * 31 + char.charCodeAt(0)) % 360;
-  return `hsl(${sum} 55% 42%)`;
 }
 
 /** At work: a small turning ring. */
@@ -682,14 +674,8 @@ function SystemPanel({ card, now, onOpen }: { card: HeadingCard; now: Date; onOp
         title="Open System out into the list"
         className="flex w-full items-center gap-2 rounded-md border bg-muted/40 px-2 py-1.5 text-left hover:bg-accent/50"
       >
-        <span
-          aria-hidden="true"
-          className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-primary text-[10px] font-bold text-primary-foreground"
-        >
-          S
-        </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium">System</span>
+          <span className="block">System</span>
           <span className="block truncate text-[11px] text-muted-foreground">
             {card.count} thread{card.count === 1 ? '' : 's'}
             {latest
@@ -829,19 +815,8 @@ function Rail({
     return (
       <section key={card.group} aria-label={card.label} className="mt-2 px-1.5">
         <header className="flex items-center gap-2 px-1 py-1">
-          <span
-            aria-hidden="true"
-            className={cn(
-              'flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold',
-              // Mycroft's own heading is in Mycroft's own colour, the one its words are in.
-              card.label === SYSTEM ? 'bg-primary text-primary-foreground' : 'text-white',
-            )}
-            style={card.label === SYSTEM ? undefined : { backgroundColor: badgeColour(card.label) }}
-          >
-            {card.label.trim().charAt(0).toUpperCase()}
-          </span>
           {/* Project headings are grey, so the threads under them read first (the operator, 2026-12-28). */}
-          <h3 className="min-w-0 flex-1 truncate font-medium text-muted-foreground">
+          <h3 className="min-w-0 flex-1 truncate font-normal text-muted-foreground">
             {card.within ? (
               <span className="font-normal text-muted-foreground">{card.within} › </span>
             ) : null}
