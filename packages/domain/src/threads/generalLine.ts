@@ -58,6 +58,7 @@ export const instructions = [
   '  /pin   or  /pin 2    keep it at the top of the list, optionally at that place',
   '  /unpin',
   '  /done                close it        /reopen   open it again',
+  '  /close               close it and every thread under it (nothing is deleted)',
   '  /project name        say which project it works in',
   '  some text            send that text to the thread as its next prompt',
   '  (nothing)            put that thread in focus',
@@ -121,7 +122,10 @@ export function readAnswer(answer: unknown, threads: readonly GeneralThread[]): 
 }
 
 /** Whether a line of commands closes a thread: those wait for the operator's yes. */
-export const closes = (line: string) => parseLine(line).do === 'done';
+export const closes = (line: string) => {
+  const does = parseLine(line).do;
+  return does === 'done' || does === 'close';
+};
 
 /** A bare yes, typed to let held lines go ahead. */
 export const isYes = (text: string) =>

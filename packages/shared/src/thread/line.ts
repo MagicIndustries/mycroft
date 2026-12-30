@@ -29,6 +29,9 @@
 //   /done  /reopen    close the thread, or open it again; "/done anyway"
 //                     closes one that other threads were split out of and
 //                     still waits on
+//   /close            close the thread and every thread under it, ending
+//                     their sessions; nothing is deleted, the history stays
+//                     and /reopen opens a thread again
 //   /stop             stop the thread and everything under it now: every
 //                     session ends, its plan is held, nothing queued goes on.
 //                     A line that is only "stop", "wait", "hold on" or "halt",
@@ -58,7 +61,7 @@ export type ParsedLine =
   | { do: 'pin'; to: string | null; at: number | null }
   /** `text` is null for /interrupt alone. */
   | { do: 'interrupt'; to: string | null; text: string | null }
-  | { do: 'stop' | 'clear'; to: string | null }
+  | { do: 'stop' | 'clear' | 'close'; to: string | null }
   | { do: 'delete'; to: string | null; sure: boolean }
   | { do: 'error'; message: string };
 
@@ -83,7 +86,7 @@ export function parseLine(raw: string): ParsedLine {
   if (STOP_WORDS.test(rest)) return { do: 'stop', to };
   const command = /^\/([a-z]+)(?:\s+|$)/.exec(rest);
   const word = command?.[1];
-  if (word === 'stop' || word === 'clear') return { do: word, to };
+  if (word === 'stop' || word === 'clear' || word === 'close') return { do: word, to };
   if (word === 'delete')
     return { do: 'delete', to, sure: rest.slice(command?.[0].length).trim() === 'yes' };
   if (word === 'done')

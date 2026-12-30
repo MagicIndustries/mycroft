@@ -52,7 +52,15 @@ import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { bridgeService, JOB_EVENTS } from '../bridge/bridge.service.js';
 import { consoleService } from '../console/console.service.js';
-import { deleteTree, endSessions, overtaken, resume, stoppedText, stopTree } from './halt.js';
+import {
+  deleteTree,
+  endSessions,
+  overtaken,
+  resume,
+  stoppedText,
+  stopTree,
+  treeOf,
+} from './halt.js';
 import { machineService } from '../machine/machine.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
 import { readCommand } from './commands.js';
@@ -1423,8 +1431,16 @@ export async function closeThreadBy(target: ThreadRow, actor: Actor, by: string)
   if (target.closedAt === null) await closeThread(target, actor, by);
 }
 
-/** Close a thread, and send the thread that waits on it how it ended. */
-async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise<void> {
+/**
+ * Close a thread, and send the thread that waits on it how it ended.
+ * `tellWaiting` false leaves that out: the waiting thread is being closed too.
+ */
+async function closeThread(
+  target: ThreadRow,
+  actor: Actor,
+  by: string,
+  tellWaiting = true,
+): Promise<void> {
   await threadService.update(target.id, { closedAt: new Date() }, actor);
   await touch(target.id, actor);
   // Nothing more will be asked of its sessions; a later /reopen wakes them.
@@ -1432,7 +1448,7 @@ async function closeThread(target: ThreadRow, actor: Actor, by: string): Promise
   const result = await resultOf(target.id);
   let handled = false;
   for (const claims of resultClaims) if (await claims(target).catch(() => false)) handled = true;
-  if (target.parent_id !== null && target.relation === 'blocking') {
+  if (tellWaiting && target.parent_id !== null && target.relation === 'blocking') {
     // The result is shown to the operator in the waiting thread whether or not
     // its session is woken (the history draws it as a report). The session is
     // woken for it only when it said, splitting the work out, that it would
@@ -2846,6 +2862,43 @@ export const threadsService = {
         'changed',
         target.id,
         `"${target.title}" now works in ${match.one.name}.${live ? ' Its running session stays where it is; the next one starts there.' : ''}`,
+      );
+    }
+
+    // The thread and everything under it, closed together (the operator,
+    // 2026-12-30: a finished parent and its children leave the list in one
+    // go, with their history kept). The thread first, so a plan it holds
+    // stops before the threads of its steps close.
+    if (line.do === 'close') {
+      const tree = await treeOf(target);
+      const open = tree.filter((t) => t.closedAt === null);
+      if (open.length === 0)
+        return said(
+          'error',
+          target.id,
+          `"${target.title}"${tree.length > 1 ? ' and everything under it are' : ' is'} closed already.`,
+        );
+      const within = new Set(tree.map((t) => t.id));
+      // Sessions end first, so none is at work when the thread it waits on closes.
+      const ended = await endSessions([...within], actor, true);
+      for (const t of open)
+        await closeThread(
+          t,
+          actor,
+          'the operator',
+          t.parent_id === null || !within.has(t.parent_id),
+        );
+      const under = open.filter((t) => t.id !== target.id).length;
+      return said(
+        'changed',
+        target.id,
+        [
+          `Closed "${target.title}"${under > 0 ? ` and the ${under} open thread${under === 1 ? '' : 's'} under it` : ''}.`,
+          ended > 0 ? `Ended ${ended} session${ended === 1 ? '' : 's'}.` : '',
+          `Nothing is deleted: ${under > 0 ? 'their' : 'its'} history is kept.`,
+        ]
+          .filter(Boolean)
+          .join(' '),
       );
     }
 
