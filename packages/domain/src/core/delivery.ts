@@ -46,6 +46,12 @@ export interface RestItem {
   starting: boolean;
   /** When it came to rest; null while it has not. */
   finishedAt: Date | null;
+  /**
+   * For a piece that failed or was stopped: the repos it touches that it left
+   * as it found them, with nothing uncommitted and no commit since it started
+   * (deliver.service.ts reads the folders). Absent when that was not read.
+   */
+  untouched?: readonly string[];
 }
 
 /**
@@ -59,6 +65,12 @@ export interface RestItem {
  *
  * A repo no piece named (a worker changed it all the same) is judged by every
  * piece that touches any repo: the careful reading.
+ *
+ * A piece that failed or was stopped and left the repo as it found it says
+ * nothing about the branch: what is there is still what the piece before it
+ * finished (thread 300, 2026-12-30: a rehearsal that could not run until the
+ * work was merged failed, and the finished work it waited on was then never
+ * pushed, checked or reviewed).
  */
 export function atRest(items: readonly RestItem[], repo: string): boolean {
   const named = items.filter((i) => i.repos.includes(repo));
@@ -79,7 +91,7 @@ export function atRest(items: readonly RestItem[], repo: string): boolean {
   // stopped piece's changes are kept in a commit on the branch), and that is
   // not delivered: the operator has been told, and says what comes next.
   const last = inRepo
-    .filter((i) => i.finishedAt !== null)
+    .filter((i) => i.finishedAt !== null && !(i.state !== 'done' && i.untouched?.includes(repo)))
     .sort((a, b) => (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0))[0];
   return last?.state === 'done';
 }

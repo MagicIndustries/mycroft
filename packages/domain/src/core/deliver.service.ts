@@ -91,18 +91,45 @@ async function systemActor(): Promise<Actor> {
 }
 
 /**
+ * Whether a repo's folder is as it was at `since`: nothing uncommitted, and
+ * its last commit made before then. False when either cannot be read.
+ */
+async function unchangedSince(tree: string, since: Date): Promise<boolean> {
+  const status = await git(tree, 'status', '--porcelain');
+  if (status === null || status !== '') return false;
+  const committed = Number(await git(tree, 'log', '-1', '--format=%ct'));
+  return Number.isFinite(committed) && committed > 0 && committed * 1000 <= since.getTime();
+}
+
+/**
  * The thread's pieces of work, as far as the gate asks, each with the repos
  * it touches. A step of the thread's plan that has no piece yet is work
  * still to come at its repos, and counts as a piece waiting to start.
  */
 async function restItems(thread: ThreadRow): Promise<RestItem[]> {
   const repos = await workService.reposOf(thread);
-  const items: RestItem[] = (await workItemService.findForThread(thread.id)).map((i) => ({
-    state: i.state,
-    repos: workService.touches(i, repos),
-    starting: workService.isStarting(i.id),
-    finishedAt: i.finishedAt,
-  }));
+  const trees = await repoTrees(thread.id);
+  const items: RestItem[] = [];
+  for (const i of await workItemService.findForThread(thread.id)) {
+    const touches = workService.touches(i, repos);
+    const item: RestItem = {
+      state: i.state,
+      repos: touches,
+      starting: workService.isStarting(i.id),
+      finishedAt: i.finishedAt,
+    };
+    // A piece that failed or was stopped: which of its repos it left as it found them.
+    // One that was started again is not read: its start time is its last start,
+    // and an earlier attempt may have committed before it.
+    if (i.finishedAt !== null && i.state !== 'done' && i.startedAt !== null && i.restarts === 0) {
+      const untouched: string[] = [];
+      for (const tree of trees)
+        if (touches.includes(basename(tree)) && (await unchangedSince(tree, i.startedAt)))
+          untouched.push(basename(tree));
+      item.untouched = untouched;
+    }
+    items.push(item);
+  }
   for (const step of await corePlanService.pending(thread.id))
     items.push({ state: 'waiting', repos: step.repos ?? repos, starting: false, finishedAt: null });
   return items;

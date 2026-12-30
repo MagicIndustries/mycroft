@@ -228,6 +228,18 @@ describe('atRest', () => {
     expect(atRest([piece('set_aside'), piece('done', { finishedAt: at(5) })], 'core')).toBe(true);
   });
 
+  it('takes no notice of a failed or stopped piece that left the repo as it found it', () => {
+    const failed = piece('problem', { finishedAt: at(5), untouched: ['core'] });
+    expect(atRest([piece('done'), failed], 'core')).toBe(true);
+    const stopped = piece('set_aside', { finishedAt: at(5), untouched: ['core'] });
+    expect(atRest([piece('done'), stopped], 'core')).toBe(true);
+    // It left another repo alone, not this one.
+    const elsewhere = piece('problem', { finishedAt: at(5), untouched: ['app'] });
+    expect(atRest([piece('done'), elsewhere], 'core')).toBe(false);
+    // Nothing finished before it: there is no finished work to take.
+    expect(atRest([failed], 'core')).toBe(false);
+  });
+
   it('is not at rest with no work at all', () => {
     expect(atRest([], 'core')).toBe(false);
   });
