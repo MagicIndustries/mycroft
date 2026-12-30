@@ -29,7 +29,7 @@ const run = promisify(execFile);
 
 // PLACEHOLDER, not measured: how long a fetch of the repo's remote may take
 // before the worktree is made from what is already here.
-const FETCH_TIMEOUT_MS = 30_000;
+export const FETCH_TIMEOUT_MS = 30_000;
 
 // PLACEHOLDER, not measured: how long the first clone of a repo may take.
 const CLONE_TIMEOUT_MS = 10 * 60 * 1000;
