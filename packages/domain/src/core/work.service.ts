@@ -260,6 +260,13 @@ export const workService = {
     return why;
   },
 
+  /** The pieces of a thread that wait for a merge to be made, by title. */
+  async heldForMerge(threadId: number): Promise<string[]> {
+    return (await workItemService.findForThread(threadId))
+      .filter((i) => i.state === 'waiting' && readOrder(i.order).afterMerge)
+      .map((i) => i.title);
+  },
+
   /** Be told when something goes wrong with a piece of work outside a turn of the core. */
   onTrouble(told: (threadId: number, news: WorkNews) => void): void {
     trouble = told;

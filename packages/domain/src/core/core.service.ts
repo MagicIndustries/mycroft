@@ -1053,9 +1053,13 @@ async function runTurn(
       }
       // Work asked for in the same line as a merge starts once the merge is
       // made: started before it, it finds the code it needs not yet merged.
-      if (merging && launch.length > 0) {
-        const waits = await workService.afterMerge(thread.id, launch);
-        if (waits) done.notes.push(`The work I have lined up waits for that merge. ${waits}`);
+      if (merging) {
+        if (launch.length > 0) await workService.afterMerge(thread.id, launch);
+        const held = await workService.heldForMerge(thread.id);
+        if (held.length > 0)
+          done.notes.push(
+            `${held.map((t) => `"${t}"`).join(', ')} ${held.length === 1 ? 'waits' : 'wait'} for that merge and ${held.length === 1 ? 'starts' : 'start'} once it is made, with nothing more needed from you.`,
+          );
       }
       // Asked once the turn's words are on record (below): message, then question.
       if (asking) {
