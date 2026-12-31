@@ -50,7 +50,9 @@ import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { routingService } from '../routing/routing.service.js';
 import { sessionEventService } from '../sessionEvent/sessionEvent.service.js';
+import { accountService } from '../account/account.service.js';
 import { claudeCode } from './claudeCode.js';
+import { projectsHome, unlinked } from './linkedProjects.js';
 import { jobLeftRunning, listed, onOwnJob, onTurn } from './listed.js';
 import { codeBlock } from '../risk/risk.service.js';
 import { describeAction } from '../risk/riskAnalyzer.js';
@@ -92,6 +94,11 @@ const INTERRUPTED = `The operator interrupted your previous turn to give you thi
 // Said once to a session as it starts. It asks for one short tool call inside
 // turns the session is running anyway, which is the whole cost of a handover
 // line in the session's own words.
+// Said to a background session whose request for permission nobody answered
+// while it was held.
+const UNANSWERED =
+  'Nobody answered this request from the Mycroft console in the time it is held, so it was not run. Do not wait for it, and do not ask for the same thing again in another form. Carry on if the work can be done without it. If it cannot, hand back now, saying exactly what you need allowed and why.';
+
 const NOTE_HINT =
   'This session is on the Mycroft bus. When you finish a piece of work or are about to stop, call the mycroft note_progress tool with one line saying where the work stands. Keep it to one line; skip it for trivial turns.';
 
@@ -784,13 +791,34 @@ export const bridgeService = {
         body['tool_input'],
         gone,
       );
-      return gate.decision === 'pass'
+      if (gate.decision !== 'pass')
+        return {
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: gate.decision,
+            permissionDecisionReason: gate.reason,
+          },
+        };
+      // A command that reads the session's own files through a login folder's
+      // link is given the real path, or Claude Code stops to ask about it
+      // (linkedProjects.ts). Nothing is decided for it: only the path changes.
+      const input = body['tool_input'];
+      const command =
+        input && typeof input === 'object'
+          ? str((input as Record<string, unknown>)['command'])
+          : null;
+      if (str(body['tool_name']) !== 'Bash' || !command) return {};
+      const real = unlinked(
+        command,
+        (await accountService.findAll()).flatMap((a) => (a.configDir ? [a.configDir] : [])),
+        projectsHome(),
+      );
+      return real === command
         ? {}
         : {
             hookSpecificOutput: {
               hookEventName: 'PreToolUse',
-              permissionDecision: gate.decision,
-              permissionDecisionReason: gate.reason,
+              updatedInput: { ...(input as Record<string, unknown>), command: real },
             },
           };
     }
@@ -995,18 +1023,19 @@ export const bridgeService = {
         };
       await approvalService.withdraw(approval.id, actor);
       // Dropped from the session's end: it was answered at its own prompt, or
-      // the session stopped. Nobody answered in time: it is still blocked, now
-      // at its own prompt, which only `claude attach` can reach.
-      await agentSessionService.update(
-        session.id,
-        outcome === 'gone'
-          ? { needs: 'nothing', needsNote: null }
-          : {
-              needsNote: `${asking} — nobody answered from the console in time. It is waiting at its own prompt: claude attach ${session.externalId.slice(0, 8)}`,
-            },
-        actor,
-      );
-      return {};
+      // the session stopped. Nobody answered in time: it is refused, and the
+      // session told so, so that it carries on or hands back what it needs.
+      // Handed back to Claude Code's own prompt instead, a background session
+      // waited there for good: nothing but `claude attach` reaches that prompt
+      // (the workers of threads 533 and 595, 2026-12-31).
+      await agentSessionService.update(session.id, { needs: 'nothing', needsNote: null }, actor);
+      if (outcome === 'gone') return {};
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PermissionRequest',
+          decision: { behavior: 'deny', message: UNANSWERED },
+        },
+      };
     }
 
     // Claude Code is showing its own permission prompt. What is being asked

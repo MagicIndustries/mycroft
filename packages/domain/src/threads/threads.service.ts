@@ -350,7 +350,16 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
           : [];
       });
     const sessionIds = new Set(mine.map((s) => s.id));
-    const needs = board.needs.filter((n) => sessionIds.has(n.session_id));
+    // A thread the core speaks for stands as its work items do.
+    const pieces = workItems.filter((i) => i.thread_id === row.id);
+    // Its pieces are worked in threads of their own, which no list shows, so a
+    // worker blocked on a permission is shown here, in the thread it works
+    // for. Only that: a worker's question or failure reaches the operator
+    // through its piece.
+    const workerIds = new Set(pieces.flatMap((i) => (i.session_id === null ? [] : [i.session_id])));
+    const needs = board.needs.filter(
+      (n) => sessionIds.has(n.session_id) || (n.class === 'blocked' && workerIds.has(n.session_id)),
+    );
     const typed = entries.filter((e) => e.thread_id === row.id);
     const waiting = typed.filter((e) => e.kind === 'prompt' && e.doneAt === null);
     const inHand = (id: number) => launching.has(id) || handling.has(id);
@@ -383,14 +392,13 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
           lost: lost !== null,
         }
       : null;
-    // A thread the core speaks for stands as its work items do.
-    const pieces = workItems.filter((i) => i.thread_id === row.id);
     const core = row.core
       ? coreState({
           closedAt: row.closedAt,
           items: pieces,
           questions: question ? 1 : 0,
           delivering: delivering.has(row.id),
+          permissions: needs.filter((n) => n.class === 'blocked').length,
         })
       : undefined;
     const asks = pieces.find((i) => i.state === 'needs_operator');

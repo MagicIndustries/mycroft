@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" PermissionRequest 3590",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh\" PermissionRequest 3590 hold",
             "timeout": 3600
           }
         ]

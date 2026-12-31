@@ -209,6 +209,13 @@ describe('the state of a thread the core speaks for', () => {
     expect(of(['waiting'])).toBe('quiet');
   });
 
+  it('needs the operator while a worker is blocked on a permission', () => {
+    const held = (permissions: number) =>
+      coreState({ closedAt: null, items: [{ state: 'working' }], questions: 0, permissions });
+    expect(held(0)).toBe('working');
+    expect(held(1)).toBe('needs_you');
+  });
+
   it('is at work while finished work is being delivered, never quiet', () => {
     const delivering = (states: string[], questions = 0) =>
       coreState({
