@@ -65,10 +65,18 @@ export function coreState(facts: {
    * at work, never quiet.
    */
   delivering?: boolean;
+  /**
+   * Workers of its pieces that are blocked until the operator allows
+   * something. The one thing read from a session here: a piece held this way
+   * is still "working" by its own record, and nothing else would say it waits
+   * (thread 595, 2026-12-31: a worker sat an hour on a request nobody saw).
+   */
+  permissions?: number;
 }): CoreThreadState {
   const any = (state: string) => facts.items.some((i) => i.state === state);
   if (facts.closedAt) return 'quiet';
-  if (facts.questions > 0 || any('needs_operator')) return 'needs_you';
+  if (facts.questions > 0 || (facts.permissions ?? 0) > 0 || any('needs_operator'))
+    return 'needs_you';
   if (any('problem')) return 'problem';
   if (any('working') || facts.delivering) return 'working';
   if (any('held')) return 'held';

@@ -15,7 +15,8 @@ export type ApprovalAnswer = { decision: 'allow' | 'deny'; message: string | nul
 export type ApprovalOutcome = ApprovalAnswer | 'gone' | 'timeout';
 
 // PLACEHOLDER, not measured: how long a session's request is held for an
-// answer before it is handed back to the session's own prompt. It has to stay
+// answer before it is refused and the session told to carry on or hand back
+// (bridge.service.ts). It has to stay
 // under the hook's own timeout in the plugin's hooks.json (3600 seconds, also
 // a placeholder). Replace both from how long real approvals take to answer.
 const APPROVAL_WAIT_MS = 58 * 60_000;
