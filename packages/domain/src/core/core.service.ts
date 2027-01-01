@@ -35,7 +35,7 @@ import { threadBriefService } from '../threadBrief/threadBrief.service.js';
 import { threadEntryService } from '../threadEntry/threadEntry.service.js';
 import { onWorkPacket } from '../threads/packets.service.js';
 import { messageKey } from '../threads/readyWords.js';
-import { onCoreLine, threadsService } from '../threads/threads.service.js';
+import { onCoreLine, onGo, threadsService } from '../threads/threads.service.js';
 import { git } from '../threads/workspace.js';
 import { threadWorktreeService } from '../threadWorktree/threadWorktree.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
@@ -1678,6 +1678,8 @@ function heard(
 
 // Lines typed in a thread the core speaks for come here (threads.service's say()).
 onCoreLine((thread, entry, actor) => heard(thread.id, entry, actor));
+// /go in a thread starts the pieces of its work that a limit is holding.
+onGo((thread) => workService.go(thread.id));
 
 // A worker's packet (threads/packets.service.ts): recorded on its item, and
 // the operator is told what came of it. Not waited on: the worker's own call

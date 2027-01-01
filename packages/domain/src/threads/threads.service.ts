@@ -1247,6 +1247,16 @@ function heardByCore(thread: ThreadRow, entry: ThreadEntryRow, actor: Actor): vo
     .catch((error) => console.error('core turn failed', thread.id, error))
     .finally(() => handling.delete(entry.id));
 }
+/**
+ * Work Mycroft's core runs for a thread that a limit is holding (core/
+ * work.service.ts): on /go it is started anyway. Gives the titles of what it
+ * started. Registered from the core, so this file never imports it.
+ */
+type GoHandler = (thread: ThreadRow) => Promise<string[]>;
+let heldWork: GoHandler | null = null;
+export function onGo(handler: GoHandler): void {
+  heldWork = handler;
+}
 const firstLineHandlers: FirstLineHandler[] = [];
 export function onFirstLine(handler: FirstLineHandler): void {
   firstLineHandlers.push(handler);
@@ -2718,9 +2728,30 @@ export const threadsService = {
         (e) =>
           e.doneAt === null && e.kind !== 'note' && !launching.has(e.id) && !handling.has(e.id),
       );
-      if (!next) return said('error', target.id, `Nothing is waiting on "${target.title}".`);
-      void launch(target, next, actor, true);
-      return said('sent', target.id, `Sending on: ${firstTitle(next.body)}`);
+      // Past the token limit, the work and what it starts next are let carry on.
+      const to = await limitsService.carryOn(target, actor).catch(() => null);
+      const further = to
+        ? ` The token limit asks again at ${to.toLocaleString('en-GB')} tokens.`
+        : '';
+      if (next) void launch(target, next, actor, true);
+      // The pieces of work Mycroft runs for the thread that a limit holds start too.
+      const pieces = heldWork ? await heldWork(target).catch(() => []) : [];
+      if (!next && pieces.length === 0)
+        return said(
+          to ? 'changed' : 'error',
+          target.id,
+          to
+            ? `"${target.title}" may carry on.${further}`
+            : `Nothing is waiting on "${target.title}".`,
+        );
+      const started = pieces.length > 0 ? `Started: ${pieces.join('; ')}.` : '';
+      return said(
+        'sent',
+        target.id,
+        [next ? `Sending on: ${firstTitle(next.body)}.` : '', started, further.trim()]
+          .filter(Boolean)
+          .join(' '),
+      );
     }
 
     // Stop what the thread's session is doing and start it again on this:

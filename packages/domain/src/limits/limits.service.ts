@@ -14,6 +14,7 @@ import { recommendNodeLimits } from '../node/recommend.js';
 import { settingService } from '../setting/setting.service.js';
 import { workLimitService } from '../workLimit/workLimit.service.js';
 import {
+  carriedOnTo,
   type InForce,
   inForce,
   liveInTree,
@@ -54,6 +55,40 @@ async function treeOf(
       }
   }
   return { ids, threads, depth };
+}
+
+/** Tokens used so far across these threads; a session still going is read from its own record now. */
+async function tokensIn(threadIds: number[]): Promise<number> {
+  let total = 0;
+  for (const s of await agentSessionService.findForThreads(threadIds)) {
+    const now =
+      s.kind === 'claude_code' && s.state !== 'ended'
+        ? await readUsage(s.cwd, s.externalId).catch(() => null)
+        : null;
+    total += newTokens(
+      now ?? {
+        input: s.tokensInput,
+        cacheWrite: s.tokensCacheWrite,
+        cacheRead: s.tokensCacheRead,
+        output: s.tokensOutput,
+        calls: s.modelCalls,
+      },
+    );
+  }
+  return total;
+}
+
+// How far the operator has let each thread tree carry on past the token limit
+// with /go, by the tree's first thread: an app-wide setting, so it outlives a
+// restart and every piece of work started later in the tree is let through too.
+const CARRIED_KEY = 'limits.carriedTo';
+async function carried(): Promise<Record<string, number>> {
+  const kept = (await settingService.forUser())[CARRIED_KEY];
+  return kept && typeof kept === 'object' && !Array.isArray(kept)
+    ? Object.fromEntries(
+        Object.entries(kept).filter((e): e is [string, number] => typeof e[1] === 'number'),
+      )
+    : {};
 }
 
 // One split decision at a time per thread tree: the check and the start it
@@ -143,23 +178,9 @@ export const limitsService = {
     // A session's count on record is read at the end of each turn, so one in
     // the middle of a turn (the one asking for this split, often) is behind.
     // A session still going is read from its own record now.
-    let treeTokens = 0;
-    if (limits.tokens_per_thread)
-      for (const s of await agentSessionService.findForThreads((await treeOf(thread)).ids)) {
-        const now =
-          s.kind === 'claude_code' && s.state !== 'ended'
-            ? await readUsage(s.cwd, s.externalId).catch(() => null)
-            : null;
-        treeTokens += newTokens(
-          now ?? {
-            input: s.tokensInput,
-            cacheWrite: s.tokensCacheWrite,
-            cacheRead: s.tokensCacheRead,
-            output: s.tokensOutput,
-            calls: s.modelCalls,
-          },
-        );
-      }
+    const tree = limits.tokens_per_thread ? await treeOf(thread) : null;
+    const treeTokens = tree ? await tokensIn(tree.ids) : 0;
+    const carriedTo = tree ? ((await carried())[String(tree.ids[0])] ?? null) : null;
     // A limit on the node's load is checked against a reading taken now, not
     // the last scheduled one, which may be minutes old.
     const read = asksNode ? await loadService.read(await systemActor()) : null;
@@ -170,7 +191,31 @@ export const limitsService = {
           memoryAvailableMb: read.memoryAvailableMb,
         }
       : undefined;
-    return startHeld(limits, { working, treeTokens, quota, ...(node ? { node } : {}) });
+    return startHeld(limits, {
+      working,
+      treeTokens,
+      quota,
+      carriedTo,
+      ...(node ? { node } : {}),
+    });
+  },
+
+  /**
+   * The operator said /go in this thread: when the token limit is what holds
+   * its work, the work is let carry on (see `carriedOnTo`), and so is every
+   * piece started after it. Gives how far, or null when that limit holds nothing here.
+   */
+  async carryOn(thread: ThreadRow, actor: Actor): Promise<number | null> {
+    const limit = (await this.inForce()).tokens_per_thread;
+    if (!limit) return null;
+    const tree = await treeOf(thread);
+    const root = String(tree.ids[0]);
+    const all = await carried();
+    const treeTokens = await tokensIn(tree.ids);
+    if (treeTokens < Math.max(limit.amount, all[root] ?? 0)) return null;
+    const to = carriedOnTo(treeTokens, limit.amount);
+    await settingService.setApp(CARRIED_KEY, { ...all, [root]: to }, actor);
+    return to;
   },
 
   /**
