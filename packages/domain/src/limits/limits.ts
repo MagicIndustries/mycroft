@@ -37,6 +37,18 @@ export function inForce(rows: LimitRow[]): InForce {
 export const WAITING_FOR_ROOM = 'Waiting for room';
 export const isWaitingForRoom = (outcome: string | null) =>
   outcome?.startsWith(WAITING_FOR_ROOM) === true;
+// How every hold the operator can lift ends or reads: /go starts the work anyway.
+const GO_ANYWAY = 'Say /go to carry on anyway.';
+/** Whether these words, kept on a line or a piece of work, say a limit is holding it. */
+export const isHeldByLimit = (why: string | null) =>
+  isWaitingForRoom(why) || why?.endsWith(GO_ANYWAY) === true;
+
+/**
+ * How far work carries on once the operator says /go at the token limit: as
+ * much again as the limit allows, counted from what it has used by then. The
+ * figure is the operator's own limit, used a second time; nothing new is set.
+ */
+export const carriedOnTo = (treeTokens: number, limit: number) => treeTokens + limit;
 
 export interface StartFacts {
   /** Sessions working right now, anywhere. */
@@ -50,6 +62,11 @@ export interface StartFacts {
    * run on is past its spill point or full (quota/quota.service pickAccount).
    */
   quota?: string | null;
+  /**
+   * How far the operator has let this work carry on with /go, in tokens: the
+   * token limit asks again once the work is past it. Left out when they never have.
+   */
+  carriedTo?: number | null;
 }
 
 /**
@@ -63,9 +80,13 @@ export function startHeld(
   facts: StartFacts,
 ): { wait: string } | { ask: string } | null {
   const tokens = limits.tokens_per_thread;
-  if (tokens && facts.treeTokens >= tokens.amount)
+  if (tokens && facts.treeTokens >= Math.max(tokens.amount, facts.carriedTo ?? 0))
     return {
-      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} new tokens (re-reads of its own conversation are not counted), and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}. Say /go to carry on anyway.`,
+      ask: `This work has used ${facts.treeTokens.toLocaleString('en-GB')} new tokens (re-reads of its own conversation are not counted), and the limit "${tokens.name}" is ${tokens.amount.toLocaleString('en-GB')}${
+        facts.carriedTo
+          ? `; you last let it carry on as far as ${facts.carriedTo.toLocaleString('en-GB')}`
+          : ''
+      }. ${GO_ANYWAY}`,
     };
   // Usage is guarded by the accounts' own spill points, not by a count of
   // sessions (the operator, 2026-12-26): past it on every account, a new

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { WORK_LIMIT_KIND } from '@app/shared/workLimit/workLimit.constants.js';
 import {
   inForce,
+  carriedOnTo,
+  isHeldByLimit,
   isWaitingForRoom,
   liveInTree,
   splitHeld,
@@ -62,6 +64,25 @@ describe('work limits', () => {
     const held = startHeld(limits, { working: 5, treeTokens: 1000 });
     expect(held && 'ask' in held).toBe(true);
     expect(held && 'ask' in held && isWaitingForRoom(held.ask)).toBe(false);
+  });
+
+  it('lets work carry on past its tokens as far as the operator said with /go, then asks again', () => {
+    const limits = inForce([row('tokens_per_thread', 1000)]);
+    const to = carriedOnTo(1200, 1000);
+    expect(to).toBe(2200);
+    expect(startHeld(limits, { working: 0, treeTokens: 1500, carriedTo: to })).toBeNull();
+    const held = startHeld(limits, { working: 0, treeTokens: 2200, carriedTo: to });
+    expect(held && 'ask' in held && isHeldByLimit(held.ask)).toBe(true);
+    expect(held && 'ask' in held && held.ask).toMatch(/carry on as far as 2,200/);
+  });
+
+  it('knows a hold the operator can lift with /go from any other note', () => {
+    const wait = startHeld(inForce([row('sessions_working', 1)]), { working: 2, treeTokens: 0 });
+    expect(wait && 'wait' in wait && isHeldByLimit(wait.wait)).toBe(true);
+    expect(isHeldByLimit('Waits for "Deploy core" to finish: both touch emagineer-core.')).toBe(
+      false,
+    );
+    expect(isHeldByLimit(null)).toBe(false);
   });
 
   it('keeps the old rule for splits when no depth is set', () => {

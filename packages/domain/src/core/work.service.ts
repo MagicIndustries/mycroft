@@ -8,6 +8,7 @@ import type { WorkItem as WorkItemRow } from '@app/shared/workItem/workItem.sche
 import { agentSessionService } from '../agentSession/agentSession.service.js';
 import { authService } from '../auth/auth.service.js';
 import { briefAmendmentService } from '../briefAmendment/briefAmendment.service.js';
+import { isHeldByLimit } from '../limits/limits.js';
 import { limitsService } from '../limits/limits.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
 import { projectLinksService } from '../projectLinks/projectLinks.service.js';
@@ -424,7 +425,11 @@ export const workService = {
    * it stays waiting, with why on record, and is tried again when room is
    * made. A worker that cannot be started makes the item a problem.
    */
-  async launch(itemId: number): Promise<void> {
+  async launch(
+    itemId: number,
+    // The operator said /go: start it whatever the limits say.
+    anyway = false,
+  ): Promise<void> {
     if (starting.has(itemId)) return;
     starting.add(itemId);
     let threadId: number | null = null;
@@ -443,7 +448,7 @@ export const workService = {
         }
       }
       // More work at once starts only within the limits the operator keeps.
-      const held = await limitsService.forStart(place);
+      const held = anyway ? null : await limitsService.forStart(place);
       if (held) {
         const why = 'wait' in held ? held.wait : held.ask;
         if (item.note !== why) await setState(item, { note: why });
@@ -534,6 +539,20 @@ export const workService = {
       starting.delete(itemId);
       if (threadId !== null) await threads.announce(threadId);
     }
+  },
+
+  /**
+   * The operator said /go in the thread: every piece of its work that a limit
+   * holds is started now, whatever the limits say. Gives their titles; pieces
+   * that wait for something else (a merge, another piece in the same repo)
+   * still wait for it.
+   */
+  async go(threadId: number): Promise<string[]> {
+    const held = (await workItemService.findForThread(threadId)).filter(
+      (i) => i.state === 'waiting' && isHeldByLimit(i.note),
+    );
+    for (const item of held) void this.launch(item.id, true);
+    return held.map((i) => i.title);
   },
 
   /** Try again every item that waits to start: room may have been made. */
