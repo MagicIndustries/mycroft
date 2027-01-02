@@ -1,3 +1,5 @@
+import { PLATFORM_RULE } from '../instructions/platformRule.js';
+
 // A work order: one piece of work, with everything a fresh worker needs to do
 // it knowing nothing else. It is kept whole on the work item (`order`), so a
 // worker can be started again from it at any time. Pure.
@@ -251,6 +253,9 @@ export function orderPrompt(
         ...order.amendments.map((a) => `  - ${a}`),
       );
   }
+  // Given to every worker, whatever its piece. Its session's own rules carry it
+  // too (instructions/assemble.ts), which a long conversation does not lose.
+  out.push('', PLATFORM_RULE);
   if (standing) out.push('', ...standingSaid(standing));
   out.push(
     '',

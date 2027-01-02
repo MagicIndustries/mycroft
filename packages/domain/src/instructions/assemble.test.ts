@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { partsAtStart, partsOnRequest, startText, type Part } from './assemble.js';
+import {
+  hookRules,
+  type Part,
+  partsAtStart,
+  partsOnRequest,
+  sessionRules,
+  startText,
+} from './assemble.js';
+import { PLATFORM_RULE } from './platformRule.js';
 
 let next = 1;
 const part = (over: Partial<Part>): Part => ({
@@ -70,5 +78,22 @@ describe('startText', () => {
     expect(text).toContain('<part name="hodor-constitution" version="1"');
     expect(text).toContain('- add-model (skill): Add a model');
     expect(text).not.toContain('<part name="add-model"');
+  });
+});
+
+describe("the operator's standing rule in a session's rules", () => {
+  it('is there for a session with no project and no parts', () => {
+    expect(sessionRules([])).toBe(PLATFORM_RULE);
+  });
+  it("comes before a project's own parts", () => {
+    const text = sessionRules(partsAtStart(parts, session));
+    expect(text.startsWith(PLATFORM_RULE)).toBe(true);
+    expect(text).toContain('<part name="core-context"');
+  });
+  it('is still given in full when the rest is too long for a hook', () => {
+    const long = sessionRules([part({ body: 'x'.repeat(20_000) })]);
+    expect(hookRules(long)).toContain(PLATFORM_RULE);
+    expect(hookRules(long)).toContain('list_parts');
+    expect(hookRules(long).length).toBeLessThan(8_000);
   });
 });
