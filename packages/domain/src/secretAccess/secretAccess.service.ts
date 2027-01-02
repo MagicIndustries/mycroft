@@ -15,6 +15,7 @@ import { environmentService } from '../environment/environment.service.js';
 import { serviceService } from '../service/service.service.js';
 import { secretService } from '../secret/secret.service.js';
 import { secretGrantService } from '../secretGrant/secretGrant.service.js';
+import { threadService } from '../thread/thread.service.js';
 import { mycroftHome } from '../home.js';
 
 // How a session comes to use a secret.
@@ -59,6 +60,42 @@ async function visibleTo(session: Session): Promise<Secret[]> {
   );
 }
 
+/**
+ * Whether a session holds a secret. A worker on a piece of a thread's work
+ * also holds what the operator allowed an earlier worker of that same thread:
+ * the operator allows the thread's work, and which session does it is not
+ * theirs to follow (thread 720, 2027-01-02: each restart of the piece was a
+ * new session that asked again). The grant carried over is written down as
+ * the session's own, with where it came from, and ends when the first would.
+ */
+async function holds(secret: Secret, session: Session): Promise<boolean> {
+  if (await secretGrantService.findLive(secret.id, session.id)) return true;
+  if (session.thread_id === null) return false;
+  const place = await threadService.findById(session.thread_id);
+  if (place?.kind !== 'item' || place.parent_id === null) return false;
+  const beside = (await threadService.findChildren(place.parent_id)).filter(
+    (t) => t.kind === 'item' && t.id !== place.id,
+  );
+  if (beside.length === 0) return false;
+  const others = await agentSessionService.findForThreads(beside.map((t) => t.id));
+  const earlier = await secretGrantService.findLiveAmong(
+    secret.id,
+    others.map((s) => s.id),
+  );
+  if (!earlier) return false;
+  await secretGrantService.give(
+    {
+      secret_id: secret.id,
+      session_id: session.id,
+      reason:
+        `Carried over from session #${earlier.session_id}, which worked for the same thread. ${earlier.reason ?? ''}`.trim(),
+      expiresAt: earlier.expiresAt,
+    },
+    await systemActor(),
+  );
+  return true;
+}
+
 /** Take every copy of a value out of text. */
 export function redact(text: string, value: string, name: string): string {
   return value.length === 0 ? text : text.split(value).join(`[secret ${name}]`);
@@ -97,7 +134,7 @@ export const secretAccessService = {
         level: secret.level,
         environment: environments.get(secret.environment_id ?? 0) ?? 'any',
         description: secret.description,
-        granted: (await secretGrantService.findLive(secret.id, session.id)) !== undefined,
+        granted: await holds(secret, session),
       })),
     );
   },
@@ -113,7 +150,7 @@ export const secretAccessService = {
         text: 'There is no secret of that name for this project. See list_access.',
       };
     }
-    if (await secretGrantService.findLive(secret.id, session.id)) {
+    if (await holds(secret, session)) {
       return { ok: true, text: 'You already hold that. Use run_with_secret.' };
     }
     const pending = (await accessRequestService.findPending()).find(
@@ -210,6 +247,8 @@ export const secretAccessService = {
         text: 'There is no secret of that name for this project. See list_access.',
       };
     }
+    // What was allowed for the thread's work is this session's too, before it is looked up.
+    await holds(secret, session);
     const revealed = await secretService.reveal(
       secret.id,
       { session_id: session.id, purpose: input.command },

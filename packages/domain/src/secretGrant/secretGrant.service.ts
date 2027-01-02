@@ -12,6 +12,8 @@ export const secretGrantService = {
   // -- custom domain methods below --
   findLive: (secret_id: number, session_id: number, now = new Date()) =>
     repo.findLive(secret_id, session_id, now),
+  findLiveAmong: (secret_id: number, session_ids: number[], now = new Date()) =>
+    repo.findLiveAmong(secret_id, session_ids, now),
 
   give(
     input: {

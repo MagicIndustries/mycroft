@@ -353,12 +353,15 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
     // A thread the core speaks for stands as its work items do.
     const pieces = workItems.filter((i) => i.thread_id === row.id);
     // Its pieces are worked in threads of their own, which no list shows, so a
-    // worker blocked on a permission is shown here, in the thread it works
-    // for. Only that: a worker's question or failure reaches the operator
-    // through its piece.
+    // worker blocked on a permission, or asking for a secret, is shown here,
+    // in the thread it works for (thread 720, 2027-01-02: five requests for a
+    // secret nobody could see). Only those: a worker's question or failure
+    // reaches the operator through its piece.
     const workerIds = new Set(pieces.flatMap((i) => (i.session_id === null ? [] : [i.session_id])));
     const needs = board.needs.filter(
-      (n) => sessionIds.has(n.session_id) || (n.class === 'blocked' && workerIds.has(n.session_id)),
+      (n) =>
+        sessionIds.has(n.session_id) ||
+        ((n.class === 'blocked' || n.access_id !== null) && workerIds.has(n.session_id)),
     );
     const typed = entries.filter((e) => e.thread_id === row.id);
     const waiting = typed.filter((e) => e.kind === 'prompt' && e.doneAt === null);
@@ -398,7 +401,7 @@ export async function cards(rows: ThreadRow[], actor: Actor): Promise<ThreadCard
           items: pieces,
           questions: question ? 1 : 0,
           delivering: delivering.has(row.id),
-          permissions: needs.filter((n) => n.class === 'blocked').length,
+          permissions: needs.filter((n) => n.class === 'blocked' || n.access_id !== null).length,
         })
       : undefined;
     const asks = pieces.find((i) => i.state === 'needs_operator');
