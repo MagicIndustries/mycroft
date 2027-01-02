@@ -1,6 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const session = { id: 5, externalId: 'abc', title: 's', cwd: process.cwd(), project_id: 1 };
+const session: {
+  id: number;
+  externalId: string;
+  title: string;
+  cwd: string;
+  project_id: number;
+  thread_id: number | null;
+} = { id: 5, externalId: 'abc', title: 's', cwd: process.cwd(), project_id: 1, thread_id: null };
+// Thread 20 is worked as two pieces, in threads 21 and 22; session 4 worked 21, session 9 works 90.
+const threadRows = [
+  { id: 20, kind: 'work', parent_id: null },
+  { id: 21, kind: 'item', parent_id: 20 },
+  { id: 22, kind: 'item', parent_id: 20 },
+  { id: 90, kind: 'item', parent_id: 80 },
+];
+const sessionThreads = new Map([
+  [4, 21],
+  [9, 90],
+]);
 const secretRows = [
   {
     id: 1,
@@ -50,6 +68,15 @@ vi.mock('../agentSession/agentSession.service.js', () => ({
   agentSessionService: {
     resolveLive: vi.fn(async (ref: string) => (ref === 'abc' ? session : undefined)),
     announce: vi.fn(),
+    findForThreads: vi.fn(async (ids: number[]) =>
+      [...sessionThreads].filter(([, t]) => ids.includes(t)).map(([id]) => ({ id })),
+    ),
+  },
+}));
+vi.mock('../thread/thread.service.js', () => ({
+  threadService: {
+    findById: vi.fn(async (id: number) => threadRows.find((t) => t.id === id)),
+    findChildren: vi.fn(async (id: number) => threadRows.filter((t) => t.parent_id === id)),
   },
 }));
 vi.mock('../auth/auth.service.js', () => ({
@@ -89,6 +116,9 @@ vi.mock('../secretGrant/secretGrant.service.js', () => ({
     findLive: vi.fn(async (secret_id: number, session_id: number) =>
       grants.find((g) => g.secret_id === secret_id && g.session_id === session_id),
     ),
+    findLiveAmong: vi.fn(async (secret_id: number, session_ids: number[]) =>
+      grants.find((g) => g.secret_id === secret_id && session_ids.includes(g.session_id)),
+    ),
     give: vi.fn(async (grant: { secret_id: number; session_id: number }) => grants.push(grant)),
   },
 }));
@@ -116,6 +146,28 @@ describe('secretAccessService', () => {
     grants = [];
     requests = [];
     reveal.mockReset();
+    session.thread_id = null;
+  });
+
+  it('lets a worker use what was allowed for an earlier worker of the same thread', async () => {
+    session.thread_id = 22;
+    grants.push({ secret_id: 1, session_id: 4 });
+    const asked = await secretAccessService.ask({ from: 'abc', secret: 'cio-read', reason: 'r' });
+    expect(asked?.text).toMatch(/already hold/);
+    expect(requests).toHaveLength(0);
+    // Written down as its own, so the use is checked against a grant it holds.
+    expect(grants).toContainEqual(expect.objectContaining({ secret_id: 1, session_id: 5 }));
+  });
+
+  it('carries nothing over from another thread, or to a session that is no worker', async () => {
+    grants.push({ secret_id: 1, session_id: 9 }, { secret_id: 1, session_id: 4 });
+    session.thread_id = 22;
+    grants.splice(1, 1);
+    expect((await secretAccessService.list('abc'))?.[0]?.granted).toBe(false);
+    grants.push({ secret_id: 1, session_id: 4 });
+    session.thread_id = 20;
+    expect((await secretAccessService.list('abc'))?.[0]?.granted).toBe(false);
+    expect(grants.some((g) => g.session_id === 5)).toBe(false);
   });
 
   it("shows a session only its own project's and organisation's secrets", async () => {
