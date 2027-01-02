@@ -45,6 +45,7 @@ import { parkedItemService } from '../parkedItem/parkedItem.service.js';
 import type { Bus } from '../harness/tools.js';
 import { modelOptionService } from '../modelOption/modelOption.service.js';
 import { alerts } from '#providers';
+import { hookRules } from '../instructions/assemble.js';
 import { instructionsService } from '../instructions/instructions.service.js';
 import { projectService } from '../project/project.service.js';
 import { projectFolderService } from '../projectFolder/projectFolder.service.js';
@@ -450,24 +451,13 @@ async function listAgents() {
 // Sessions whose rules Mycroft put in their system prompt when starting them, by title.
 const rulesByFlag = new Set<string>();
 
-// OBSERVED, not measured to the character: on 2026-12-13 a SessionStart hook's
-// additionalContext of about 20,000 characters reached the model cut off after
-// roughly the first 10,000. Anything longer than this is not sent that way.
-const HOOK_CONTEXT_LIMIT = 8_000;
-
-/** Rules for a session Mycroft did not start: in full if they fit a hook's answer, else a pointer. */
-function hookRules(rules: string): string {
-  if (rules.length <= HOOK_CONTEXT_LIMIT) return rules;
-  return 'Mycroft holds the rules and notes for this project, and they are too long to give here. Before any other work, call the mycroft list_parts tool, then read every part of kind "rule" and "notes" with get_part, and work under them.';
-}
-
 /**
  * Write a session's rules where Claude Code can be pointed at them, outside any
- * repo. Null when its project does not take its rules from Mycroft.
+ * repo: the operator's standing rule, and its project's rules when Mycroft
+ * holds them.
  */
-async function rulesFileFor(project_id: number, cwd: string, title: string) {
+async function rulesFileFor(project_id: number | null, cwd: string, title: string) {
   const rules = await instructionsService.forFolder(project_id, cwd);
-  if (!rules) return null;
   const dir = join(mycroftHome(), 'rules');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${title.replace(/[^A-Za-z0-9._-]/g, '_')}.md`);
@@ -1055,12 +1045,13 @@ export const bridgeService = {
 
     await agentSessionService.update(session.id, seen, actor);
     if (event === 'SessionStart') {
-      // A project whose rules Mycroft holds has them given here, at start.
+      // The standing rule, and the rules of a project Mycroft holds them for,
+      // are given here, at start.
       // Recorded here whichever way they reach the session. One Mycroft started
       // already has them in its system prompt (see rulesFileFor); only a
       // session started elsewhere is given them through this hook.
       const rules = await instructionsService.atStart(session);
-      const context = rules && !rulesByFlag.has(session.title) ? hookRules(rules) : '';
+      const context = !rulesByFlag.has(session.title) ? hookRules(rules) : '';
       return {
         hookSpecificOutput: {
           hookEventName: 'SessionStart',
@@ -1252,7 +1243,7 @@ export const bridgeService = {
         purpose: input.purpose ?? null,
         ...by,
       });
-      const rulesFile = project ? await rulesFileFor(project.id, cwd, title) : null;
+      const rulesFile = await rulesFileFor(projectId, cwd, title);
       // Marked before the start is asked for: Claude Code can have the session
       // running, and its prompt taken, before the start call comes back, and a
       // mark set after that would never be cleared.
@@ -1262,7 +1253,7 @@ export const bridgeService = {
         cwd,
         title,
         prompt: input.body,
-        ...(rulesFile ? { rulesFile } : {}),
+        rulesFile,
         ...(permissionMode ? { permissionMode } : {}),
         ...(option ? { model: option.modelRef } : {}),
       });
@@ -1819,9 +1810,7 @@ async function deliver(
   }
   // Restarted anyway: what was kept for its next turn goes with it.
   const messages = await busMessageService.findWaitingFor(target.id);
-  const rulesFile = target.project_id
-    ? await rulesFileFor(target.project_id, target.cwd, target.title)
-    : null;
+  const rulesFile = await rulesFileFor(target.project_id, target.cwd, target.title);
   // Until the new process has taken this prompt it is not restarted again.
   // Marked before the restart is asked for, for the same reason as at a start.
   unprompted.set(target.title, { at: Date.now() });
@@ -1830,7 +1819,7 @@ async function deliver(
     externalId: target.externalId,
     cwd: target.cwd,
     title: target.title,
-    ...(rulesFile ? { rulesFile } : {}),
+    rulesFile,
     prompt: `${await render(messages)}\n${note}`,
     ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
   });

@@ -9,7 +9,7 @@ import { probeFolder } from '../repoType/folderProbe.js';
 import { detectRepoTypes } from '../repoType/repoType.js';
 import { sessionInstructionService } from '../sessionInstruction/sessionInstruction.service.js';
 import { workItemService } from '../workItem/workItem.service.js';
-import { partsAtStart, partsOnRequest, startText, type SessionContext } from './assemble.js';
+import { partsAtStart, partsOnRequest, sessionRules, type SessionContext } from './assemble.js';
 
 // What a session is given to work under, and the record of it.
 //
@@ -79,27 +79,28 @@ async function orderedSkills<P extends { name: string; kind: string }>(
 export const instructionsService = {
   /**
    * The rules for a session of this project working in this folder, before the
-   * session exists: what a harness is started with. Empty when there are none.
+   * session exists: what a harness is started with. The operator's standing
+   * rule is always there, whatever the project and when there is none.
    */
-  async forFolder(project_id: number, cwd: string): Promise<string> {
-    const project = await projectService.findById(project_id);
-    if (!project?.assemblesInstructions) return '';
+  async forFolder(project_id: number | null, cwd: string): Promise<string> {
+    const project = project_id === null ? null : await projectService.findById(project_id);
+    if (!project?.assemblesInstructions) return sessionRules([]);
     const context = {
       organisation: await organisationService.nameOf(project.organisation_id),
       repoTypes: detectRepoTypes(probeFolder(cwd)),
       project_id: project.id,
     };
-    return startText(partsAtStart(await instructionPartService.findLive(), context));
+    return sessionRules(partsAtStart(await instructionPartService.findLive(), context));
   },
 
   /**
    * The text a session works under, recording which version of each part it
-   * was given (once per part and version, however often it restarts). Empty
-   * when there is none.
+   * was given (once per part and version, however often it restarts). The
+   * operator's standing rule is always there.
    */
   async atStart(session: Session): Promise<string> {
     const context = await contextOf(session);
-    if (!context) return '';
+    if (!context) return sessionRules([]);
     const parts = partsAtStart(await instructionPartService.findLive(), context);
     const actor = await systemActor();
     const had = new Set(
@@ -113,7 +114,7 @@ export const instructionsService = {
           { session_id: session.id, part_id: part.id, version: part.version, how: 'start' },
           actor,
         );
-    return startText(parts);
+    return sessionRules(parts);
   },
 
   /** The parts a session can read by name. Null when nothing live answers to it. */

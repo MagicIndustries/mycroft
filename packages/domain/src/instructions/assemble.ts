@@ -2,6 +2,8 @@
 // and what the session is, it says which apply, in what order, and how they
 // read. Nothing here touches the database or the disk.
 
+import { PLATFORM_RULE } from './platformRule.js';
+
 export const LAYER_ORDER = ['instance', 'organisation', 'repoType', 'project', 'role'] as const;
 
 export type Part = {
@@ -85,4 +87,23 @@ export function startText(parts: readonly Part[]): string {
     );
   }
   return out.join('\n\n');
+}
+
+/** All a session works under: the operator's standing rule, whatever its project, then its parts. */
+export function sessionRules(parts: readonly Part[]): string {
+  return [PLATFORM_RULE, startText(parts)].filter(Boolean).join('\n\n');
+}
+
+// OBSERVED, not measured to the character: on 2026-12-13 a SessionStart hook's
+// additionalContext of about 20,000 characters reached the model cut off after
+// roughly the first 10,000. Anything longer than this is not sent that way.
+const HOOK_CONTEXT_LIMIT = 8_000;
+
+/**
+ * Rules for a session Mycroft did not start: in full if they fit a hook's
+ * answer, else the standing rule and a pointer to the rest.
+ */
+export function hookRules(rules: string): string {
+  if (rules.length <= HOOK_CONTEXT_LIMIT) return rules;
+  return `${PLATFORM_RULE}\n\nMycroft holds the rules and notes for this project, and they are too long to give here. Before any other work, call the mycroft list_parts tool, then read every part of kind "rule" and "notes" with get_part, and work under them.`;
 }
